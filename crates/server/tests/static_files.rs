@@ -1,0 +1,61 @@
+//! The web build: files as they are, client routes fall back to `index.html` with
+//! `Cache-Control: no-cache`, and a missing file is a 404, not the app.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use axum::body::Body;
+use axum::http::StatusCode;
+use common::*;
+
+fn dist() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("tgd-dist-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("index.html"), "<!doctype html>app").unwrap();
+    std::fs::write(dir.join("app.js"), "console.log(1)").unwrap();
+    dir
+}
+
+#[tokio::test]
+async fn client_routes_get_index_html_uncached_and_missing_files_are_404() {
+    let dir = dist();
+    let host = host(&[("STATIC_DIR".into(), dir.display().to_string())]);
+
+    let route = host
+        .send(get("/discover/some-label").body(Body::empty()).unwrap())
+        .await;
+    assert_eq!(route.status(), StatusCode::OK);
+    assert_eq!(route.headers()["cache-control"], "no-cache");
+    assert_eq!(body_string(route).await, "<!doctype html>app");
+
+    let root = host.send(get("/").body(Body::empty()).unwrap()).await;
+    assert_eq!(root.status(), StatusCode::OK);
+    assert_eq!(root.headers()["cache-control"], "no-cache");
+    let index = host
+        .send(get("/index.html").body(Body::empty()).unwrap())
+        .await;
+    assert_eq!(index.status(), StatusCode::OK);
+    assert_eq!(index.headers()["cache-control"], "no-cache");
+
+    let file = host.send(get("/app.js").body(Body::empty()).unwrap()).await;
+    assert_eq!(file.status(), StatusCode::OK);
+    assert_eq!(body_string(file).await, "console.log(1)");
+
+    let missing = host
+        .send(get("/missing.js").body(Body::empty()).unwrap())
+        .await;
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn without_a_web_build_the_api_still_answers() {
+    let host = host(&[("STATIC_DIR".into(), "/nonexistent/dist".into())]);
+    let api = host
+        .send(get("/api/auth/config").body(Body::empty()).unwrap())
+        .await;
+    assert_eq!(api.status(), StatusCode::OK);
+    let page = host.send(get("/").body(Body::empty()).unwrap()).await;
+    assert_eq!(page.status(), StatusCode::NOT_FOUND);
+}

@@ -43,3 +43,11 @@ fetch with no header.
 - The server needs no database: a device session carries its refresh token sealed, as the cookie already does.
 - If a phone is lost, its grant is revoked under Google Account → Security → Third-party access; the web stays signed in.
 - The Android OAuth client is bound to the signing key's SHA-1, so debug and release builds each need their own registration.
+
+## Implementation notes (2026-12-20, `crates/server`)
+
+- The sealed `d1.` payload carries `cid`, the OAuth client the refresh token was issued to, besides `{rt, iat}`. A refresh must
+  use that client, and an Android client has no secret.
+- A device's `/api/auth/token` answer includes a resealed `device_session`, so a cookie-key rotation reaches devices the next time
+  they refresh.
+- `/api/auth/device/logout` shares the `/api/auth/*` rate limit.

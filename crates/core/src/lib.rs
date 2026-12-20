@@ -6,7 +6,7 @@ pub mod discover;
 pub mod models;
 pub mod nml;
 pub mod peaks;
-// `pub mod remote;` (the device-session protocol) is ported separately.
+pub mod remote;
 pub mod set_matcher;
 pub mod time;
 
