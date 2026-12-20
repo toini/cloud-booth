@@ -33,9 +33,6 @@ use bridge::{Item, PlayerState};
 /// The colour scheme tokens, shared with the web app (docs/specs/ux-devices.md); android.css uses them.
 const SCHEMES: Asset = asset!("/assets/css/schemes.css");
 const CSS: Asset = asset!("/src/android/android.css");
-/// Applies the saved colour scheme (`color-scheme:v1`, as on the web) before the library draws.
-const APPLY_SCHEME_JS: &str = "try { const t = localStorage.getItem('color-scheme:v1'); \
-    if (t && t !== 'booth') document.documentElement.dataset.theme = t; } catch (e) {}";
 const NAV_JS: &str = include_str!("nav.js");
 
 pub fn launch() {
@@ -107,10 +104,6 @@ fn App() -> Element {
                 Session::SignedOut
             });
         });
-    });
-
-    use_hook(|| {
-        document::eval(APPLY_SCHEME_JS);
     });
 
     // Back and stray media keys, from nav.js.

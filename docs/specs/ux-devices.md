@@ -5,11 +5,11 @@ What Cloud Booth looks like on its three target devices, and the colour schemes.
 
 ## Devices and surfaces
 
-| Device | Panel | CSS viewport (measured in the WebView) | Input | Viewing |
+| Device | Panel | CSS viewport (read from the WebView on an emulator of that size) | Input | Viewing |
 |---|---|---|---|---|
 | Sony BRAVIA 4K AE2 (Google TV 14, API 34, 32-bit `armeabi-v7a`) | UI at 1920×1080, density 320 | **960×540** at DPR 2 | D-pad remote, Back, media keys | sofa, about 3 m |
 | Galaxy Tab S11 | 2560×1600, density 320 | **1280×744** landscape, **800×1224** portrait (status and nav bars take the rest) | touch, S Pen, keyboard | arm's length, both ways up |
-| Galaxy S26 | 1080×2340, density ~450 | **384×650** portrait | one thumb | hand, car mount, DJ booth |
+| Galaxy S26 | 1080×2340, density ~450 (assumed; S24/S25 are 384 dp wide) | **384×650** portrait | one thumb | hand, car mount, DJ booth |
 
 Two surfaces render on these devices:
 
@@ -39,8 +39,10 @@ Built:
   button's ring has a gap, so it reads against the accent fill.
 - **D-pad order** is spatial (`nav.js`): arrows move to the nearest item in that direction, so the sidebar, the list and
   the player's buttons form one grid. Entering a list focuses its playing row, else its first row.
-- **Focus stays put after play.** Focus that moves with no key press or tap goes back to the item the user was on. On
-  the Bravia the WebView took focus back after playback started and landed on the player's Previous button.
+- **Focus stays put after play.** Focus that moves with no key press or tap within 600 ms goes back to the item the
+  user was on. On the Bravia, focus landed on the player's Previous button after play. The suspected cause is the
+  WebView taking focus back when playback starts; it did not reproduce on the emulator, so the guard is still to be
+  confirmed on the Bravia.
 - **Back** goes up one level of the browse tree, then leaves the app (unchanged).
 - **Progress** is a 6px bar inside the safe area.
 
@@ -95,8 +97,9 @@ Cost: a new view and a seekable progress bar (`bridge::seek` exists) in `src/and
 ## Colour schemes
 
 A scheme is one attribute: `<html data-theme="…">`. No attribute means `booth`. The saved choice is the
-`localStorage` key `color-scheme:v1`, read before the first paint by `index.html` (web) and at startup by
-`src/android/mod.rs`. Tokens are in [`crates/app/assets/css/schemes.css`](../../crates/app/assets/css/schemes.css), shared by both
+`localStorage` key `color-scheme:v1` on the web (there is no switcher in the UI yet), read before the first paint by
+`index.html`. The Android app has no saved choice: dx's WebView does not keep `localStorage` across an app restart, so
+it shows the default scheme; a per-device choice there needs storage on the Kotlin side (`MediaBridge`). Tokens are in [`crates/app/assets/css/schemes.css`](../../crates/app/assets/css/schemes.css), shared by both
 surfaces:
 
 | Token | Use |
