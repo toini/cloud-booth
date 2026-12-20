@@ -14,7 +14,9 @@ use std::sync::Arc;
 use tgd_core::nml::Collection;
 
 pub use api::{AccessGrant, DeviceSignIn, StreamTicket};
-pub use library::{Library, MediaEntry, MediaEntryKind, MediaFolder, MediaPlaylist, MediaTrack};
+pub use library::{
+    MediaEntry, MediaEntryKind, MediaFolder, MediaLibrary, MediaPlaylist, MediaTrack,
+};
 
 use crate::drive::{Drive, LEGACY_COLLECTION_FILE_ID};
 use crate::http::{Http, ReqwestHttp};
@@ -37,24 +39,24 @@ pub enum TgdError {
     DriveUnauthorized,
     #[error("not found")]
     NotFound,
-    #[error("network error: {message}")]
-    Network { message: String },
+    #[error("network error: {detail}")]
+    Network { detail: String },
     #[error("server answered HTTP {status} {code}")]
     Server { status: u16, code: String },
-    #[error("{message}")]
-    Collection { message: String },
-    #[error("invalid configuration: {message}")]
-    Config { message: String },
+    #[error("{detail}")]
+    Collection { detail: String },
+    #[error("invalid configuration: {detail}")]
+    Config { detail: String },
 }
 
 /// A base URL without a trailing slash; http only for a local development server.
 fn base_url(value: &str, what: &str) -> Result<String, TgdError> {
     let url = url::Url::parse(value.trim()).map_err(|_| TgdError::Config {
-        message: format!("{what} is not a URL"),
+        detail: format!("{what} is not a URL"),
     })?;
     if !matches!(url.scheme(), "https" | "http") || url.host_str().is_none() {
         return Err(TgdError::Config {
-            message: format!("{what} must be an http(s) URL"),
+            detail: format!("{what} must be an http(s) URL"),
         });
     }
     Ok(url.as_str().trim_end_matches('/').to_owned())
@@ -76,7 +78,7 @@ impl TgdClient {
         server_base_url: &str,
         drive_api_base: Option<String>,
     ) -> Result<Arc<Self>, TgdError> {
-        let http = ReqwestHttp::new().map_err(|message| TgdError::Network { message })?;
+        let http = ReqwestHttp::new().map_err(|detail| TgdError::Network { detail })?;
         Self::with_http(Arc::new(http), server_base_url, drive_api_base.as_deref())
     }
 
@@ -87,9 +89,10 @@ impl TgdClient {
         code_verifier: &str,
         redirect_uri: &str,
         client_id: &str,
-    ) -> Result<DeviceSignIn, TgdError> {
+    ) -> Result<Arc<DeviceSignIn>, TgdError> {
         self.api()
             .device_sign_in(code, code_verifier, redirect_uri, client_id)
+            .map(Arc::new)
     }
 
     /// A fresh access token for a device session (`POST /api/auth/token`, `Authorization: Device`).
@@ -97,8 +100,8 @@ impl TgdClient {
         &self,
         device_session: &str,
         force: bool,
-    ) -> Result<AccessGrant, TgdError> {
-        self.api().refresh(device_session, force)
+    ) -> Result<Arc<AccessGrant>, TgdError> {
+        self.api().refresh(device_session, force).map(Arc::new)
     }
 
     /// Revokes this device's grant only (`POST /api/auth/device/logout`).
@@ -108,7 +111,7 @@ impl TgdClient {
 
     /// Finds `collection.nml` the way the web app does, downloads and parses it, and resolves every
     /// track to its Drive file.
-    pub fn load_library(&self, access_token: &str) -> Result<Library, TgdError> {
+    pub fn load_library(&self, access_token: &str) -> Result<MediaLibrary, TgdError> {
         let drive = Drive {
             http: self.http.as_ref(),
             base: &self.drive,
@@ -122,14 +125,14 @@ impl TgdClient {
                 Ok(bytes) => (LEGACY_COLLECTION_FILE_ID.to_owned(), bytes),
                 Err(TgdError::NotFound) => {
                     return Err(TgdError::Collection {
-                        message: "No collection.nml in this Drive. Sign in with the account that holds the Traktor collection.".into(),
+                        detail: "No collection.nml in this Drive. Sign in with the account that holds the Traktor collection.".into(),
                     });
                 }
                 Err(e) => return Err(e),
             },
         };
         let collection = Collection::parse_bytes(&bytes).map_err(|e| TgdError::Collection {
-            message: e.to_string(),
+            detail: e.to_string(),
         })?;
         Ok(library::build(&collection, &index, &file_id))
     }
@@ -140,8 +143,10 @@ impl TgdClient {
         access_token: &str,
         file_id: &str,
         token_expires_at_ms: Option<i64>,
-    ) -> Result<StreamTicket, TgdError> {
-        self.api().mint(access_token, file_id, token_expires_at_ms)
+    ) -> Result<Arc<StreamTicket>, TgdError> {
+        self.api()
+            .mint(access_token, file_id, token_expires_at_ms)
+            .map(Arc::new)
     }
 }
 

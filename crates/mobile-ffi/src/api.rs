@@ -6,30 +6,69 @@ use serde_json::{Value, json};
 use crate::TgdError;
 use crate::http::{Http, HttpRequest, HttpResponse};
 
-/// What `POST /api/auth/device/code` hands back. The device session is a credential: store it
-/// encrypted and never log it, which is why this type has no `Debug`.
-#[derive(uniffi::Record)]
+// These three hold credentials, so they are UniFFI objects with getters rather than records: a record
+// becomes a Kotlin data class whose `toString()` would print the secret into any log line. Nor do
+// they implement `Debug`.
+
+/// What `POST /api/auth/device/code` hands back. Store the device session encrypted; never log it.
+#[derive(uniffi::Object)]
 pub struct DeviceSignIn {
-    pub device_session: String,
-    pub access_token: String,
-    pub expires_in_seconds: i64,
+    pub(crate) device_session: String,
+    pub(crate) access_token: String,
+    pub(crate) expires_in_seconds: i64,
+}
+
+#[uniffi::export]
+impl DeviceSignIn {
+    pub fn device_session(&self) -> String {
+        self.device_session.clone()
+    }
+    pub fn access_token(&self) -> String {
+        self.access_token.clone()
+    }
+    pub fn expires_in_seconds(&self) -> i64 {
+        self.expires_in_seconds
+    }
 }
 
 /// What `POST /api/auth/token` with `Authorization: Device` hands back. `device_session` is the same
 /// session resealed: store it in place of the old one.
-#[derive(uniffi::Record)]
+#[derive(uniffi::Object)]
 pub struct AccessGrant {
-    pub access_token: String,
-    pub expires_in_seconds: i64,
-    pub device_session: Option<String>,
+    pub(crate) access_token: String,
+    pub(crate) expires_in_seconds: i64,
+    pub(crate) device_session: Option<String>,
 }
 
-/// A stream URL for one Drive file: `/api/proxy/cast/{id}?ticket=`. The URL is a bearer credential
-/// for that file for four hours, so it has no `Debug` either.
-#[derive(uniffi::Record)]
+#[uniffi::export]
+impl AccessGrant {
+    pub fn access_token(&self) -> String {
+        self.access_token.clone()
+    }
+    pub fn expires_in_seconds(&self) -> i64 {
+        self.expires_in_seconds
+    }
+    pub fn device_session(&self) -> Option<String> {
+        self.device_session.clone()
+    }
+}
+
+/// A stream URL for one Drive file: `/api/proxy/cast/{id}?ticket=`, a bearer credential for that file
+/// for four hours.
+#[derive(uniffi::Object)]
 pub struct StreamTicket {
-    pub url: String,
-    pub expires_at_ms: i64,
+    pub(crate) url: String,
+    pub(crate) expires_at_ms: i64,
+}
+
+#[uniffi::export]
+impl StreamTicket {
+    pub fn url(&self) -> String {
+        self.url.clone()
+    }
+    pub fn expires_at_ms(&self) -> i64 {
+        self.expires_at_ms
+    }
 }
 
 pub struct Api<'a> {
@@ -69,7 +108,7 @@ impl Api<'_> {
     fn send(&self, request: HttpRequest) -> Result<HttpResponse, TgdError> {
         self.http
             .send(request)
-            .map_err(|message| TgdError::Network { message })
+            .map_err(|detail| TgdError::Network { detail })
     }
 
     fn url(&self, path: &str) -> String {

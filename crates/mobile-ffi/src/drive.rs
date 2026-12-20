@@ -187,10 +187,10 @@ impl Drive<'_> {
         let response = self
             .http
             .send(HttpRequest::get(format!("{}{path_and_query}", self.base)).bearer(self.token))
-            .map_err(|message| TgdError::Network { message })?;
+            .map_err(|detail| TgdError::Network { detail })?;
         check(response.status, what)?;
         response.json().ok_or_else(|| TgdError::Collection {
-            message: format!("{what}: Drive answered something other than JSON"),
+            detail: format!("{what}: Drive answered something other than JSON"),
         })
     }
 
@@ -305,7 +305,7 @@ impl Drive<'_> {
                 HttpRequest::get(format!("{}/drive/v3/files/{id}?alt=media", self.base))
                     .bearer(self.token),
             )
-            .map_err(|message| TgdError::Network { message })?;
+            .map_err(|detail| TgdError::Network { detail })?;
         check(response.status, "Downloading collection.nml")?;
         Ok(response.body)
     }
@@ -317,7 +317,7 @@ fn check(status: u16, what: &str) -> Result<(), TgdError> {
         401 | 403 => Err(TgdError::DriveUnauthorized),
         404 => Err(TgdError::NotFound),
         s => Err(TgdError::Collection {
-            message: format!("{what}: Drive answered HTTP {s}"),
+            detail: format!("{what}: Drive answered HTTP {s}"),
         }),
     }
 }

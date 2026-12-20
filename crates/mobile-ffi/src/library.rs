@@ -57,7 +57,7 @@ pub struct MediaFolder {
 }
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct Library {
+pub struct MediaLibrary {
     /// The Drive file the collection was read from.
     pub collection_file_id: String,
     /// Recorded DJ sets with a Drive file, newest import first.
@@ -154,7 +154,11 @@ fn playlist(collection: &Collection, p: &NmlPlaylist, index: &DriveIndex) -> Med
 }
 
 #[must_use]
-pub fn build(collection: &Collection, index: &DriveIndex, collection_file_id: &str) -> Library {
+pub fn build(
+    collection: &Collection,
+    index: &DriveIndex,
+    collection_file_id: &str,
+) -> MediaLibrary {
     let mut recordings: Vec<(&Track, MediaTrack)> = collection
         .collection_tracks()
         .iter()
@@ -170,7 +174,7 @@ pub fn build(collection: &Collection, index: &DriveIndex, collection_file_id: &s
         .iter()
         .filter(|t| index.resolve(&t.path).is_some())
         .count();
-    Library {
+    MediaLibrary {
         collection_file_id: collection_file_id.to_owned(),
         sets: recordings.into_iter().map(|(_, m)| m).collect(),
         folders: collection
@@ -259,7 +263,7 @@ pub(crate) mod tests {
         )
     }
 
-    fn library() -> Library {
+    fn library() -> MediaLibrary {
         build(
             &Collection::parse(FIXTURE).unwrap(),
             &fixture_index(),
@@ -267,7 +271,7 @@ pub(crate) mod tests {
         )
     }
 
-    fn find<'a>(lib: &'a Library, name: &str) -> &'a MediaPlaylist {
+    fn find<'a>(lib: &'a MediaLibrary, name: &str) -> &'a MediaPlaylist {
         lib.folders
             .iter()
             .flat_map(|f| f.playlists.iter())
