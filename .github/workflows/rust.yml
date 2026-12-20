@@ -1,0 +1,159 @@
+# The Rust port (ADR 20261220-17): checks, the Playwright contract against the Rust server, and the Android builds.
+# Release builds and Play uploads live elsewhere; this workflow holds no secrets.
+name: rust
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Pinned so a new stable's lints don't turn -D warnings red on their own; bump on purpose.
+  RUST_TOOLCHAIN: "1.99.0"
+  DIOXUS_CLI: "0.7.12"
+  CARGO_NDK: "4.1.2"
+  NDK_VERSION: "28.2.13676358"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  checks:
+    name: fmt, clippy, test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown, aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: checks
+          cache-on-failure: true
+      - run: cargo fmt --all --check
+      - name: clippy (host)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: clippy (crates/app, web)
+        run: cargo clippy -p app --target wasm32-unknown-unknown --locked -- -D warnings
+      - name: clippy (crates/app, Android)
+        run: cargo clippy -p app --target aarch64-linux-android --no-default-features --features mobile --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  web-e2e:
+    name: web build and Playwright (E2E_SERVER=rust)
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      E2E_SERVER: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: web
+          cache-on-failure: true
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: dioxus-cli@${{ env.DIOXUS_CLI }}
+      # dx downloads wasm-bindgen and wasm-opt on first use.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/dioxus
+          key: dx-${{ runner.os }}-${{ env.DIOXUS_CLI }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: dx-${{ runner.os }}-${{ env.DIOXUS_CLI }}-
+      - run: crates/app/build-web.sh
+      - run: cargo build --release --locked -p server
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+      - run: npm ci
+        working-directory: tests/e2e
+      - id: playwright
+        working-directory: tests/e2e
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - run: npx playwright install --with-deps chromium
+        working-directory: tests/e2e
+      # Each config's webServer re-runs build-web.sh and cargo run, which the steps above made incremental.
+      - name: Playwright (default)
+        run: npx playwright test
+        working-directory: tests/e2e
+      - name: Playwright (auth)
+        if: ${{ !cancelled() }}
+        run: npx playwright test --config playwright.auth.config.ts
+        working-directory: tests/e2e
+      - name: Playwright (remote)
+        if: ${{ !cancelled() }}
+        run: npx playwright test --config playwright.remote.config.ts
+        working-directory: tests/e2e
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() }}
+        with:
+          name: playwright-results
+          path: tests/e2e/test-results
+          retention-days: 7
+
+  android:
+    name: Android (Gradle and Cloud Booth APK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      # The NDK, three Rust targets and two Gradle projects outgrow the runner's free disk.
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: NDK
+        run: |
+          sdkmanager --install "ndk;${NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android
+          cache-on-failure: true
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: dioxus-cli@${{ env.DIOXUS_CLI }},cargo-ndk@${{ env.CARGO_NDK }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/dioxus
+          key: dx-android-${{ runner.os }}-${{ env.DIOXUS_CLI }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: dx-android-${{ runner.os }}-${{ env.DIOXUS_CLI }}-
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Gradle (media unit tests, car app)
+        working-directory: android
+        run: ./gradlew --no-daemon :media:testDebugUnitTest :automotive:assembleDebug -Ptgd.rustProfile=debug
+      - name: Cloud Booth APK (phone, tablet, TV)
+        run: crates/app/build-android.sh debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apks
+          path: |
+            target/android/cloud-booth-debug.apk
+            android/automotive/build/outputs/apk/debug/*.apk
+          retention-days: 7
