@@ -1,0 +1,26 @@
+[package]
+name = "tgd-core"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "tgd_core"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# No clock: core never reads the time, callers hand it in. Builds for wasm32 as is.
+chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
+# ReleaseMatch's leading catalogue number needs a lookahead, which `regex` lacks.
+fancy-regex = "0.14"
+indexmap = { version = "2", features = ["serde"] }
+quick-xml = "0.37"
+regex = "1"
+unicode-normalization = "0.1"
+unicode-properties = { version = "0.1", default-features = false, features = ["general-category"] }
+url = "2"
+
+[lints]
+workspace = true

@@ -1,0 +1,167 @@
+# Rust everywhere: axum server, Dioxus UI, one Android media service for phone, TV and car
+
+Date: 2026-12-20
+
+## Status
+
+**Accepted** 2026-12-20. Toni chose the direction that day: Dioxus for every UI, with the native car app distributed through his
+existing Play Console account. Implemented in phases on `toini/rustify` and the PRs stacked on it. Cutover steps 1–3 of
+"Strangler" done 2026-12-20: prod serves the Rust server, revision `traktor-google-drive-00058-zoj`; the .NET revision
+`traktor-google-drive-00056-4h2` stays for rollback until step 4.
+
+## Context
+
+- The app is an ASP.NET host (`TraktorGoogleDrive.Server`) and a Blazor WASM client (`TraktorGoogleDrive`). That is about 18k lines of
+  C#/Razor and about 2.8k lines of our own JavaScript in `wwwroot/*.js`, plus vendored Bootstrap and wavesurfer.
+- Toni wants the code in Rust, and wants the app on four more screens: a Galaxy S26 phone, a Galaxy Tab S11, a Sony Bravia
+  Google TV and a Polestar 2. The Polestar 2 runs Android Automotive OS (AAOS) with Google built in.
+- AAOS lets a third-party app run in the car's driving categories only as a *native* media app. The system draws the UI from
+  the app's `MediaBrowserService` / Media3 `MediaLibraryService` tree, and a WebView is allowed only for settings and sign-in
+  ([AAOS media apps](https://developer.android.com/training/cars/media/automotive-os)).
+- A WebView on a phone or TV gives no lock-screen or now-playing controls, no media buttons and no guarantee that playback
+  survives the screen turning off. The Google Cast Web Sender SDK does not run inside an Android WebView.
+- The Playwright suite in `tests/e2e` drives the real page with Google mocked at the network level. It is the behaviour
+  contract, and it imports `player.js` and `waveform.js` directly in about 25 places.
+
+## Options considered
+
+| Option | Cost | What it gives up |
+|---|---|---|
+| A. Leptos (web) + Tauri 2 (Android) | Two tools: Trunk and Tauri | One codebase for web and mobile |
+| **B. Dioxus 0.7 everywhere (chosen)** | Its mobile renderer is younger, and the Gradle project `dx` generates has to host our Kotlin media module (spiked first) | Leptos's maturity on the web |
+| C. Leptos (web) + Slint (native Android UI) | Two UIs, and the CSS is not reused | A shared UI |
+
+Every option still needs a Kotlin `MediaLibraryService` for the car, because that is JVM code by Android's design.
+
+## Decision
+
+1. **Cargo workspace at the repo root.**
+   - `crates/core`: pure domain logic (NML parsing, models, set matching, discover logic, remote protocol types, WAV/AIFF
+     peak computation). It does no I/O and builds for wasm32, native and Android.
+   - `crates/server`: axum + tokio + reqwest. Same routes, same cookies, same tickets as the .NET server (`docs/specs/api.md`).
+     It also serves the web build.
+   - `crates/app`: one Dioxus UI. `dx build --platform web` builds it for Cloud Run and `dx bundle --platform android` for the phone, tablet and TV.
+     The layout is responsive for the tablet and switches to a 10-foot, D-pad layout when Android reports `UiMode` TV.
+   - `crates/mobile-ffi`: UniFFI bindings over `core` and a small API client, for the Kotlin side.
+2. **A plain REST API, not Dioxus server functions.** Native clients and the e2e `page.route` mocks address fixed URLs.
+3. **The JS glue that is bound by browser APIs stays JS.** That is `player.js` (gapless playback on two `HTMLAudioElement`s), `prefetch.js`,
+   `cast.js` (the Cast SDK only exists in JS), `auth.js` (Google Identity Services), the SoundCloud widget and the wavesurfer drawing in
+   `waveform.js`. Rust in WASM would call the same browser APIs through a bridge, so it would gain nothing. Peak computation is byte crunching over
+   files up to 256 MB, so it moves to Rust (`core`), where it is several times faster. The small helpers (`remember`, `layout`,
+   `table-resize`, `idb-cache`) move to Rust.
+4. **SignalR becomes a WebSocket** (`/api/remote/hub`), with the same message set as JSON. There is no maintained SignalR server in
+   Rust. See the 2026-12-20 amendment to [20261018-63](20261018-63-remote-control.md).
+5. **One Kotlin media module, `android/media`** (Media3 `MediaLibraryService` over `mobile-ffi`). It is used by:
+   - the phone, tablet and TV builds of `crates/app`, for playback with the screen off, the system media controls and the TV remote's media keys;
+   - `android/automotive`, the Polestar 2 app, which has no UI of its own besides a sign-in activity.
+6. **Native clients sign in with a device session**, defined in [20261220-52](20261220-52-device-sessions.md).
+7. **Distribution:**
+   - Web: Cloud Run, as today.
+   - Phone, tablet and TV: sideloaded with `adb install` (the TV over `adb connect`).
+   - Polestar 2: the internal testing track of Toni's existing Play Console account. Google does not review that track
+     ([distribute](https://developer.android.com/training/cars/distribute)). No public source documents ADB sideloading on a
+     production Polestar 2.
+
+## Spike findings (2026-12-20)
+
+On `dioxus-cli` 0.7.12 against an Android 16 (API 36) arm64 emulator: a Dioxus button calls Rust, Rust calls a Kotlin class,
+and the Kotlin class binds a `MediaController` to a Media3 `MediaSessionService` declared by the same module. `dumpsys
+media_session` lists the session. The fallback is not needed. What it takes:
+
+- **The Kotlin module is a manganis FFI plugin**: `#[manganis::ffi("android/media")] extern "Kotlin" { pub type MediaBridge; pub fn
+  ping(this: &MediaBridge, msg: &str) -> String; }`. `dx` copies the folder in as a Gradle submodule. The Kotlin class takes an `Activity`
+  in its constructor, and the functions are instance methods.
+- **Write the path without a leading `/`.** The macro looks up the module's `namespace` with `Path::join`, and a leading
+  slash makes that path absolute. The lookup then fails silently, and the class is looked for in `com.example`.
+- **The `<service>` and its permissions go in the module's own `src/main/AndroidManifest.xml`.** Gradle's manifest merger takes them
+  in from there. `[android.raw] application` in `Dioxus.toml` is parsed, but 0.7.12's template does not emit it.
+- **`Dioxus.toml` needs `compile_sdk = 36` / `target_sdk = 36`**, because Media3 1.8 needs at least 35. The module pins `jvmToolchain(17)` and
+  Java 17 compatibility, because the generated app compiles Java at 1.8 otherwise.
+- **Google TV with the same APK.** The module's manifest also adds the `LEANBACK_LAUNCHER` intent filter to
+  `dev.dioxus.main.MainActivity`, `android:banner` (320×180), and `leanback` / `touchscreen` as not required. Gradle merges all of that
+  into the generated app. On the Google TV API 34 emulator (1080p), the app is listed for the TV launcher, D-pad down moves the
+  focus ring and centre activates it, all through the same Rust → Kotlin → Media3 path.
+- **Dioxus 0.7 compiles only for 64-bit Android.** `manganis` 0.7.10, which Dioxus always pulls in, contains
+  `compile_error!("Only 64-bit Android targets are supported")` in `src/android/callback.rs`. The only 64-bit assumption behind it is a
+  callback pointer split into two `jlong`s, and on 32-bit the high half is 0. Many Sony Bravia Google TVs run a 32-bit
+  (`armeabi-v7a`) userland, so we vendor `manganis` with that one line removed (`patches/manganis`, wired through `[patch.crates-io]`).
+  The universal APK then carries `arm64-v8a` and `armeabi-v7a`. The 32-bit half can only be proven on the real TV, because Apple
+  Silicon emulators have no 32-bit ARM images. The patch is dropped once upstream supports 32-bit.
+
+## Strangler
+
+The .NET projects stay in the repo and in prod until all three Playwright configs (`playwright.config.ts`,
+`playwright.auth.config.ts`, `playwright.remote.config.ts`) pass against `cargo run -p server`. The cutover then goes:
+
+1. Deploy a Cloud Run revision with no traffic.
+2. Smoke-test it on its tagged URL.
+3. Move traffic to it, keeping the .NET revision for rollback.
+4. Delete the .NET projects, `nuget.config` and `publish.sh` in a separate PR.
+
+Spec changes needed only because Blazor was swapped for Dioxus (the Blazor boot wait, `#blazor-error-ui`,
+`window.Blazor.navigateTo`) are listed in the PR that makes them.
+
+## Consequences
+
+- One language for the server, the UI and the domain logic. The domain logic is shared by web, Android and the car.
+- Two build systems remain on Android: `dx` for the UI library and Gradle for the Kotlin media module and the car app.
+- The UI code is ported, not rewritten from scratch, so the DOM classes and ids stay and the CSS in `wwwroot/css` is reused as-is.
+- The spike above settled the Kotlin-hosting risk; the stock-Gradle fallback is not needed.
+
+## Implementation notes (2026-12-20, the Android app "Cloud Booth")
+
+The phone, tablet and Google TV build of `crates/app` is `io.github.toini.cloudbooth`, labelled "Cloud Booth"
+(the car app is `io.github.toini.cloudbooth.car`). `crates/app/build-android.sh` builds one universal APK. What the
+build taught us, beyond the spike:
+
+- **The web UI does not run on Android as is.** It calls the browser through wasm-bindgen and `web-sys` (the JS glue,
+  `fetch`, storage, history), more than 100 call sites in the services. Those compile for Android and panic at run time,
+  because on Android the Rust runs natively and the WebView only renders. So `crates/app/src/android/` is its own small
+  Dioxus UI behind `cfg(target_os = "android")`: the library as the media service's browse tree, a player bar, the
+  development sign-in. It reaches Kotlin only through `MediaBridge`. Bringing the web pages over means putting the
+  services behind a platform seam first; that is follow-up work, not done here.
+- **`MediaBridge::new()` from manganis cannot find the class.** It calls JNI `FindClass` on the thread Dioxus runs on, a
+  native thread whose class loader is the system one, and the uncaught `ClassNotFoundException` kills the app. (The spike
+  did not hit this; why is not known.) `bridge.rs` loads the class through the activity's class loader and wraps the
+  object with `MediaBridge::from_global_ref`.
+- **The plugin path is relative to the crate**, not the workspace: `#[manganis::ffi("../../android/media")]`. The macro
+  joins it to `CARGO_MANIFEST_DIR`, both for the namespace lookup and for the folder dx copies.
+- **dx copies `android/media` as is**, `generated/` included, into `plugins/mediabridge` of its Gradle project. The module's
+  `buildRustFfi` task finds no repo there and skips itself, so `build-android.sh` runs `scripts/build-mobile-ffi.sh` first.
+- **One dx build per ABI, one Gradle project.** Each `dx build --target <triple>` replaces only its own `jniLibs/<abi>`, so
+  three builds in a row leave all three ABIs, and the last Gradle run packs them. dx builds a release APK only with a
+  signing config; without one it is Gradle's debug variant even for `--release` (debuggable, so the development sign-in
+  shows).
+- **dx's manifest template** names the app after the crate ("App") and allows plain HTTP only to 127.0.0.1, which also
+  binds ExoPlayer. `Dioxus.toml [application] android_manifest` points at `crates/app/android/AndroidManifest.xml`, which
+  sets the label and uses `android/media`'s `tgd_network_security_config` (plain HTTP to 127.0.0.1, localhost and 10.0.2.2
+  only).
+- **Back** on Android 16 with `targetSdk` 36 goes through the predictive-back dispatcher, not `onKeyDown`, so WryActivity's
+  "WebView history back" never runs. `MediaBridge.setBackEnabled` registers an `OnBackPressedCallback` that raises a
+  `tgd-back` event in the page while the UI is below its top level.
+- **Edge to edge**: Android 15+ draws under the status and navigation bars and the WebView gets no insets, so
+  `MediaBridge` pads the content view by the system bars and the keyboard (adjustResize no longer shrinks the WebView, so
+  the keyboard covered the focused field).
+- **TV**: the D-pad moves the focus between `.nav-item` buttons by geometry (`src/android/nav.js`); the remote's centre key
+  clicks. Media keys reach the Media3 session without help.
+- The JNA aar brings `libjnidispatch.so` for `armeabi`, `mips`, `mips64` and `x86` too, so the APK lists those ABIs without
+  the app's own libraries. No supported device uses them.
+- **Configuration changes stay in the activity.** Re-creating the activity ends the app: a density or font-size change on a
+  running app force-finished it and stopped the playback (the log gave no reason). The manifest's `configChanges` lists
+  every change Android can report, so rotation, density and font size during playback keep the UI and the playback.
+  The system dropping the activity alone while the process lives on was not tested: the emulator's "don't keep
+  activities" setting needs a restart. The page's text does not follow the system font size.
+- **Tablet**: the sidebar layout starts at 720 CSS px, so a Tab S11 (about 800 CSS px wide in portrait) gets it either way up.
+  On a phone, where the sidebar is hidden, the top level ends with a Sign out row.
+- `scripts/build-mobile-ffi.sh` empties each ABI's `jniLibs` folder first: cargo-ndk keeps a newer library already there,
+  so a Gradle debug build of `android/media` left debug libraries in a later release APK (100 MB instead of 45 MB).
+- The Google TV emulator (API 34) shows only its "Set up Google TV" card without a Google account, so the banner was checked
+  with `aapt dump badging` (`leanback-launchable-activity`, `banner=`) rather than on the home screen.
+- Checked on a Sony BRAVIA 4K AE2 (Android TV 14, 32-bit `armeabi-v7a` only): the library under D-pad focus, playback, the
+  media key, Back and the leanback launcher entry all work, with no native-library errors.
+
+## Amendment 2026-12-20: audio processing moves into Rust
+
+[ADR 20261220-83](20261220-83-rust-dj-engine.md) amends §3 for the web player. `player.js` stays JS and stays the one player API, but
+after the Dioxus cutover it plays Drive tracks through `crates/dj-engine` (a WASM worker that decodes and an `AudioWorklet` that mixes)
+instead of always through `<audio>`. Cast, Discover store streams and browsers where the engine fails to start keep `<audio>`.

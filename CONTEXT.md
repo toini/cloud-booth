@@ -1,0 +1,30 @@
+# Domain terms
+
+Use these words in code, specs and the UI, with these meanings.
+
+- **Collection**: Traktor's `collection.nml`, read from the signed-in person's Google Drive. It holds every track and playlist.
+- **Track**: a `COLLECTION/ENTRY` in the NML. Its audio file is resolved to a Drive file id by path.
+- **Set**: a recorded DJ set, a playlist named like `Z17.1 Psytech 2024-03-17` (`SetName`). It has entries and usually a recording.
+- **Entry**: one row of a set or playlist, pointing at a track. An **unresolved entry** points at a track with no Drive file.
+- **Cue markers**: Traktor's cue points on a track (`CueMarkers`), drawn on the waveform.
+- **Gig preview**: playing a set's tracks back to back with cue-aware gaps ([ADR 20261018-47](docs/decisions/20261018-47-waveform-cue-markers-gig-preview.md)).
+- **Beatgrid**: a track's tempo (`TEMPO BPM`) and its anchor, the grid cue (`CUE_V2 TYPE="4"`) on a downbeat. Beats fall at equal spacing on
+  both sides of it.
+- **Deck**: one track loaded in the DJ engine, with its own tempo, key lock and EQ. The engine has two ([ADR 20261220-83](docs/decisions/20261220-83-rust-dj-engine.md)).
+- **Transition**: how one track hands over to the next: **gapless** (the next starts on the frame after the last ends), **crossfade**, or
+  **beat-matched** (the incoming track plays at the outgoing tempo and enters on the same beat of the bar, then **glides** back to its own tempo).
+- **Key lock**: a tempo change that keeps the pitch. Without it, tempo changes pitch like a turntable.
+- **Peaks**: the waveform's amplitude buckets, computed from the audio bytes and cached in IndexedDB.
+- **Prefetch**: downloading the next tracks into memory blobs ahead of time, for gapless playback.
+- **Player** and **controller**: in remote control, the one device that plays and the devices that steer it. Devices signed in
+  to the same Google account share a **room** ([ADR 20261018-63](docs/decisions/20261018-63-remote-control.md)).
+- **Remote ticket**: a 60-second HMAC token that lets a device join its room on the hub.
+- **Cast ticket**: an HMAC token in a stream URL, scoped to one Drive file. The server keeps the Google token behind it current, so a device
+  with no cookie (a Chromecast receiver, Media3 on Android) can stream ([ADR 20261025-71](docs/decisions/20261025-71-cast-media-tickets.md)).
+- **Server session**: the `tgd_session` cookie, the sealed Google refresh token for the web page ([ADR 20261101-38](docs/decisions/20261101-38-server-refresh-token.md)).
+- **Device session**: the same sealed refresh token, given to a native app as an opaque Bearer value ([ADR 20261220-52](docs/decisions/20261220-52-device-sessions.md)).
+- **Discover**: finding new tracks from **seeds** (tracks in the collection) on Bandcamp, Discogs and SoundCloud. Found tracks sit in the
+  **queue**, and the ones kept go to the **shortlist** ([ADR 20261025-54](docs/decisions/20261025-54-track-discovery.md)).
+- **Crate**: a named list inside a genre, built from store releases and judged with **verdict badges** ([ADR 20261025-54](docs/decisions/20261025-54-track-discovery.md) §13).
+- **Polite fetcher**: the server's rate-limited HTTP client for store sites (request spacing and a daily cap).
+- **Allowlist**: the Google accounts (by Drive `permissionId`) the server serves. Outside Development, an empty list refuses everyone.

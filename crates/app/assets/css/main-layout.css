@@ -1,0 +1,325 @@
+/* MainLayout.razor.css from the Blazor client, with Razor CSS isolation written
+   out: every element MainLayout renders itself carries b-layout, and each rule is
+   scoped to it the way Blazor scoped it (::deep scopes the compound before it). */
+
+.page[b-layout] {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    background-color: #1a1a1a;
+    min-height: 100vh;
+    color: #ffffff;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+
+main[b-layout] {
+    flex: 1;
+    /* A flex item will not shrink below its content by default, so a wide
+       table pushed main past the window and the whole page scrolled sideways.
+       With this, the table scrolls inside its own container instead. */
+    min-width: 0;
+    background-color: #2a2a2a;
+    /* A column, so a short playlist still has the player bar at the bottom of
+       a tall (portrait tablet) window rather than right under the table. */
+    display: flex;
+    flex-direction: column;
+}
+
+main > article[b-layout] {
+    flex: 1 0 auto;
+}
+
+.sidebar[b-layout] {
+    background: linear-gradient(180deg, #0d1117 0%, #161b22 50%, #21262d 100%);
+    border-right: 1px solid #30363d;
+}
+
+.sidebar:focus[b-layout] {
+    outline: none;
+}
+
+/* Wordmark and the « button share one row, as tall as the top bar so the two
+   orange rules line up. */
+.sidebar-head[b-layout] {
+    display: flex;
+    align-items: stretch;
+    height: 3.5rem;
+    border-bottom: 2px solid #ff6600;
+    background: linear-gradient(135deg, #1a1a1a 0%, #2a2a2a 100%);
+}
+
+/* An <a> so the wordmark links home; needs block layout or the two lines
+   collapse on top of each other. */
+.traktor-logo[b-layout] {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0 0 0 2.25rem;
+    text-align: center;
+    text-decoration: none;
+    line-height: 1.15;
+}
+
+.traktor-logo:hover h4[b-layout] {
+    color: #ffaa44;
+}
+
+.traktor-logo h4[b-layout] {
+    margin: 0;
+    color: #ff6600;
+    font-weight: 700;
+    font-size: 17px;
+    letter-spacing: 2px;
+    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+}
+
+.traktor-logo small[b-layout] {
+    color: #e6e6e6;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.sidebar-close[b-layout], .sidebar-toggle[b-layout] {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    color: #8b949e;
+    cursor: pointer;
+    transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.sidebar-close[b-layout] {
+    width: 2.25rem;
+    font-size: 18px;
+    line-height: 1;
+}
+
+.sidebar-toggle[b-layout] {
+    width: 36px;
+    height: 36px;
+    margin-right: 0.6rem;
+    font-size: 18px;
+    color: #e6e6e6;
+    border-color: #30363d;
+}
+
+.sidebar-close:hover[b-layout], .sidebar-toggle:hover[b-layout] {
+    color: #ff6600;
+    border-color: #ff6600;
+}
+
+.sidebar-close:focus-visible[b-layout], .sidebar-toggle:focus-visible[b-layout] {
+    outline: 2px solid #ff6600;
+    outline-offset: 1px;
+}
+
+.link-button[b-layout] {
+    background: none;
+    border: none;
+    padding: 0;
+    color: #ff6600;
+    font-weight: 500;
+    font-size: 14px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.link-button:hover[b-layout] {
+    color: #ffaa44;
+}
+
+.top-row[b-layout] {
+    background: linear-gradient(90deg, #1a1a1a 0%, #2a2a2a 100%);
+    border-bottom: 2px solid #ff6600;
+    justify-content: space-between;
+    height: 3.5rem;
+    display: flex;
+    align-items: center;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+.top-row-brand[b-layout] {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+.brand-text[b-layout] {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #e6e6e6;
+    font-size: 16px;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+/* The top bar's own wordmark stands in for the sidebar's while that is hidden. */
+.top-row-brand .top-brand-logo[b-layout] {
+    display: none;
+    margin: 0;
+    color: #ff6600;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-decoration: none;
+}
+
+.top-row-brand .top-brand-logo:hover[b-layout] {
+    color: #ffaa44;
+}
+
+    .top-row[b-layout] a, .top-row[b-layout] .btn-link {
+        white-space: nowrap;
+        margin-left: 1.5rem;
+        text-decoration: none;
+        color: #ff6600;
+        font-weight: 500;
+    }
+
+    .top-row[b-layout] a:hover, .top-row[b-layout] .btn-link:hover {
+        text-decoration: none;
+        color: #ffaa44;
+        text-shadow: 0 0 10px rgba(255, 102, 0, 0.5);
+    }
+
+    .top-row[b-layout] a:first-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+@media (max-width: 640.98px) {
+    .top-row[b-layout] {
+        justify-content: space-between;
+    }
+
+    .top-row[b-layout] a, .top-row[b-layout] .btn-link {
+        margin-left: 0;
+    }
+}
+
+@media (min-width: 641px) {
+    .page[b-layout] {
+        flex-direction: row;
+    }
+
+    .top-row[b-layout] {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+    }
+
+    .top-row.auth[b-layout] a:first-child {
+        flex: 1;
+        text-align: right;
+        width: 0;
+    }
+
+    .top-row[b-layout], article[b-layout] {
+        padding-left: 2rem !important;
+        padding-right: 1.5rem !important;
+    }
+}
+
+/* Wide: the sidebar sits beside the content, or is gone entirely. --------- */
+
+@media (min-width: 1000px) {
+    .sidebar[b-layout] {
+        width: 250px;
+        /* A wide playlist table otherwise squeezes the sidebar to ~120px and
+           wraps every name onto two lines. */
+        flex-shrink: 0;
+        height: 100vh;
+        position: sticky;
+        top: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+    }
+
+    /* The « in the sidebar hides it; ☰ only appears to bring it back. */
+    .page:not(.sidebar-collapsed) .sidebar-toggle[b-layout] {
+        display: none;
+    }
+
+    .sidebar-collapsed .sidebar[b-layout] {
+        display: none;
+    }
+
+    .sidebar-collapsed .top-row-brand .top-brand-logo[b-layout] {
+        display: inline;
+    }
+
+    .sidebar-collapsed .top-row[b-layout] {
+        padding-left: 1rem !important;
+    }
+}
+
+/* Narrow (a tablet in portrait): a drawer over the content. -------------- */
+
+@media (max-width: 999.98px) {
+    .sidebar[b-layout] {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 60;
+        width: min(300px, 85vw);
+        overflow-y: auto;
+        overflow-x: hidden;
+        overscroll-behavior: contain;
+        box-shadow: 4px 0 24px rgba(0, 0, 0, 0.6);
+        transform: translateX(-100%);
+        /* Hidden, not just off screen, so Tab never wanders into it. */
+        visibility: hidden;
+        transition: transform 0.2s ease, visibility 0s linear 0.2s;
+    }
+
+    .drawer-open .sidebar[b-layout] {
+        transform: none;
+        visibility: visible;
+        transition: transform 0.2s ease;
+    }
+
+    .sidebar-backdrop[b-layout] {
+        position: fixed;
+        inset: 0;
+        z-index: 59;
+        background: rgba(0, 0, 0, 0.55);
+    }
+
+    .top-row-brand .top-brand-logo[b-layout] {
+        display: inline;
+    }
+
+    .brand-text[b-layout] {
+        font-size: 12px;
+        color: #8b949e;
+    }
+
+    .top-row[b-layout], article[b-layout] {
+        padding-left: 0.75rem !important;
+        padding-right: 0.75rem !important;
+    }
+
+    .top-row[b-layout] a, .top-row[b-layout] .btn-link {
+        margin-left: 0.75rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sidebar[b-layout], .drawer-open .sidebar[b-layout] {
+        transition: none;
+    }
+}

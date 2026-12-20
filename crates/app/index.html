@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>{app_title}</title>
+    <base href="/" />
+    <link rel="stylesheet" href="lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="css/app.css" />
+    <link rel="stylesheet" href="css/traktor-theme.css" />
+    <link rel="stylesheet" href="css/sidebar.css" />
+    <link rel="stylesheet" href="css/playlist.css" />
+    <link rel="stylesheet" href="css/cast.css" />
+    <link rel="stylesheet" href="css/remote.css" />
+    <link rel="stylesheet" href="css/buffer.css" />
+    <link rel="stylesheet" href="css/discover.css" />
+    <link rel="stylesheet" href="css/crates.css" />
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <!-- MainLayout.razor.css with Blazor's scoping written out as [b-layout]. -->
+    <link rel="stylesheet" href="css/main-layout.css" />
+</head>
+
+<body>
+    <div id="main"></div>
+
+    <!-- Classic scripts, before the app's module: the app asks auth.js for the
+         token on its first render. -->
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script src="auth.js"></script>
+    <script src="table-resize.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,22 @@
+[application]
+# Served at the site root, unhashed, at the same URLs the Blazor client used
+# (/css/app.css, /favicon.png, ...). The JS glue is not here but in js/, which
+# build-web.sh copies in unprocessed: see its header.
+public_dir = "assets"
+# Android only: the app's label is "Cloud Booth", not the crate name, and its network policy comes from
+# android/media. See the file's header.
+android_manifest = "android/AndroidManifest.xml"
+
+[web.app]
+title = "Traktor · Google Drive"
+
+# Android (phone, tablet, Google TV): crates/app/build-android.sh, ADR 20261220-17.
+[bundle]
+identifier = "io.github.toini.cloudbooth"
+publisher = "toini"
+
+[android]
+min_sdk = 26
+# Media3 1.8 needs at least 35 (ADR 20261220-17, "Spike findings").
+compile_sdk = 36
+target_sdk = 36

@@ -727,3 +727,18 @@ settings menu) until increment 3 has been used for real.
 7. **Should a controller also be able to play locally while in remote mode**
    (Spotify's "listen on this device too")? Proposed: no. A device is either the
    player or a controller, and switching is a transfer.
+
+## Amendment 2026-12-20: SignalR becomes a plain WebSocket
+
+The Rust rewrite ([20261220-17](20261220-17-rust-rewrite.md)) replaces the SignalR hub with a WebSocket on the
+same path, `/api/remote/hub`, because no maintained SignalR server exists for Rust. The ticket (`/api/remote/ticket`),
+rooms, idle rules and the message set stay as decided above. Each frame is JSON `{"type": …, "id"?: …, "data": …}`:
+`Join`, `Publish` and `Send` from the client, and `Room`, `Snapshot`, `Superseded` and `Command` from the server. `Send`
+and `Command` carry an `id`, and the answer comes back as `{"type": "Result", "id": …, "data": CommandResult}`.
+The full wire format is in `docs/specs/remote-protocol.md`.
+
+Two things SignalR did implicitly are explicit frames now. The reply to `Join` names the joining connection
+(`connectionId`), so a tab can tell whether the active player is itself. And keepalive is a `Ping` text frame
+both ways every 15 s, with either side dropping a peer silent for 30 s (SignalR's defaults): a browser cannot
+see WebSocket ping frames, and it answers them even when the page has lost its network, so a laptop that drops
+off the network would otherwise stay the room's player.
