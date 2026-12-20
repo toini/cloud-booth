@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test';
 import type { Browser, BrowserContext, Page } from '@playwright/test';
-import * as signalR from '@microsoft/signalr';
 import { mockDrive, seedToken, FAKE_TOKEN } from './drive-mock';
 import type { MockOptions } from './drive-mock';
 import { CAST_DEVICE_NAME, castLoads, castState, mockCastSdk } from './cast-mock';
@@ -10,7 +9,7 @@ import { mockDiscover, discoverNml, watchCarnivor } from './discover-mock';
 // Remote control, increment 1 (ADR 20261018-63 §6): a second device sees what
 // the first plays and can pause, play, seek and skip it. Every test is two (or
 // three) browser contexts, i.e. separate devices with their own storage,
-// against one ASP.NET host.
+// against one server.
 
 const PSYTECH = '0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a';
 const ORIGIN = `http://localhost:${PORT}`;
@@ -18,10 +17,8 @@ const OTHER_USER_TOKEN = 'other-user-token';
 
 type Device = { context: BrowserContext; page: Page; frames: string[] };
 
-// The ASP.NET host speaks SignalR on the hub; crates/server speaks plain JSON
-// frames on a WebSocket (docs/specs/remote-protocol.md, ADR 20261220-17 §4).
-// A hand-built client speaks whichever the server under test does.
-const RUST = process.env.E2E_SERVER === 'rust';
+// The hub speaks plain JSON frames on a WebSocket (docs/specs/remote-protocol.md,
+// ADR 20261220-17 §4); a hand-built client speaks it.
 
 type HubClient = {
   invoke(method: 'Join' | 'Send', arg: unknown): Promise<any>;
@@ -30,20 +27,6 @@ type HubClient = {
 
 /** Connects to the hub with `ticket`, sending `origin`; rejects when the hub refuses. */
 async function hubClient(ticket: string, origin: string): Promise<HubClient> {
-  if (!RUST) {
-    const hub = new signalR.HubConnectionBuilder()
-      .withUrl(`${ORIGIN}/api/remote/hub`, {
-        skipNegotiation: true,
-        transport: signalR.HttpTransportType.WebSockets,
-        accessTokenFactory: () => ticket,
-        headers: { Origin: origin },
-      })
-      .configureLogging(signalR.LogLevel.None)
-      .build();
-    await hub.start();
-    return { invoke: (method, arg) => hub.invoke(method, arg), stop: () => hub.stop() };
-  }
-
   const url = `${ORIGIN.replace(/^http/, 'ws')}/api/remote/hub?access_token=${encodeURIComponent(ticket)}`;
   // Node's WebSocket (undici) takes extra request headers in its second argument.
   const ws = new WebSocket(url, { headers: { Origin: origin } } as any);

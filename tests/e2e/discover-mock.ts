@@ -35,7 +35,7 @@ export const RELEASES = {
   newer: release('feeding-generation-z-ii', 'Feeding Generation Z II', 'Various', '2024-03-01', [
     { trackId: 501, number: 1, title: 'Hunger', artist: 'Kristonov', duration: 380 },
     { trackId: 502, number: 2, title: 'Machine Choir', artist: 'Strasse Killer', duration: 402 },
-    // The two tracks of Toni's starter list (wwwroot/discover/starter.json).
+    // The two tracks of Toni's starter list (crates/app/assets/discover/starter.json).
     { trackId: 503, number: 3, title: 'Satanas', artist: 'Fixture Artist A', duration: 395, slug: 'satanas' },
     { trackId: 504, number: 4, title: "I'm No Immigrant", artist: 'Fixture Artist B', duration: 371, slug: 'im-no-immigrant' },
   ]),
@@ -85,7 +85,7 @@ export type DiscoverMockOptions = {
   appData?: Record<string, string>;
   /** Answer appData calls with 403 insufficient scope, as a pre-Discover token gets. */
   appDataScopeMissing?: boolean;
-  /** Serve the real wwwroot/discover/starter.json. Otherwise an empty one, so other tests start blank. */
+  /** Serve the real crates/app/assets/discover/starter.json. Otherwise an empty one, so other tests start blank. */
   realStarter?: boolean;
   /** Length of each preview's silent MP3. */
   audioSeconds?: number;
