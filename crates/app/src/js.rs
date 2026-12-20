@@ -1,8 +1,9 @@
 //! The JS glue that stays JS (ADR 20261220-17 §3), bound from Rust.
 //!
-//! The modules are imported by absolute URL (`raw_module`), the same URLs the
-//! e2e suite imports, so a test's `import('/player.js')` gets the very module
-//! instance the app drives. `auth.js` and `table-resize.js` are classic scripts
+//! The modules are imported by absolute URL, the same URLs the e2e suite
+//! imports, so a test's `import('/player.js')` gets the very module instance
+//! the app drives. They are reached through `src/glue.js`, which imports them at
+//! run time ([`load_glue`]); see its header for why. `auth.js` and `table-resize.js` are classic scripts
 //! that put functions on `window`; those are looked up at call time, because a
 //! stale cached `auth.js` may lack some of them and the app must degrade, not die.
 //!
@@ -19,11 +20,13 @@ use wasm_bindgen_futures::JsFuture;
 
 use crate::browser;
 
-#[wasm_bindgen(raw_module = "/player.js")]
+#[wasm_bindgen(module = "/src/glue.js")]
 extern "C" {
-    #[wasm_bindgen(js_name = init)]
+    /// Imports the modules; awaited before the app starts.
+    #[wasm_bindgen(js_name = loadGlue)]
+    pub async fn load_glue();
     pub fn player_init(dotnet: &JsValue);
-    #[wasm_bindgen(js_name = play, catch)]
+    #[wasm_bindgen(catch)]
     pub async fn player_play(
         file_id: &str,
         url: &str,
@@ -31,47 +34,45 @@ extern "C" {
         stop_at: JsValue,
         rebound: bool,
     ) -> Result<JsValue, JsValue>;
-    #[wasm_bindgen(js_name = cue, catch)]
+    #[wasm_bindgen(catch)]
     pub fn player_cue(file_id: &str, url: &str, position: f64) -> Result<(), JsValue>;
-    #[wasm_bindgen(js_name = pause, catch)]
+    #[wasm_bindgen(catch)]
     pub fn player_pause() -> Result<(), JsValue>;
-    #[wasm_bindgen(js_name = stop, catch)]
+    #[wasm_bindgen(catch)]
     pub fn player_stop() -> Result<(), JsValue>;
-    #[wasm_bindgen(js_name = resume, catch)]
+    #[wasm_bindgen(catch)]
     pub fn player_resume() -> Result<bool, JsValue>;
-    #[wasm_bindgen(js_name = seek, catch)]
+    #[wasm_bindgen(catch)]
     pub fn player_seek(seconds: f64) -> Result<(), JsValue>;
-    #[wasm_bindgen(js_name = setBounds, catch)]
+    #[wasm_bindgen(catch)]
     pub fn player_set_bounds(stop_at: JsValue) -> Result<(), JsValue>;
-    #[wasm_bindgen(js_name = plan, catch)]
+    #[wasm_bindgen(catch)]
     pub fn player_plan(current: JsValue, next: JsValue) -> Result<(), JsValue>;
-    #[wasm_bindgen(js_name = element)]
     pub fn player_element() -> JsValue;
-    #[wasm_bindgen(js_name = position)]
     pub fn player_position() -> JsValue;
 }
 
-#[wasm_bindgen(raw_module = "/waveform.js")]
+#[wasm_bindgen(module = "/src/glue.js")]
 extern "C" {
-    #[wasm_bindgen(js_name = cachedPeaks, catch)]
+    #[wasm_bindgen(catch)]
     pub async fn waveform_cached_peaks(file_id: &str) -> Result<JsValue, JsValue>;
-    #[wasm_bindgen(js_name = computePeaks, catch)]
+    #[wasm_bindgen(catch)]
     pub async fn waveform_compute_peaks(
         url: &str,
         file_id: &str,
         dotnet: &JsValue,
     ) -> Result<JsValue, JsValue>;
-    #[wasm_bindgen(js_name = computeCompressedPeaks, catch)]
+    #[wasm_bindgen(catch)]
     pub async fn waveform_compute_compressed_peaks(
         direct_url: &str,
         token: &str,
         file_id: &str,
         dotnet: &JsValue,
     ) -> Result<JsValue, JsValue>;
-    #[wasm_bindgen(js_name = setPeaks, catch)]
+    #[wasm_bindgen(catch)]
     pub fn waveform_set_peaks(peaks: &JsValue, file_id: &str) -> Result<(), JsValue>;
     #[allow(clippy::too_many_arguments)]
-    #[wasm_bindgen(js_name = mount, catch)]
+    #[wasm_bindgen(catch)]
     pub async fn waveform_mount(
         container: &JsValue,
         media: &JsValue,
@@ -82,35 +83,35 @@ extern "C" {
         dotnet: &JsValue,
         file_id: &str,
     ) -> Result<JsValue, JsValue>;
-    #[wasm_bindgen(js_name = setTime, catch)]
+    #[wasm_bindgen(catch)]
     pub fn waveform_set_time(seconds: f64) -> Result<(), JsValue>;
-    #[wasm_bindgen(js_name = cancelSampling, catch)]
+    #[wasm_bindgen(catch)]
     pub fn waveform_cancel_sampling() -> Result<(), JsValue>;
-    #[wasm_bindgen(js_name = destroy, catch)]
+    #[wasm_bindgen(catch)]
     pub fn waveform_destroy() -> Result<(), JsValue>;
 }
 
-#[wasm_bindgen(raw_module = "/remember.js")]
+#[wasm_bindgen(module = "/src/glue.js")]
 extern "C" {
-    #[wasm_bindgen(js_name = folderOpen, catch)]
+    #[wasm_bindgen(catch)]
     pub fn remember_folder_open(name: &str) -> Result<JsValue, JsValue>;
-    #[wasm_bindgen(js_name = readPlayback, catch)]
+    #[wasm_bindgen(catch)]
     pub fn remember_read_playback() -> Result<JsValue, JsValue>;
-    #[wasm_bindgen(js_name = forgetPlayback, catch)]
+    #[wasm_bindgen(catch)]
     pub fn remember_forget_playback() -> Result<(), JsValue>;
-    #[wasm_bindgen(js_name = rememberPlayback, catch)]
+    #[wasm_bindgen(catch)]
     pub fn remember_playback(json: &str, element: &JsValue, restored: bool) -> Result<(), JsValue>;
-    #[wasm_bindgen(js_name = savePlaybackPosition, catch)]
+    #[wasm_bindgen(catch)]
     pub fn remember_save_position(seconds: f64) -> Result<(), JsValue>;
 }
 
-#[wasm_bindgen(raw_module = "/idb-cache.js")]
+#[wasm_bindgen(module = "/src/glue.js")]
 extern "C" {
-    #[wasm_bindgen(js_name = get, catch)]
+    #[wasm_bindgen(catch)]
     pub async fn idb_get(key: &str) -> Result<JsValue, JsValue>;
-    #[wasm_bindgen(js_name = set, catch)]
+    #[wasm_bindgen(catch)]
     pub async fn idb_set(key: &str, bytes: &js_sys::Uint8Array) -> Result<JsValue, JsValue>;
-    #[wasm_bindgen(js_name = remove, catch)]
+    #[wasm_bindgen(catch)]
     pub async fn idb_remove(key: &str) -> Result<JsValue, JsValue>;
 }
 

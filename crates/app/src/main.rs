@@ -17,7 +17,12 @@ mod services;
 use router::Page;
 
 fn main() {
-    dioxus::launch(App);
+    // The JS modules first: the player and the caches are called from the
+    // very first render.
+    wasm_bindgen_futures::spawn_local(async {
+        js::load_glue().await;
+        dioxus::launch(App);
+    });
 }
 
 /// `App.razor`: checks the token once, then routes. Whatever happens the check
