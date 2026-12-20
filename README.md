@@ -2,7 +2,7 @@
 
 ### 🎧 https://traktor-google-drive-194132977379.europe-north1.run.app
 
-Blazor WebAssembly app that reads a Traktor `collection.nml` from Google Drive
+Web app (Rust: an axum server and a Dioxus UI) that reads a Traktor `collection.nml` from Google Drive
 and streams the referenced audio files in the browser. Sign in with the Google
 account that owns the collection; access is read-only.
 
@@ -18,7 +18,7 @@ account that owns the collection; access is read-only.
 | Service | `traktor-google-drive` |
 | Container port | 8080 |
 | Access | `--allow-unauthenticated` (public; the app gates itself with Google OAuth) |
-| Live revision | `traktor-google-drive-00013-kp7`, image `gcr.io/traktor-toni-2025/traktor-google-drive:1197cf1` |
+| Live revision | `traktor-google-drive-00058-zoj`, image `gcr.io/traktor-toni-2025/traktor-google-drive:rust-5070f0c` (the Rust server since 2026-12-20) |
 
 No custom domain is mapped — the `*.run.app` URL above is the only address.
 
@@ -44,9 +44,10 @@ gcloud run services list --platform managed --project traktor-toni-2025
 
 ### Server-side surface
 
-The container is an ASP.NET host. Its main dynamic endpoint is the Drive
-streaming proxy; everything else is static Blazor WASM, plus the remote-control
-hub:
+The container is the Rust server (`crates/server`, axum). Its main dynamic
+endpoint is the Drive streaming proxy; everything else is the static Dioxus web
+build, plus auth, device sessions and the remote-control hub
+([docs/specs/api.md](docs/specs/api.md)):
 
 ```
 GET /api/proxy/drive/{fileId}                 token from the drive_token cookie
@@ -77,16 +78,8 @@ token behind it current on the server, so the TV keeps its URL across renewals
 
 ## Deploy
 
-Build image and push
-
-```bash
-dotnet restore
-
-DOCKER_BUILDKIT=1 docker build --secret id=github_token,src=./.github_token -t traktor-google-drive .
-docker tag traktor-google-drive tonijuvani/traktor-google-drive:$(date +%Y%m%d)
-docker tag traktor-google-drive tonijuvani/traktor-google-drive:latest
-docker push tonijuvani/traktor-google-drive
-```
+Prod is built with Cloud Build from `Dockerfile.rust` and deployed as a no-traffic
+revision first: see [README-cloudrun.md](README-cloudrun.md).
 
 ## Restoring NuGet packages locally with private GitHub feed
 
@@ -126,7 +119,10 @@ including the billing/cold-start failure modes this service has actually hit.
 ## Tests
 
 End-to-end tests drive the real app in Chromium with the Google Drive API
-mocked, so they need no Google account and no network:
+mocked, so they need no Google account and no network. CI
+(`.github/workflows/rust.yml`) runs all three configs against the Rust server
+(`E2E_SERVER=rust`) on every pull request, next to the Rust checks and the
+Android builds:
 
 ```bash
 cd tests/e2e

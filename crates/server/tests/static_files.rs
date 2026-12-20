@@ -69,6 +69,26 @@ async fn client_routes_get_index_html_uncached_and_missing_files_are_404() {
 }
 
 #[tokio::test]
+async fn privacy_is_its_own_page_not_the_spa_fallback() {
+    let dir = dist();
+    let host = host(&[("STATIC_DIR".into(), dir.display().to_string())]);
+    let page = host
+        .send(get("/privacy").body(Body::empty()).unwrap())
+        .await;
+    assert_eq!(page.status(), StatusCode::OK);
+    assert!(
+        page.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .starts_with("text/html")
+    );
+    let body = body_string(page).await;
+    assert!(body.contains("Privacy policy"));
+    assert!(body.contains("drive.readonly"));
+    assert!(!body.contains("<!doctype html>app"));
+}
+
+#[tokio::test]
 async fn without_a_web_build_the_api_still_answers() {
     let host = host(&[("STATIC_DIR".into(), "/nonexistent/dist".into())]);
     let api = host

@@ -64,3 +64,27 @@ fetch with no header.
   DataSource mints a fresh ticket with the device's current access token and retries once.
 - `Drive:FilesEndpoint` is a Development-only seam (refused elsewhere, like `GoogleOAuth:TokenEndpoint`), so the
   emulator run can relay audio from a local fake Drive.
+
+## Amendment 2026-12-20: Authorization API server auth code
+
+The apps sign in with Google's Android Authorization API instead of a browser PKCE flow: Google's own account picker
+and consent screen, which runs where a browser intent may not (the car), and no custom URI scheme, which new Android
+OAuth clients no longer get by default. This changes §2, §4 and §7.
+
+- **The code.** The app calls `AuthorizationClient.authorize` for `drive.readonly` only (Drive's `about` gives the
+  email the allowlist needs) with `requestOfflineAccess(<web client id>)`, and gets a server auth code issued to the
+  **web** client. The Android OAuth clients (one per package and signing-key SHA-1, §1) are still required: Google uses
+  them to check the calling app, but the code and its refresh token belong to the web client.
+- **`POST /api/auth/device/code`** takes the same body as before with `code_verifier` and `redirect_uri` both `""`
+  and `client_id` the web client. The server redeems it with the web client's secret and `redirect_uri=""`, without a
+  verifier, as Google's Android offline-access sample does. A PKCE code is still accepted as in §2; any other mix of
+  an empty verifier or redirect URI is `400 invalid_request`, and so is a server auth code for any other client.
+  The sealed `d1.` session records `cid` = the web client, so refreshes use its secret.
+- **Logout (§4).** Google documents revocation as removing the grant ("Revocation removes all OAuth 2.0 scopes
+  previously granted to a project"), and the browser's `tgd_session` refreshes under the same web-client grant. So
+  `/api/auth/device/logout` revokes at Google only for sessions issued to an Android client. For a web-client session it
+  drops the server's cached token and the device deletes its sealed session. Ending access everywhere stays under
+  Google Account → Security → Third-party access, or the web app's own sign-out.
+- **The car (§7)** uses the same API; there is no WebView or browser step.
+- **`GET /privacy`** serves a static privacy policy page from the server binary, for the Play listings and the
+  OAuth consent screen.

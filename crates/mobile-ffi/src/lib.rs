@@ -102,7 +102,10 @@ impl TgdClient {
         Self::with_http(Arc::new(http), server_base_url, drive_api_base.as_deref())
     }
 
-    /// Completes a native PKCE sign-in (`POST /api/auth/device/code`).
+    /// Completes a native sign-in (`POST /api/auth/device/code`). Two shapes:
+    /// - a PKCE code: the verifier, the redirect URI and the Android client id;
+    /// - an Authorization API server auth code: `code_verifier` and `redirect_uri` both `""`, and the
+    ///   **web** client id the code was requested for (ADR 20261220-52, amendment 2026-12-20).
     pub fn complete_device_sign_in(
         &self,
         code: &str,
@@ -299,6 +302,28 @@ mod tests {
         let seen = fake.seen.lock().unwrap();
         assert_eq!(seen[1].2.as_deref(), Some("Device d1.sealed"));
         assert!(seen[0].3.as_deref().unwrap().contains("\"code_verifier\""));
+    }
+
+    #[test]
+    fn a_server_auth_code_is_sent_with_an_empty_verifier_and_redirect() {
+        let fake = Fake::new(|_| {
+            json(serde_json::json!({
+                "device_session": "d1.sealed", "access_token": "at-1", "expires_in": 3599
+            }))
+        });
+        let c = client(&fake);
+        let signed = c
+            .complete_device_sign_in("4/server-auth-code", "", "", "web.apps")
+            .unwrap();
+        assert_eq!(signed.device_session, "d1.sealed");
+        let seen = fake.seen.lock().unwrap();
+        let body: serde_json::Value = serde_json::from_str(seen[0].3.as_deref().unwrap()).unwrap();
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "code": "4/server-auth-code", "code_verifier": "", "redirect_uri": "", "client_id": "web.apps"
+            })
+        );
     }
 
     #[test]

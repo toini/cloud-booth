@@ -260,24 +260,33 @@ async fn device_code_inner(state: &AppState, body: Option<&serde_json::Value>) -
         web::str_field(body, "redirect_uri"),
         web::str_field(body, "client_id"),
     );
-    let (Ok(Some(code)), Ok(Some(verifier)), Ok(Some(redirect_uri)), Ok(Some(client_id))) = fields
-    else {
+    let (Ok(Some(code)), Ok(verifier), Ok(redirect_uri), Ok(Some(client_id))) = fields else {
         return web::error(StatusCode::BAD_REQUEST, "invalid_request");
     };
-    let text_ok = |s: &str| !s.trim().is_empty() && utf16_len(s) <= 2048;
-    // RFC 7636: 43 to 128 characters.
-    let verifier_ok = (43..=128).contains(&verifier.len());
-    if !text_ok(code) || !text_ok(redirect_uri) || !verifier_ok {
+    let (verifier, redirect_uri) = (verifier.unwrap_or(""), redirect_uri.unwrap_or(""));
+    let code_ok = !code.trim().is_empty() && utf16_len(code) <= 2048;
+    let Some(shape) = DeviceCode::shape(verifier, redirect_uri).filter(|_| code_ok) else {
         return web::error(StatusCode::BAD_REQUEST, "invalid_request");
-    }
+    };
     if !state.identity.client_ids().iter().any(|id| id == client_id) {
         return web::error(StatusCode::BAD_REQUEST, "unknown_client");
     }
 
-    let grant = state
-        .google
-        .exchange_device_code(code, verifier, redirect_uri, client_id)
-        .await;
+    let grant = match shape {
+        DeviceCode::Pkce => {
+            state
+                .google
+                .exchange_device_code(code, verifier, redirect_uri, client_id)
+                .await
+        }
+        // Server auth codes are issued to the web client only, and only it has a secret to redeem them.
+        DeviceCode::ServerAuthCode if client_id == state.google.client_id => {
+            state.google.exchange_server_auth_code(code).await
+        }
+        DeviceCode::ServerAuthCode => {
+            return web::error(StatusCode::BAD_REQUEST, "invalid_request");
+        }
+    };
     let (GrantStatus::Ok, Some(access)) = (grant.status, grant.access_token.as_deref()) else {
         return web::error(StatusCode::BAD_REQUEST, "exchange_failed");
     };
@@ -305,7 +314,28 @@ async fn device_code_inner(state: &AppState, body: Option<&serde_json::Value>) -
     )
 }
 
-/// `POST /api/auth/device/logout`: revokes that device's refresh token only.
+/// The two kinds of code a device may bring to `/api/auth/device/code`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DeviceCode {
+    /// A native PKCE code: a 43 to 128 character verifier (RFC 7636) and the client's redirect URI.
+    Pkce,
+    /// An Authorization API server auth code: no verifier and no redirect URI (both empty).
+    ServerAuthCode,
+}
+
+impl DeviceCode {
+    fn shape(verifier: &str, redirect_uri: &str) -> Option<Self> {
+        if verifier.is_empty() && redirect_uri.is_empty() {
+            return Some(Self::ServerAuthCode);
+        }
+        let redirect_ok = !redirect_uri.trim().is_empty() && utf16_len(redirect_uri) <= 2048;
+        ((43..=128).contains(&verifier.len()) && redirect_ok).then_some(Self::Pkce)
+    }
+}
+
+/// `POST /api/auth/device/logout`: ends that device's session. A refresh token issued to an Android
+/// client is revoked at Google. One issued to the web client (from a server auth code) is only
+/// forgotten: Google documents revocation as removing the grant, and the browser shares that grant.
 pub async fn device_logout(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
     let Some(sealer) = state.google.device.as_ref() else {
         return no_store(unavailable());
@@ -314,7 +344,9 @@ pub async fn device_logout(State(state): State<Arc<AppState>>, headers: HeaderMa
         return no_store(web::error(StatusCode::UNAUTHORIZED, "signed_out"));
     };
     state.tokens.forget(&session.refresh_token);
-    state.google.revoke(&session.refresh_token).await;
+    if !state.google.is_web_client(session.client_id.as_deref()) {
+        state.google.revoke(&session.refresh_token).await;
+    }
     no_store(web::empty(StatusCode::NO_CONTENT))
 }
 
@@ -333,4 +365,31 @@ pub async fn session_access_token(state: &AppState, headers: &HeaderMap) -> Opti
     (result.status == TokenStatus::Ok)
         .then_some(result.access_token)
         .flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DeviceCode;
+
+    #[test]
+    fn device_code_shapes() {
+        let verifier = "v".repeat(43);
+        let long = "v".repeat(129);
+        let cases: &[(&str, &str, Option<DeviceCode>)] = &[
+            ("", "", Some(DeviceCode::ServerAuthCode)),
+            (&verifier, "app:/oauth2redirect", Some(DeviceCode::Pkce)),
+            (&verifier, "", None),
+            ("", "app:/oauth2redirect", None),
+            ("short", "app:/oauth2redirect", None),
+            (&long, "app:/oauth2redirect", None),
+            (&verifier, "   ", None),
+        ];
+        for (verifier, redirect, want) in cases {
+            assert_eq!(
+                DeviceCode::shape(verifier, redirect),
+                *want,
+                "{verifier:?} {redirect:?}"
+            );
+        }
+    }
 }

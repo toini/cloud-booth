@@ -1,111 +1,95 @@
 # Google Cloud Run Deployment
 
-> **Status: live** as of 2026-08-16, revision `traktor-google-drive-00013-kp7`.
+> **Status: live on the Rust server** since 2026-12-20, revision `traktor-google-drive-00058-zoj`, image
+> `gcr.io/traktor-toni-2025/traktor-google-drive:rust-5070f0c` ([ADR 20261220-17](docs/decisions/20261220-17-rust-rewrite.md),
+> "Strangler"). The last .NET revision, `traktor-google-drive-00056-4h2`, is kept for rollback until the .NET projects are deleted.
 >
-> It was down from ~2026-07-26 to 2026-08-16 with `500 The request failed
-> because billing is disabled for this project`. Fixed by attaching a new
-> billing account (`01759C-104BC6-B5FBF4`) — the two older accounts were closed
-> and could not be reopened. Enabling billing alone was not enough: the service
-> kept returning `429 Rate exceeded` with `no available instance` in the logs
-> despite a healthy revision and default quotas, and only recovered once a new
-> revision was forced. See the note in [README.md](README.md).
->
-> Hosting is still under review — audio egress is billed per GiB here, which is
-> the one cost that scales with actual listening.
+> Billing history: the service was down from ~2026-07-26 to 2026-08-16 with `500 The request failed because billing is
+> disabled for this project`. Attaching a new billing account (`01759C-104BC6-B5FBF4`) was not enough on its own: it kept
+> returning `429 Rate exceeded` with `no available instance` until a new revision was forced. See the note in
+> [README.md](README.md).
 
-There is no nginx in this image. It was removed in `90e2e0e`; the container is
-the ASP.NET host (`TraktorGoogleDrive.Server`) serving the Blazor WASM client
-plus the `/api/proxy/drive/{fileId}` streaming endpoint, listening on 8080.
+The container is the axum server (`crates/server`) serving the Dioxus web build plus the API, the Drive and Cast stream
+proxies and the remote WebSocket hub, on port 8080. There is no nginx.
 
 ## 1. Prerequisites
 
-- Google Cloud project with **billing enabled**
-- [gcloud CLI](https://cloud.google.com/sdk/docs/install) installed and authenticated
-- Docker with buildx (the Cloud Run target is `linux/amd64`)
+- Google Cloud project with **billing enabled** and the Cloud Build API on
+- [gcloud CLI](https://cloud.google.com/sdk/docs/install), authenticated as the account that owns `traktor-toni-2025`
+  (pass `--account` when it is not the active one)
+- `dx` (dioxus-cli 0.7) and the `wasm32-unknown-unknown` target, for the web build. No local Docker is needed.
 
 ## 2. Build
 
-The server project has a `ProjectReference` to the client, so publishing the
-server pulls the Blazor output in automatically.
-
 ```bash
-dotnet restore TraktorGoogleDrive.sln
-
-# Release (what gets deployed)
-./publish.sh
-
-# Debug build with symbols
-./publish.sh --dev
-```
-
-Output lands in `./out`, which is what the Dockerfile copies.
-
-## 3. Build and push the image
-
-```bash
-# One-time: create an amd64 builder (Cloud Run will not run arm64 images)
-docker buildx create --name amd64-builder --use
-docker buildx inspect --bootstrap
-
-gcloud auth configure-docker
-
+crates/app/build-web.sh          # release web build into target/dx/app/release/web/public, JS glue included
 export TAG=$(git rev-parse --short HEAD)
-docker buildx build \
-  --platform linux/amd64 \
-  -t gcr.io/traktor-toni-2025/traktor-google-drive:$TAG \
-  -t gcr.io/traktor-toni-2025/traktor-google-drive:latest \
-  --push .
+gcloud builds submit --project traktor-toni-2025 \
+  --config cloudbuild.yaml --substitutions=_TAG=$TAG
 ```
 
-## 4. Deploy
+Cloud Build builds [`Dockerfile.rust`](Dockerfile.rust) on amd64: the server is compiled there, and the web build from
+your machine is copied in (WASM and JS do not depend on the build machine). [`.gcloudignore`](.gcloudignore) keeps the
+upload to the Rust workspace and that one directory of `target/`; commit first so the tag names what was built. The
+image is `gcr.io/traktor-toni-2025/traktor-google-drive:rust-$TAG`.
+
+## 3. Deploy: no traffic first
+
+Change only the image. The service's env vars, Secret Manager references, `maxScale=1`, session affinity and the
+3600 s timeout carry over from the current template. Never use `--set-env-vars` or `--set-secrets`, which replace the
+whole set; use `--update-env-vars` / `--update-secrets`.
 
 ```bash
-gcloud run deploy traktor-google-drive \
-  --image gcr.io/traktor-toni-2025/traktor-google-drive:$TAG \
-  --platform managed \
-  --region europe-north1 \
-  --allow-unauthenticated \
-  --port 8080
+gcloud run deploy traktor-google-drive --project traktor-toni-2025 --region europe-north1 \
+  --image gcr.io/traktor-toni-2025/traktor-google-drive:rust-$TAG --no-traffic --tag rust
 ```
 
-- `--allow-unauthenticated` makes the service public; the app gates itself with
-  Google OAuth.
-- Cloud Run terminates TLS, so the container serves plain HTTP. The server
-  deliberately does **not** call `UseHttpsRedirection()` — behind a TLS-
-  terminating proxy that only risks a redirect loop.
+Smoke-test the tagged URL the command prints (`https://rust---traktor-google-drive-mulgdizrhq-lz.a.run.app`): `/`,
+`/privacy`, `/api/auth/config` (`{"codeFlow":true}`), `POST /api/auth/device/code` with `{}` (400, not 404 or 405),
+`/api/discover/status` without a token (401), and the app booting to its sign-in screen. Google sign-in only works on
+origins authorized for the OAuth client (GCP project `gdrive-toni-268419`), so test sign-in on the main URL after the move.
 
-## 5. Running locally
+Then move traffic, and keep the previous revision's name for rollback:
 
 ```bash
-# Client only, with the dev server (the audio proxy is absent — e2e tests mock it)
-dotnet run --project TraktorGoogleDrive/TraktorGoogleDrive.csproj --launch-profile http
-# -> http://localhost:5048
-
-# Full stack, exactly as deployed
-dotnet run --project TraktorGoogleDrive.Server/TraktorGoogleDrive.Server.csproj
+gcloud run services update-traffic traktor-google-drive --project traktor-toni-2025 --region europe-north1 \
+  --to-revisions=<new revision>=100
+# rollback
+gcloud run services update-traffic traktor-google-drive --project traktor-toni-2025 --region europe-north1 \
+  --to-revisions=<previous revision>=100
 ```
 
-Via Docker:
+## 4. Configuration
 
-```bash
-./publish.sh
-docker build -t traktor-google-drive:local .
-docker run --rm -p 8080:8080 traktor-google-drive:local
-```
+The server reads configuration the way ASP.NET did: an env var `Section__Key` is the key `Section:Key`, case-insensitive
+(`crates/server/src/config.rs`). Live values:
 
-## 6. Troubleshooting
+| Setting | Source | What it is |
+|---|---|---|
+| `GoogleOAuth__ClientSecret` | secret `traktor-google-oauth-client-secret` | The web client's secret: the code flow and server auth codes from Android |
+| `AuthSession__CookieSecret` | secret `traktor-auth-cookie-secret` | Seals the `tgd_session` cookie and device sessions (32+ chars). Same key as .NET, so sessions carried over |
+| `RemoteAuth__TicketSecret` | secret `remote-ticket-secret` | Signs remote and cast tickets |
+| `RemoteAuth__AllowedUsers` | env | Who may sign in (emails or Drive permission ids) |
+| `RemoteAuth__GoogleClientIds` | unset | Accepted token audiences, `;`-separated. Unset means the web client only; when set it replaces that, so list the web client too |
+
+The web client id is built in (`DEFAULT_GOOGLE_CLIENT_ID` in `crates/server/src/auth/identity.rs`); `GoogleOAuth__ClientId`
+overrides it. `RUST_LOG` sets the log filter (default `info`). Other keys (the Discover fetchers' budgets, the auth rate
+limit) have defaults in code: `grep -rn '"[A-Z][a-zA-Z]*:' crates/server/src` lists them.
+
+## 5. Troubleshooting
 
 | Symptom | Cause |
 |---|---|
 | `500` + "billing is disabled" | The GCP project has no active billing account. |
 | `503` "not available yet" | Same root cause — Cloud Run cannot start the revision. |
-| Container starts then exits | Check the port: Cloud Run sends traffic to `$PORT` (8080). |
-| Blank page, 404 on `_framework/*` | Stale `out/` — re-run `./publish.sh`. |
+| Container starts then exits | Check the port (`$PORT`, 8080) and the startup log line `starting`. |
+| Sign-in and playback fail, page loads | The image was built without `build-web.sh`'s JS glue (a bare `dx build`). |
+| `gcloud builds submit` PERMISSION_DENIED right after enabling the API | Wait a minute and retry. |
 
 Logs:
 
 ```bash
 gcloud logging read \
   'resource.type="cloud_run_revision" AND resource.labels.service_name="traktor-google-drive"' \
-  --project traktor-toni-2025 --limit 30 --freshness=7d
+  --project traktor-toni-2025 --limit 30 --freshness=1d
 ```

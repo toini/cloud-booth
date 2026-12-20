@@ -34,6 +34,8 @@ mod ffi {
         pub fn seekTo(this: &MediaBridge, position_ms: i64) -> String;
         pub fn state(this: &MediaBridge) -> String;
         pub fn setBackEnabled(this: &MediaBridge, enabled: &str) -> String;
+        pub fn saveUiState(this: &MediaBridge, state: &str) -> String;
+        pub fn restoredUiState(this: &MediaBridge) -> String;
     }
 }
 
@@ -174,8 +176,9 @@ fn flag(r: Result<String, String>) -> bool {
     r.is_ok_and(|s| s == "true")
 }
 
-pub fn is_signed_in() -> bool {
-    flag(with(ffi::isSignedIn))
+/// Asks the media service (it keeps the sign-in, in its own process).
+pub async fn is_signed_in() -> bool {
+    flag(blocking(|| with(ffi::isSignedIn)).await)
 }
 
 pub fn is_television() -> bool {
@@ -234,6 +237,18 @@ pub fn seek(position_ms: i64) {
 /// Whether Back goes to the UI (true below the top level) or closes the app.
 pub fn set_back_enabled(enabled: bool) {
     let _ = with(|b| ffi::setBackEnabled(b, if enabled { "true" } else { "false" }));
+}
+
+/// Keeps the UI's state (JSON) with the activity's, for when the system drops the activity and starts it again.
+pub fn save_ui_state(state: &str) {
+    let _ = with(|b| ffi::saveUiState(b, state));
+}
+
+/// The state [`save_ui_state`] kept before the system dropped the activity, once; empty on a fresh start.
+pub async fn restored_ui_state() -> String {
+    blocking(|| with(ffi::restoredUiState))
+        .await
+        .unwrap_or_default()
 }
 
 #[must_use]

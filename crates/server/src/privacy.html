@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy · Cloud Booth for Traktor</title>
+<style>
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; color: #ddd; background: #1a1a1a; }
+a { color: #8cf; }
+h1, h2 { line-height: 1.2; }
+</style>
+</head>
+<body>
+<h1>Privacy policy</h1>
+<p>This policy covers Cloud Booth for Traktor: the web app at this address and the Android apps for phones, tablets,
+Google TV and cars (<code>io.github.toini.cloudbooth</code> and <code>io.github.toini.cloudbooth.car</code>).
+Last updated 2026-12-20.</p>
+
+<h2>What the app reads</h2>
+<ul>
+<li>With your permission, read-only access to your Google Drive (<code>drive.readonly</code>). The app uses it to find
+your Traktor <code>collection.nml</code> and the audio files and recorded sets it lists, and to read your Google
+account's email address so the server can check that you are on its list of allowed users.</li>
+<li>Audio is streamed from Google Drive through this server to your browser or device as you play it. The server
+does not store your files, your collection or your audio.</li>
+</ul>
+
+<h2>What is kept</h2>
+<ul>
+<li>To keep you signed in, the server seals Google's refresh token with its own key and hands it back to you: in the
+browser as a cookie, on an Android device as a device session stored encrypted on that device. The server keeps no
+database of users or tokens. Access tokens are held in memory only while they are valid.</li>
+<li>Your browser or device may cache your collection, waveforms and settings locally. They stay on that device.</li>
+<li>The server's logs record request paths and status codes, never tokens, cookies or file contents.</li>
+</ul>
+
+<h2>What is not done</h2>
+<ul>
+<li>No analytics, no advertising, no tracking.</li>
+<li>Your data is not sold or shared with anyone. It goes only between your device, this server and Google.</li>
+<li>The app never writes to, changes or deletes anything in your Google Drive.</li>
+</ul>
+<p>The app's use of information received from Google APIs adheres to the
+<a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
+including the Limited Use requirements.</p>
+
+<h2>Your choices</h2>
+<ul>
+<li>Sign out in the app to delete the session on that device.</li>
+<li>Remove the app's access at any time under Google Account → Security → Third-party apps with account access.</li>
+</ul>
+
+<h2>Contact</h2>
+<p>Questions or requests: open an issue at
+<a href="https://github.com/toini/traktor-google-drive/issues">github.com/toini/traktor-google-drive</a>.</p>
+</body>
+</html>

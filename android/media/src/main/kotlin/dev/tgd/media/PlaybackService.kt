@@ -10,8 +10,11 @@ import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSession.ConnectionResult
 import androidx.media3.session.MediaSession.MediaItemsWithStartPosition
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -24,6 +27,13 @@ import java.util.concurrent.Executors
  *
  * It never starts playback by itself: nothing plays until a controller asks (car app quality MA-1), and
  * playback resumption after a reboot is declined.
+ *
+ * In the phone/TV app it runs in a process of its own (`:playback`, crates/app/android/AndroidManifest.xml):
+ * the Dioxus UI's process exits whenever its activity is destroyed (swiped from Recents, dropped by the
+ * system), and playback must outlive it. So the credentials and the Rust client live only here: that app's
+ * [MediaBridge] signs in and out through the custom commands below ([COMMAND_SIGN_IN_FOR_DEVELOPMENT],
+ * [COMMAND_SIGN_OUT], [COMMAND_STATUS]), which only this app's own controllers (same uid) may send, and browses
+ * through the library session.
  */
 @UnstableApi
 class PlaybackService : MediaLibraryService() {
@@ -55,6 +65,17 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
+
+    /**
+     * The app's task was swiped away from Recents. Playing on goes on (the notification stays to stop it);
+     * anything else stops the service, so a paused player does not linger without a UI.
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val player = session?.player
+        if (player == null || !keepsPlayingWithoutTask(player)) {
+            pauseAllPlayersAndStopSelf()
+        }
+    }
 
     override fun onDestroy() {
         running = null
@@ -104,6 +125,25 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private inner class Callback : MediaLibrarySession.Callback {
+        /** Every controller gets the usual commands; only this app's own ([isOwnApp]) also get the sign-in commands. */
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): ConnectionResult {
+            if (!isOwnApp(controller)) return super.onConnect(session, controller)
+            val commands = ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+            APP_COMMANDS.forEach { commands.add(SessionCommand(it, Bundle.EMPTY)) }
+            return ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands.build()).build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (!isOwnApp(controller) || customCommand.customAction !in APP_COMMANDS) {
+                return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
+            }
+            return io.submit<SessionResult> { SessionResult(SessionResult.RESULT_SUCCESS, appCommand(customCommand.customAction, args)) }
+        }
         override fun onGetLibraryRoot(
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
@@ -232,9 +272,83 @@ class PlaybackService : MediaLibraryService() {
             Futures.immediateFailedFuture(UnsupportedOperationException("no playback resumption"))
     }
 
+    /** Runs one of [APP_COMMANDS] on the io pool. Answers `ok` and `message`; never throws, never echoes a token. */
+    private fun appCommand(action: String, args: Bundle): Bundle {
+        val reply = Bundle()
+        try {
+            when (action) {
+                COMMAND_STATUS -> reply.putBoolean(KEY_SIGNED_IN, repo.credentials.isSignedIn)
+                COMMAND_SIGN_IN_FOR_DEVELOPMENT -> {
+                    val server = args.getString(KEY_SERVER).orEmpty().trim()
+                    val token = args.getString(KEY_TOKEN).orEmpty().trim()
+                    val drive = args.getString(KEY_DRIVE).orEmpty().trim()
+                    if (!isDebuggable()) return reply.fail("The development sign-in is only in debug builds.")
+                    if (server.isEmpty() || token.isEmpty()) return reply.fail("Server URL and token are both needed.")
+                    repo.credentials.signInForDevelopment(server, token, drive.ifEmpty { null })
+                    repo.reset()
+                    val library = repo.loadLibrary(force = true)
+                    signInChanged()
+                    reply.putString(KEY_MESSAGE, "Signed in: ${library.sets.size} sets, ${library.playableTrackCount} playable tracks.")
+                }
+                COMMAND_SIGN_OUT -> {
+                    mainExecutor.execute {
+                        session?.player?.run {
+                            stop()
+                            clearMediaItems()
+                        }
+                    }
+                    repo.signOut()
+                    signInChanged()
+                }
+            }
+            reply.putBoolean(KEY_OK, true)
+        } catch (e: SignedOutException) {
+            reply.fail("Not signed in.")
+        } catch (e: Exception) {
+            // The message names the failure, never a token.
+            reply.fail("${e.javaClass.simpleName}: ${e.message ?: ""}")
+        }
+        return reply
+    }
+
+    /**
+     * A controller of this app (either of its processes): checked by uid, which the system vouches for. The package
+     * name a controller gives is not verified for every kind of controller.
+     */
+    private fun isOwnApp(controller: MediaSession.ControllerInfo): Boolean = controller.uid == android.os.Process.myUid()
+
+    private fun Bundle.fail(message: String): Bundle = apply {
+        putBoolean(KEY_OK, false)
+        putString(KEY_MESSAGE, message)
+    }
+
+    private fun isDebuggable(): Boolean = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
     companion object {
         /** The app's sign-in activity answers this, in its own package. */
         const val ACTION_SIGN_IN = "dev.tgd.media.action.SIGN_IN"
+
+        /** Custom commands for this app's own controllers ([MediaBridge]). Args and replies use the KEY_ names. */
+        const val COMMAND_STATUS = "dev.tgd.media.STATUS"
+        const val COMMAND_SIGN_IN_FOR_DEVELOPMENT = "dev.tgd.media.SIGN_IN_FOR_DEVELOPMENT"
+        const val COMMAND_SIGN_OUT = "dev.tgd.media.SIGN_OUT"
+        val APP_COMMANDS = setOf(COMMAND_STATUS, COMMAND_SIGN_IN_FOR_DEVELOPMENT, COMMAND_SIGN_OUT)
+        const val KEY_OK = "ok"
+        const val KEY_MESSAGE = "message"
+        const val KEY_SIGNED_IN = "signedIn"
+        const val KEY_SERVER = "server"
+        const val KEY_TOKEN = "token"
+        const val KEY_DRIVE = "drive"
+
+        /**
+         * Whether the service plays on once its app's task is gone: only while it is playing or about to
+         * (buffering with play requested). Paused, ended, idle or empty: it stops.
+         */
+        fun keepsPlayingWithoutTask(player: Player): Boolean =
+            player.playWhenReady &&
+                player.mediaItemCount > 0 &&
+                player.playbackState != Player.STATE_IDLE &&
+                player.playbackState != Player.STATE_ENDED
 
         @Volatile private var running: PlaybackService? = null
 
