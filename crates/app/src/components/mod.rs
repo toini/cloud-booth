@@ -1,4 +1,4 @@
-//! The .NET client's `Components/`, wave 1.
+//! The .NET client's `Components/`.
 
 pub mod audio_track;
 pub mod column_picker;
