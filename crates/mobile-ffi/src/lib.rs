@@ -5,15 +5,18 @@
 //! cross this boundary but are never logged, and the types holding them do not implement `Debug`.
 
 mod api;
+mod dj;
 mod drive;
 mod http;
 mod library;
+mod stream;
 
 use std::sync::Arc;
 
 use tgd_core::nml::Collection;
 
 pub use api::{AccessGrant, DeviceSignIn, StreamTicket};
+pub use dj::{DjEvent, DjItem, DjPlayer, DjTransitionKind, StreamUrls};
 pub use library::{
     MediaEntry, MediaEntryKind, MediaFolder, MediaLibrary, MediaPlaylist, MediaTrack,
 };
@@ -54,6 +57,16 @@ pub enum TgdError {
     Collection { detail: String },
     #[error("invalid configuration: {detail}")]
     Config { detail: String },
+    /// A stream could not be opened or decoded, or the DJ engine refused a command.
+    #[error("playback: {detail}")]
+    Playback { detail: String },
+}
+
+/// A Kotlin callback that threw something it didn't declare.
+impl From<uniffi::UnexpectedUniFFICallbackError> for TgdError {
+    fn from(e: uniffi::UnexpectedUniFFICallbackError) -> Self {
+        Self::Network { detail: e.reason }
+    }
 }
 
 /// A base URL without a trailing slash; http only for a local development server.
@@ -234,7 +247,7 @@ mod tests {
                     .map(|b| String::from_utf8_lossy(b).into_owned()),
             ));
             let (status, body) = (self.answer)(&request);
-            Ok(HttpResponse { status, body })
+            Ok(HttpResponse::new(status, body))
         }
     }
 
