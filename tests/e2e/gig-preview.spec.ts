@@ -652,9 +652,19 @@ test.describe('gig preview from where you are', () => {
 test.describe('gig preview while browsing', () => {
   const PSYTECH = '0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a';
 
-  /** In-app navigation, as a sidebar click does; page.goto would reload the app. */
+  /**
+   * In-app navigation, as a sidebar click does; page.goto would reload the app.
+   * A click on a same-origin link, which both the Blazor and the Rust client
+   * route without a reload.
+   */
   const navigate = (page: Page, path: string) =>
-    page.evaluate((p) => (window as unknown as { Blazor: { navigateTo(u: string): void } }).Blazor.navigateTo(p), path);
+    page.evaluate((p) => {
+      const a = document.createElement('a');
+      a.href = p;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }, path);
 
   async function slowMotion(page: Page) {
     await page.addInitScript(() => {
