@@ -73,6 +73,8 @@ pub struct AppState {
     pub discogs: DiscogsSource,
     pub soundcloud: SoundCloudSource,
     pub drive: SharedTransport,
+    /// Drive's `files` endpoint for the media relay; `Drive:FilesEndpoint` replaces it in Development only.
+    pub drive_files_url: String,
     pub limiter: Arc<RateLimiter>,
     pub static_dir: PathBuf,
 }
@@ -129,6 +131,15 @@ impl AppState {
             clock.clone(),
         );
 
+        // A test seam, like GoogleOAuth:TokenEndpoint: a local fake Drive for the Android emulator run.
+        // Outside Development it would send every relayed Google token somewhere else.
+        let drive_files_url = config.get_nonempty("Drive:FilesEndpoint");
+        if drive_files_url.is_some() && !config.is_development() {
+            return Err(StartupError(
+                "Drive:FilesEndpoint is a test seam and must not be set outside Development".into(),
+            ));
+        }
+
         Ok(Self {
             google,
             identity,
@@ -139,6 +150,9 @@ impl AppState {
             discogs,
             soundcloud,
             drive: transports.drive,
+            drive_files_url: drive_files_url
+                .map_or(proxy::DRIVE_FILES_URL, |u| u.trim_end_matches('/'))
+                .to_owned(),
             limiter: Arc::new(RateLimiter::new(
                 config.get_or("AuthSession:RateLimitPerMinute", 30),
             )),

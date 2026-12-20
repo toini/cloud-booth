@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tgd_sign_in">Sign in</string>
+    <string name="tgd_sign_in_needed">Sign in to play your Traktor collection</string>
+</resources>

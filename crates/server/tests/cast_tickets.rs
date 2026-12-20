@@ -162,3 +162,134 @@ async fn renew_swaps_the_token_and_revoke_ends_the_grant() {
     assert_eq!(after.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(after.headers()["x-cast-ticket"], "no-token");
 }
+
+/// A native client (Media3 on Android, ADR 20261220-52): JSON and a Bearer, no `Origin`.
+fn native_post(path: &str, body: serde_json::Value, token: Option<&str>) -> Request<Body> {
+    let mut b = post(path).header("content-type", "application/json");
+    if let Some(t) = token {
+        b = b.header("authorization", format!("Bearer {t}"));
+    }
+    b.body(Body::from(body.to_string())).unwrap()
+}
+
+#[tokio::test]
+async fn a_native_client_without_origin_mints_with_an_allowed_token() {
+    let host = host(&on(1000));
+    let body = serde_json::json!({ "fileId": "file-1", "tokenExpiresAt": in_an_hour_ms() });
+    let r = host
+        .send(native_post(
+            "/api/cast/tickets",
+            body,
+            Some("fixture-access-token"),
+        ))
+        .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    let minted = body_json(r).await;
+    let streamed = host
+        .send(cast_get("file-1", minted["ticket"].as_str().unwrap()))
+        .await;
+    assert_eq!(streamed.status(), StatusCode::OK);
+    assert_eq!(
+        host.google.drive_authorizations(),
+        [Some("Bearer fixture-access-token".to_owned())]
+    );
+}
+
+#[tokio::test]
+async fn without_origin_a_token_that_is_not_ours_or_not_allowlisted_is_refused() {
+    let host = host(&on(1000));
+    let body = serde_json::json!({ "fileId": "file-1", "tokenExpiresAt": in_an_hour_ms() });
+    for token in ["some-other-apps-token", "other-user-token"] {
+        let r = host
+            .send(native_post("/api/cast/tickets", body.clone(), Some(token)))
+            .await;
+        assert_eq!(r.status(), StatusCode::FORBIDDEN, "{token}");
+    }
+    let no_bearer = host
+        .send(native_post("/api/cast/tickets", body, None))
+        .await;
+    assert_eq!(no_bearer.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_foreign_or_empty_origin_is_still_refused_even_with_an_allowed_token() {
+    let host = host(&on(1000));
+    let body = serde_json::json!({ "fileId": "file-1", "tokenExpiresAt": in_an_hour_ms() });
+    for origin in ["https://evil.example", "", "null"] {
+        let r = host
+            .send(page_post(
+                "/api/cast/tickets",
+                body.clone(),
+                Some("fixture-access-token"),
+                origin,
+            ))
+            .await;
+        assert_eq!(r.status(), StatusCode::FORBIDDEN, "origin {origin:?}");
+    }
+}
+
+#[tokio::test]
+async fn the_browser_path_still_needs_no_identity_check() {
+    // Same origin: the token is not looked up, as before (`page-token` is no fake user).
+    let host = host(&on(1000));
+    mint(&host, "file-1").await;
+}
+
+#[tokio::test]
+async fn renew_and_revoke_stay_strict_for_a_native_client() {
+    let host = host(&on(1000));
+    let minted = mint(&host, "file-1").await;
+    let body = serde_json::json!({
+        "ticket": minted["ticket"], "renewKey": minted["renewKey"], "tokenExpiresAt": in_an_hour_ms()
+    });
+    for path in ["/api/cast/tickets/renew", "/api/cast/tickets/revoke"] {
+        let r = host
+            .send(native_post(
+                path,
+                body.clone(),
+                Some("fixture-access-token"),
+            ))
+            .await;
+        assert_eq!(r.status(), StatusCode::FORBIDDEN, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn development_can_point_the_relay_at_a_fake_drive() {
+    let mut settings = on(1000);
+    settings.push((
+        "Drive:FilesEndpoint".into(),
+        "http://fake-drive.test:5390/drive/v3/files/".into(),
+    ));
+    let host = host(&settings);
+    let minted = mint(&host, "file-1").await;
+    host.send(cast_get("file-1", minted["ticket"].as_str().unwrap()))
+        .await;
+    let drive = host
+        .google
+        .calls()
+        .into_iter()
+        .find(|c| c.path.starts_with("/drive/"))
+        .unwrap();
+    assert_eq!(drive.host, "fake-drive.test");
+    assert_eq!(drive.path, "/drive/v3/files/file-1");
+}
+
+#[test]
+fn a_fake_drive_is_refused_outside_development() {
+    let mut settings = on(1000);
+    settings.retain(|(k, _)| k != "RemoteAuth:FakeUsers");
+    settings.push(("ASPNETCORE_ENVIRONMENT".into(), "Production".into()));
+    settings.push((
+        "Drive:FilesEndpoint".into(),
+        "http://localhost:1/drive/v3/files".into(),
+    ));
+    let error = server::AppState::new(
+        &config(&settings),
+        server::transport::Transports::all(FakeGoogle::new()),
+        std::sync::Arc::new(server::clock::SystemClock),
+    )
+    .err()
+    .unwrap();
+    assert!(error.0.contains("test seam"), "{error}");
+}

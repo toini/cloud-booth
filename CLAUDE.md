@@ -15,11 +15,11 @@ suite define what is correct.
 | `crates/core` | Pure domain logic: NML parsing, models, set matching, discover logic, remote protocol types, WAV/AIFF peaks. No I/O; builds for wasm32, native and Android |
 | `crates/server` | axum server: the Drive and Cast stream proxies, auth (`tgd_session` cookie, device sessions), cast and remote tickets, the remote WebSocket hub, discover and crates endpoints, and static hosting of the web build |
 | `crates/app` | Dioxus UI, one codebase for web (WASM) and Android (phone, tablet, TV). `assets/` is its `public_dir` (the old wwwroot CSS and images, served at the root); `js/` holds the JS glue that stays (player, prefetch, cast, auth, SoundCloud widget, wavesurfer, remember, idb-cache, table-resize), copied unprocessed by `build-web.sh` to the URLs the e2e suite imports |
-| `crates/mobile-ffi` | UniFFI bindings over `core` plus an API client, for Kotlin |
-| `android/media` | Kotlin Media3 `MediaLibraryService`, shared by the phone, TV and car builds |
-| `android/automotive` | The Polestar 2 media app |
+| `crates/mobile-ffi` | UniFFI bindings over `core` plus an API client (device sign-in, the collection from Drive, cast-ticket stream URLs), for Kotlin. The one crate allowed `unsafe` (UniFFI's scaffolding). `scripts/build-mobile-ffi.sh` builds its `.so` for arm64-v8a, armeabi-v7a and x86_64 and its Kotlin bindings into `android/media/generated/` (gitignored) |
+| `android/media` | Kotlin Media3 `MediaLibraryService` (browse tree, ExoPlayer over cast tickets, search), shared by the phone, TV and car builds. Also the manganis FFI plugin `MediaBridge` for the Dioxus app. Its `preBuild` runs `scripts/build-mobile-ffi.sh` |
+| `android/automotive` | The Polestar 2 (AAOS) media app: no launcher activity, only a sign-in screen. `android/` is one Gradle project (wrapper committed) holding both modules |
 | `TraktorGoogleDrive/`, `TraktorGoogleDrive.Server/`, `tests/unit`, `tests/server-unit` | The .NET app being replaced. Read it as the reference; change it only to fix prod |
-| `tests/e2e` | Playwright, the behaviour contract, with Google mocked at the network level. Three configs: default, `auth`, `remote` |
+| `tests/e2e` | Playwright (plus `fake-google.mjs` and `fake-drive.mjs`, dev-only stand-ins for Google's OAuth and Drive APIs), the behaviour contract, with Google mocked at the network level. Three configs: default, `auth`, `remote` |
 | `tests/fixtures` | Recorded store pages and API answers. No test calls a real store |
 | `docs/decisions/` | ADRs (see `README.md` there for naming and lifecycle) |
 | `docs/specs/` | Living specs: what the code does **now** (API, remote protocol) |
@@ -38,7 +38,17 @@ cd tests/e2e && npx playwright test [--config playwright.auth.config.ts | playwr
 crates/app/build-web.sh [debug]           # web build into target/dx/app/<release|debug>/web/public, JS glue included
                                           # (a bare dx build / dx serve lacks the JS glue: see the script's header)
 cd tests/e2e && E2E_SERVER=rust npx playwright test   # against build-web.sh + cargo run -p server
+scripts/build-mobile-ffi.sh [--release]   # mobile-ffi .so for 3 ABIs + Kotlin bindings (Gradle runs it too)
+cd android && ./gradlew :automotive:assembleDebug [-Ptgd.rustProfile=debug]
+cd android && ./gradlew :media:testDebugUnitTest
 ```
+
+Android needs `JAVA_HOME` (JDK 17), `ANDROID_HOME` with NDK 28.2.13676358, `cargo-ndk` and the Rust Android targets. To run the car
+app against a local server: `node tests/e2e/fake-drive.mjs` (port 5390), then `cargo run -p server` with `ASPNETCORE_ENVIRONMENT=Development`,
+`RemoteAuth__FakeUsers=fixture-access-token=toni`, `RemoteAuth__TicketSecret=<32+ chars>` and
+`Drive__FilesEndpoint=http://127.0.0.1:5390/drive/v3/files`. On an AAOS emulator (it runs the UI as user 10):
+`adb shell am start --user current -n io.github.toini.cloudbooth.car/dev.tgd.automotive.SignInActivity --es server http://10.0.2.2:8080 --es token fixture-access-token --es drive http://10.0.2.2:5390`,
+then `adb shell am start --user current -a android.car.intent.action.MEDIA_TEMPLATE --es android.car.intent.extra.MEDIA_COMPONENT io.github.toini.cloudbooth.car/dev.tgd.media.PlaybackService`.
 
 `node` is not on `PATH` by default on this machine (nvm is loaded with `--no-use`):
 `export PATH="$HOME/.nvm/versions/node/$(cat ~/.nvm/alias/default)/bin:$PATH"`.

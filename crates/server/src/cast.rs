@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode, Uri};
+use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::Response;
 use bytes::Bytes;
 use chrono::{DateTime, Duration, Utc};
@@ -291,7 +291,8 @@ fn renew_body(headers: &HeaderMap, body: &[u8]) -> Result<Bound, Response> {
     Ok((ticket, renew_key, expires))
 }
 
-/// `POST /api/cast/tickets`: mint.
+/// `POST /api/cast/tickets`: mint. Strict same-origin for a browser; with no `Origin` at all, the
+/// Bearer must pass `identify` (a native client).
 pub async fn mint(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -309,12 +310,19 @@ pub async fn mint(
         (Ok(f), Ok(e)) => (f, e),
         _ => return web::empty(StatusCode::BAD_REQUEST),
     };
-    if !is_same_origin(&headers, &request_host(&headers, &uri)) {
+    let native = !headers.contains_key(header::ORIGIN);
+    if !native && !is_same_origin(&headers, &request_host(&headers, &uri)) {
         return web::empty(StatusCode::FORBIDDEN);
     }
     let Some(token) = bearer(&headers) else {
         return web::empty(StatusCode::UNAUTHORIZED);
     };
+    // A browser always sends `Origin` on a POST, so a request without one is a native client
+    // (Media3, ADR 20261220-52). Without the origin check its token has to prove itself instead:
+    // issued to one of our OAuth clients and allowlisted, or the relay would serve any Google token.
+    if native && state.identity.identify(token).await.is_none() {
+        return web::empty(StatusCode::FORBIDDEN);
+    }
     let Some(issued) = file_id.and_then(|f| state.cast.issue(f, token, from_unix_ms(expires)))
     else {
         return web::empty(StatusCode::BAD_REQUEST);

@@ -511,3 +511,14 @@ tmp/
 # Rust
 /target/
 /crates/app/dist/
+
+# Android (android/) and the UniFFI crate. The Visual Studio rules above would hide these sources.
+!android/**/src/debug/
+android/.gradle/
+android/**/build/
+android/local.properties
+android/.kotlin/
+# Built by android/media's buildRustFfi task (scripts/build-mobile-ffi.sh), never committed.
+android/media/generated/
+*.jks
+*.keystore
