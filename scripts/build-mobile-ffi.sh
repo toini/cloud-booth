@@ -31,6 +31,8 @@ fi
 cd "$root"
 targets=()
 for abi in "${abis[@]}"; do targets+=(-t "$abi"); done
+# cargo-ndk leaves a newer library in the output alone, so a debug build would outlive a later release build.
+for abi in "${abis[@]}"; do rm -rf "${out:?}/jniLibs/$abi"; done
 cargo ndk "${targets[@]}" --platform 26 -o "$out/jniLibs" build -p mobile-ffi --lib ${cargo_profile[@]+"${cargo_profile[@]}"}
 
 # Library mode reads the interface from a built library (the host build has the same metadata) and

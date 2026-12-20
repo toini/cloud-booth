@@ -52,7 +52,10 @@ class MediaBridge(private val activity: Activity) {
         }
     }
 
-    /** Android 15+ draws apps edge to edge; the WebView knows nothing of the status and navigation bars. */
+    /**
+     * Android 15+ draws apps edge to edge; the WebView knows nothing of the status and navigation bars, and
+     * adjustResize no longer shrinks it for the keyboard, so the keyboard is padded away too (else it covers the field).
+     */
     private fun keepClearOfSystemBars() {
         if (android.os.Build.VERSION.SDK_INT < 30) return
         // The page is dark: so are the bars behind it, with light icons.
@@ -64,7 +67,9 @@ class MediaBridge(private val activity: Activity) {
         )
         val content = activity.findViewById<View>(android.R.id.content) ?: return
         content.setOnApplyWindowInsetsListener { v, insets ->
-            val bars = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+            val bars = insets.getInsets(
+                android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime(),
+            )
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }

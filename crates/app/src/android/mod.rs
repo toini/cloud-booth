@@ -13,7 +13,7 @@
 //!   TODO(real sign-in): Google sign-in waits on an OAuth client of type Android for
 //!   `io.github.toini.cloudbooth` (ADR 20261220-52 §1-2); see `GoogleSignIn.kt` in `android/automotive` for
 //!   the steps. The credential store and everything after the code are shared and already work.
-//! - **Layouts**: a phone column; at 1000 px and wider (a Tab S11) the sidebar and the list side by side;
+//! - **Layouts**: a phone column; from 720 CSS px (a tablet either way up) the sidebar and the list side by side;
 //!   on a TV (Android's UI mode) the same wide layout at 10-foot size, with a focus ring and D-pad
 //!   navigation (`nav.js`). Back goes up one level, then leaves the app.
 
@@ -378,6 +378,19 @@ fn Library(stack: Signal<Vec<Crumb>>, on_signed_out: EventHandler<()>) -> Elemen
                             }
                         }
                     },
+                }
+                // The sidebar (and its Sign out) is hidden on a phone, so the top level ends with one.
+                if depth == 1 {
+                    button {
+                        class: "nav-item row sign-out-row",
+                        onclick: move |_| {
+                            spawn(async move {
+                                bridge::sign_out().await;
+                                on_signed_out.call(());
+                            });
+                        },
+                        span { class: "row-main", span { class: "row-title", "Sign out" } }
+                    }
                 }
             }
         }

@@ -1,5 +1,5 @@
 /* The Android app (src/android/mod.rs), in the web app's Traktor colours (assets/css/traktor-theme.css).
-   Three layouts: a phone column; from 1000px (a Tab S11) the sidebar beside the list; and .tv, the wide
+   Three layouts: a phone column; from 720px (a tablet either way up) the sidebar beside the list; and .tv, the wide
    layout at 10-foot size with a focus ring for the D-pad. */
 
 :root {
@@ -98,6 +98,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 .layout.with-player { padding-bottom: var(--player-h); }
 
 .sidebar { display: none; }
+.sign-out-row .row-title { color: var(--muted); }
 
 .main-pane {
     flex: 1;
@@ -192,10 +193,11 @@ button:disabled { opacity: 0.4; cursor: default; }
 }
 .transport.play { background: var(--accent); color: #000; min-width: 3.75rem; }
 
-/* --- tablet and wider: the desktop layout --- */
+/* --- tablet and wider (a Tab S11 is ~800 CSS px wide in portrait): the desktop layout --- */
 
-@media (min-width: 1000px) {
+@media (min-width: 720px) {
     :root { --player-h: 4.5rem; }
+    .sign-out-row { display: none; }
     .sidebar {
         display: flex;
         flex-direction: column;
@@ -229,6 +231,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 
 .tv { font-size: 24px; }
 .tv { --player-h: 7rem; }
+.tv .sign-out-row { display: none; }
 .tv .sidebar {
     display: flex;
     flex-direction: column;
