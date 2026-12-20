@@ -222,6 +222,7 @@ async fn static_files(dir: PathBuf, request: Request<Body>) -> Response {
     let index = dir.join("index.html");
     let spa = !last_segment.contains('.');
     let is_index = last_segment == "index.html";
+    let fingerprinted = is_fingerprinted(last_segment);
     // `/` is not a file: it takes the fallback below, as MapFallbackToFile did in Program.cs.
     let served = ServeDir::new(&dir)
         .append_index_html_on_directories(false)
@@ -235,14 +236,31 @@ async fn static_files(dir: PathBuf, request: Request<Body>) -> Response {
     };
     if response.status() != StatusCode::NOT_FOUND || !spa {
         let mut response = response;
-        if is_index && response.status().is_success() {
-            response
-                .headers_mut()
-                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+        if response.status().is_success() {
+            if is_index {
+                response
+                    .headers_mut()
+                    .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+            } else if fingerprinted {
+                response.headers_mut().insert(
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static("public, max-age=31536000, immutable"),
+                );
+            }
         }
         return response;
     }
     index_html(&index).await
+}
+
+/// A file dx named after its content hash (`app-dxh5de299f4adc28b82.js`): a new build gets a new name,
+/// so the old one can be cached for good. The JS glue (`player.js`, `auth.js`) keeps its name across
+/// builds and is revalidated as usual.
+fn is_fingerprinted(file_name: &str) -> bool {
+    let stem = file_name.split('.').next().unwrap_or("");
+    stem.rsplit_once("-dxh").is_some_and(|(name, hash)| {
+        !name.is_empty() && hash.len() >= 8 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+    })
 }
 
 async fn index_html(index: &Path) -> Response {
@@ -273,4 +291,21 @@ async fn log_requests(request: Request<Body>, next: Next) -> impl IntoResponse {
         "request"
     );
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_fingerprinted;
+
+    #[test]
+    fn only_dx_hashed_names_are_fingerprinted() {
+        assert!(is_fingerprinted("app-dxh5de299f4adc28b82.js"));
+        assert!(is_fingerprinted("app_bg-dxh579c605bba3d2ce1.wasm"));
+        assert!(is_fingerprinted("main-dxh0123abcd.css"));
+        assert!(!is_fingerprinted("player.js"));
+        assert!(!is_fingerprinted("index.html"));
+        assert!(!is_fingerprinted("-dxh5de299f4adc28b82.js"));
+        assert!(!is_fingerprinted("app-dxhnothex1234.js"));
+        assert!(!is_fingerprinted("app-dxh12.js"));
+    }
 }

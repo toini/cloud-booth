@@ -1,5 +1,6 @@
 //! The web build: files as they are, client routes fall back to `index.html` with
-//! `Cache-Control: no-cache`, and a missing file is a 404, not the app.
+//! `Cache-Control: no-cache`, dx's content-hashed files are cached as immutable, and a missing
+//! file is a 404, not the app.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -13,6 +14,8 @@ fn dist() -> std::path::PathBuf {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("index.html"), "<!doctype html>app").unwrap();
     std::fs::write(dir.join("app.js"), "console.log(1)").unwrap();
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    std::fs::write(dir.join("assets/app-dxh5de299f4adc28b82.js"), "hashed").unwrap();
     dir
 }
 
@@ -39,7 +42,19 @@ async fn client_routes_get_index_html_uncached_and_missing_files_are_404() {
 
     let file = host.send(get("/app.js").body(Body::empty()).unwrap()).await;
     assert_eq!(file.status(), StatusCode::OK);
+    // A name that outlives a build must be revalidated: no immutable caching.
+    assert!(file.headers().get("cache-control").is_none());
     assert_eq!(body_string(file).await, "console.log(1)");
+
+    // dx's content-hashed output is cached for good.
+    let hashed = host
+        .send(get("/assets/app-dxh5de299f4adc28b82.js").body(Body::empty()).unwrap())
+        .await;
+    assert_eq!(hashed.status(), StatusCode::OK);
+    assert_eq!(
+        hashed.headers()["cache-control"],
+        "public, max-age=31536000, immutable"
+    );
 
     let missing = host
         .send(get("/missing.js").body(Body::empty()).unwrap())

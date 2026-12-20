@@ -127,6 +127,10 @@ async fn two_tabs_publish_and_command_each_other() {
     assert_eq!(room["data"]["devices"].as_array().unwrap().len(), 2);
     let heard = next(&mut player, "Room").await; // the player hears the phone join
     assert_eq!(heard["data"]["devices"].as_array().unwrap().len(), 2);
+    // Only the reply to Join names the receiver's own connection; broadcasts don't.
+    let me = room["data"]["connectionId"].as_str().unwrap().to_owned();
+    assert!(room["data"]["devices"].as_array().unwrap().iter().any(|d| d["connectionId"] == me.as_str()));
+    assert!(heard["data"].get("connectionId").is_none());
 
     // Nobody plays yet: a command has no target.
     send(

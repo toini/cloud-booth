@@ -270,9 +270,10 @@ impl Connection {
         }
         self.joined = true;
         tracing::info!(device = %name, room = &self.user_key[..8], "Remote: device joined");
-        let state = room.state();
+        let mut state = room.state();
         self.hub()
             .broadcast(&self.user_key, Some(&self.id), frame_type::ROOM, &state);
+        state.connection_id = Some(self.id.clone());
         self.reply(frame_type::ROOM, frame.id, &state);
     }
 

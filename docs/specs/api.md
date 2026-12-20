@@ -8,7 +8,7 @@ Every route the server serves, with its guard. The Rust server (`crates/server`)
 - **loose**: `Origin`, else `Referer`, must name our host or `www.gstatic.com`. A request with neither header passes.
 - **same-site**: like loose, but `www.gstatic.com` is not allowed (`IsSameSiteOrDirect` in `DiscoverEndpoints.cs`).
 
-**Middleware:** forwarded headers (Cloud Run), static files, a 30/min per-IP rate limit (`AuthSession:RateLimitPerMinute`, rightmost `X-Forwarded-For`) on every `/api/auth/*` route except `config`, and fallback to `index.html` with `Cache-Control: no-cache`.
+**Middleware:** forwarded headers (Cloud Run), static files, a 30/min per-IP rate limit (`AuthSession:RateLimitPerMinute`, rightmost `X-Forwarded-For`) on every `/api/auth/*` route except `config`, and fallback to `index.html` with `Cache-Control: no-cache`. *(Rust server)* A file dx named after its content hash (`*-dxh<hex>.*`, the wasm, JS and CSS bundles) is served with `Cache-Control: public, max-age=31536000, immutable`; `index.html` keeps `no-cache`, and the unhashed JS glue (`player.js`, `auth.js`, …) gets no `Cache-Control`, so it is revalidated.
 
 | Method and path | Guard | Does |
 |---|---|---|

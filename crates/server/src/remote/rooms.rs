@@ -198,6 +198,7 @@ impl Room {
             devices,
             active_connection_id: inner.active.clone(),
             snapshot,
+            connection_id: None,
         }
     }
 }

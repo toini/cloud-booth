@@ -34,6 +34,10 @@ pub struct RoomState {
     pub devices: Vec<DeviceInfo>,
     pub active_connection_id: Option<String>,
     pub snapshot: Option<PlayerSnapshot>,
+    /// The receiving connection's own id, in the reply to its `Join` only: SignalR told a client
+    /// its `ConnectionId`, which it compares with `activeConnectionId` to tell "I am the player".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub connection_id: Option<String>,
 }
 
 /// What is loaded on the player. Ids and display text only.

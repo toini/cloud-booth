@@ -18,7 +18,7 @@ Every frame is `{"type": <string>, "id"?: <string>, "data": <object>}`.
 
 | Direction | `type` | `data` | Notes |
 |---|---|---|---|
-| client → server | `Join` | `DeviceHello {deviceId, tabId, name}` | Answered with a `Room` frame carrying the same `id` |
+| client → server | `Join` | `DeviceHello {deviceId, tabId, name}` | Answered with a `Room` frame carrying the same `id`. That reply's `RoomState` also carries `connectionId`, the joining connection's own id (SignalR's `HubConnection.ConnectionId`), which the client compares with `activeConnectionId`; no other `Room` frame has it |
 | client → server | `Publish` | `PlayerSnapshot` | A `Playing`/`Loading` publish makes this connection the active player (last press wins), and a change of active player sends everyone `Room`; otherwise the active player's publishes reach the others as `Snapshot`. `deviceId`/`deviceName` are overwritten from the connection's `Join` |
 | client → server | `Send` | `RemoteCommand {commandId, kind, seconds?}` | Forwarded to the active player as `Command`; the answer comes back as `Result` with the same `id`, or `{ok:false, reason:"player-unreachable"}` after 5 s. Other rejects: `no-player`, `unknown-command`, `invalid-position` |
 | server → client | `Room` | `RoomState` | On join, leave and active change |
