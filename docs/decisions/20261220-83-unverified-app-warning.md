@@ -4,7 +4,8 @@ Date: 2026-12-20
 
 ## Status
 
-**Proposed.** Research and options only; no code changes yet. Toni picks the option. Builds on the server-held refresh token
+**Accepted 2026-12-20: option A, keep as is.** Toni chose to keep `drive.readonly` and let friends click through the warning.
+F (recommended below) and B stay on record in case that changes. Builds on the server-held refresh token
 ([20261101-38](20261101-38-server-refresh-token.md)) and device sessions ([20261220-52](20261220-52-device-sessions.md)).
 
 ## Context
@@ -60,7 +61,7 @@ Date: 2026-12-20
 removes the warning, keeps folder-wide reading (new tracks included, because a folder share is inherited), and needs no money,
 domain or yearly assessment. B is the fallback if Toni would rather pay to keep "sign in and go" with no share step for friends.
 
-Pending Toni's choice. Nothing here is implemented: every option except A and C changes a GCP resource, the auth model or the
+Toni chose **A** on 2026-12-20. Nothing here is implemented: every option except A and C changes a GCP resource, the auth model or the
 consent screen. C is not recommended because it gives up reading the library.
 
 ## Consequences
