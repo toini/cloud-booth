@@ -1,21 +1,44 @@
 //! The web UI (ADR 20261220-17): a port of the Blazor WASM client in
 //! `TraktorGoogleDrive/`, keeping its DOM, CSS and storage keys, because the
 //! Playwright suite in `tests/e2e` is the behaviour contract.
+//!
+//! On Android the same crate builds the phone, tablet and TV app from `android/` instead: the web modules
+//! below are bound to wasm-bindgen and `web-sys`, which compile for Android but panic there, because the
+//! Rust runs natively and the WebView is only the renderer. See `android/mod.rs`.
 
+#[cfg(not(target_os = "android"))]
 use dioxus::prelude::*;
 
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(not(target_os = "android"))]
 mod browser;
+#[cfg(not(target_os = "android"))]
 mod components;
+#[cfg(not(target_os = "android"))]
 mod http;
+#[cfg(not(target_os = "android"))]
 mod js;
+#[cfg(not(target_os = "android"))]
 mod layout;
+#[cfg(not(target_os = "android"))]
 mod notify;
+#[cfg(not(target_os = "android"))]
 mod pages;
+#[cfg(not(target_os = "android"))]
 mod router;
+#[cfg(not(target_os = "android"))]
 mod services;
 
+#[cfg(not(target_os = "android"))]
 use router::Page;
 
+#[cfg(target_os = "android")]
+fn main() {
+    android::launch();
+}
+
+#[cfg(not(target_os = "android"))]
 fn main() {
     // The JS modules first: the player and the caches are called from the
     // very first render.
@@ -27,6 +50,7 @@ fn main() {
 
 /// `App.razor`: checks the token once, then routes. Whatever happens the check
 /// must finish: a failure used to strand the app on "Checking authentication…".
+#[cfg(not(target_os = "android"))]
 #[component]
 fn App() -> Element {
     let errors = use_signal(|| 0_u64);

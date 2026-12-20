@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Android app's manifest (Dioxus.toml [application] android_manifest), in place of dx 0.7.12's template:
+     the template names the app after the crate ("App") and allows plain HTTP only to 127.0.0.1. The rest is
+     the template's own. android/media's manifest adds the Media3 service, the Google TV launcher entry and
+     its banner, and Gradle merges both. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application android:hasCode="true" android:icon="@mipmap/ic_launcher"
+        android:extractNativeLibs="true"
+        android:allowNativeHeapPointerTagging="false"
+        android:label="Cloud Booth"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme"
+        android:networkSecurityConfig="@xml/tgd_network_security_config">
+        <activity android:configChanges="orientation|screenLayout|screenSize|keyboardHidden|uiMode|navigation|keyboard|density|smallestScreenSize"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:label="Cloud Booth" android:name="dev.dioxus.main.MainActivity">
+            <meta-data android:name="android.app.lib_name" android:value="main" />
+            <meta-data android:name="android.app.func_name" android:value="ANativeActivity_onCreate" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
