@@ -33,10 +33,10 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo run -p server                       # serves the API and the web build on :8080 (STATIC_DIR=target/dx/app/release/web/public)
-dx serve --package app --platform web     # UI dev server
 dx bundle --package app --platform android
 cd tests/e2e && npx playwright test [--config playwright.auth.config.ts | playwright.remote.config.ts]
-crates/app/build-web.sh                   # release web build into target/dx/app/release/web/public
+crates/app/build-web.sh [debug]           # web build into target/dx/app/<release|debug>/web/public, JS glue included
+                                          # (a bare dx build / dx serve lacks the JS glue: see the script's header)
 cd tests/e2e && E2E_SERVER=rust npx playwright test   # against build-web.sh + cargo run -p server
 ```
 
