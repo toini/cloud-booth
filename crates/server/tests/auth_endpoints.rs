@@ -624,6 +624,130 @@ async fn device_logout_revokes_only_that_device() {
     assert_eq!(web.status(), StatusCode::OK);
 }
 
+fn server_auth_code_request(code: &str, client_id: &str) -> Request<Body> {
+    // What Android's Authorization API path sends: the code issued to the web client, no PKCE.
+    post("/api/auth/device/code")
+        .header("content-type", "application/json")
+        .body(Body::from(
+            serde_json::json!({
+                "code": code,
+                "code_verifier": "",
+                "redirect_uri": "",
+                "client_id": client_id,
+            })
+            .to_string(),
+        ))
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_server_auth_code_becomes_a_device_session_that_refreshes_with_the_web_client() {
+    let host = host(&on(1000));
+    // A token this close to expiry is refreshed on the next /api/auth/token.
+    host.google
+        .expires_in
+        .store(200, std::sync::atomic::Ordering::SeqCst);
+    let response = host
+        .send(server_auth_code_request("sac-toni", WEB_CLIENT))
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let session = body_json(response).await["device_session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(session.starts_with("d1."));
+    let exchange = host
+        .google
+        .calls()
+        .into_iter()
+        .find(|c| c.path == "/token")
+        .unwrap();
+    assert_eq!(exchange.form["client_id"], WEB_CLIENT);
+    assert_eq!(exchange.form["redirect_uri"], "");
+    assert!(exchange.form.contains_key("client_secret"));
+    assert!(!exchange.form.contains_key("code_verifier"));
+
+    let refreshed = host
+        .send(device_post(
+            "/api/auth/token",
+            &session,
+            serde_json::json!({}),
+        ))
+        .await;
+    assert_eq!(refreshed.status(), StatusCode::OK);
+    let refresh = host
+        .google
+        .calls()
+        .into_iter()
+        .rfind(|c| c.path == "/token")
+        .unwrap();
+    assert_eq!(refresh.form["grant_type"], "refresh_token");
+    assert_eq!(refresh.form["refresh_token"], "rt-app-toni");
+    assert_eq!(refresh.form["client_id"], WEB_CLIENT);
+}
+
+#[tokio::test]
+async fn a_server_auth_code_is_taken_only_for_the_web_client_and_allowed_users() {
+    let host = host(&on(1000));
+    let android = host
+        .send(server_auth_code_request("sac-toni", ANDROID_CLIENT))
+        .await;
+    assert_eq!(android.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(body_json(android).await["error"], "invalid_request");
+
+    let mallory = host
+        .send(server_auth_code_request("sac-mallory", WEB_CLIENT))
+        .await;
+    assert_eq!(mallory.status(), StatusCode::FORBIDDEN);
+
+    let half = host
+        .send(
+            post("/api/auth/device/code")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({
+                        "code": "sac-toni", "code_verifier": "", "redirect_uri": ANDROID_REDIRECT,
+                        "client_id": WEB_CLIENT,
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(half.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn device_logout_of_a_web_client_session_forgets_it_without_revoking_the_browser_grant() {
+    let host = host(&on(1000));
+    let cookie = sign_in(&host, "code-toni").await;
+    let response = host
+        .send(server_auth_code_request("sac-toni", WEB_CLIENT))
+        .await;
+    let device = body_json(response).await["device_session"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let logout = host
+        .send(device_post(
+            "/api/auth/device/logout",
+            &device,
+            serde_json::json!({}),
+        ))
+        .await;
+    assert_eq!(logout.status(), StatusCode::NO_CONTENT);
+    assert!(host.google.revoke_calls().is_empty());
+    let web = host
+        .send(trusted(
+            "/api/auth/token",
+            serde_json::json!({}),
+            Some(&cookie),
+        ))
+        .await;
+    assert_eq!(web.status(), StatusCode::OK);
+}
+
 #[tokio::test]
 async fn device_logout_without_a_device_session_is_401() {
     let host = host(&on(1000));

@@ -4,9 +4,10 @@ Date: 2026-12-20
 
 ## Status
 
-**Proposed.** Toni chose the direction on 2026-12-20: Dioxus for every UI, with the native car app distributed through his
-existing Play Console account. Implemented in phases on `toini/rustify` and the PRs stacked on it. The .NET app keeps serving
-prod until the Rust server passes all three Playwright configs (see "Strangler").
+**Accepted** 2026-12-20. Toni chose the direction that day: Dioxus for every UI, with the native car app distributed through his
+existing Play Console account. Implemented in phases on `toini/rustify` and the PRs stacked on it. Cutover steps 1–3 of
+"Strangler" done 2026-12-20: prod serves the Rust server, revision `traktor-google-drive-00058-zoj`; the .NET revision
+`traktor-google-drive-00056-4h2` stays for rollback until step 4.
 
 ## Context
 

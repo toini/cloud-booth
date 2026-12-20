@@ -184,6 +184,21 @@ impl FakeGoogle {
                     _ => Self::error("invalid_grant"),
                 }
             }
+            // An Android Authorization API server auth code, redeemed by the web client: empty
+            // redirect_uri, no verifier. Its codes start with `sac-`.
+            "authorization_code" if field("code").starts_with("sac-") => {
+                if !form.contains_key("redirect_uri")
+                    || !field("redirect_uri").is_empty()
+                    || form.contains_key("code_verifier")
+                {
+                    return Self::error("invalid_grant");
+                }
+                match field("code") {
+                    "sac-toni" => self.ok("fixture-access-token", Some("rt-app-toni")),
+                    "sac-mallory" => self.ok("other-user-token", Some("rt-app-mallory")),
+                    _ => Self::error("invalid_grant"),
+                }
+            }
             "authorization_code" => {
                 if field("redirect_uri") != "postmessage" {
                     return Self::error("redirect_uri_mismatch");

@@ -19,9 +19,9 @@ use super::state::{
 use crate::text::{eq_ignore_case, is_null_or_white_space, lower_invariant};
 use crate::time::DateTimeOffset;
 
-/// The starter list shipped with the app. It sits with the .NET app's static
-/// files until that app is retired.
-const BUNDLED: &str = include_str!("../../../../TraktorGoogleDrive/wwwroot/discover/starter.json");
+/// The starter list shipped with the app: the same file the web build serves at
+/// `discover/starter.json`.
+const BUNDLED: &str = include_str!("../../../app/assets/discover/starter.json");
 
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]

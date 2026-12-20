@@ -4,8 +4,8 @@ Reads a Traktor `collection.nml` from the signed-in person's Google Drive and pl
 Android phone and tablet, on a Google TV and in a Polestar 2 (Android Automotive OS). Domain terms are in [`CONTEXT.md`](CONTEXT.md).
 The direction is [ADR 20261220-17](docs/decisions/20261220-17-rust-rewrite.md): Rust everywhere.
 
-The repo is **mid-migration** from .NET to Rust (the strangler in that ADR). The .NET projects serve prod until the Rust server
-passes all three Playwright configs. Port behaviour; don't redesign it. Where the two disagree, the .NET code and the e2e
+The repo is **mid-migration** from .NET to Rust (the strangler in that ADR). Prod runs the Rust server; the .NET projects stay
+only as the reference until they are deleted. Port behaviour; don't redesign it. Where the two disagree, the .NET code and the e2e
 suite define what is correct.
 
 ## Layout
@@ -20,8 +20,9 @@ suite define what is correct.
 | `android/media` | Kotlin Media3 `MediaLibraryService` (browse tree, ExoPlayer over cast tickets, search), shared by the phone, TV and car builds. Also the manganis FFI plugin `MediaBridge` for the Dioxus app (sign-in, browse, playback commands and state, Back), and the TV launcher entry and banner. In that app the service runs in its own `:playback` process, because the UI's process exits with its activity; the UI reaches it only through a `MediaBrowser` and custom session commands. Its `preBuild` runs `scripts/build-mobile-ffi.sh` |
 | `patches/manganis` | manganis 0.7.10 with its 64-bit-only `compile_error!` removed, for 32-bit TVs (`[patch.crates-io]`, see its `PATCHED.md`) |
 | `android/automotive` | The Polestar 2 (AAOS) media app: no launcher activity, only a sign-in screen. `android/` is one Gradle project (wrapper committed) holding both modules |
-| `TraktorGoogleDrive/`, `TraktorGoogleDrive.Server/`, `tests/unit`, `tests/server-unit` | The .NET app being replaced. Read it as the reference; change it only to fix prod |
+| `TraktorGoogleDrive/`, `TraktorGoogleDrive.Server/`, `tests/unit`, `tests/server-unit` | The .NET app the Rust code replaced. Read it as the reference; it no longer serves prod and is deleted in a follow-up PR |
 | `tests/e2e` | Playwright (plus `fake-google.mjs` and `fake-drive.mjs`, dev-only stand-ins for Google's OAuth and Drive APIs), the behaviour contract, with Google mocked at the network level. Three configs: default, `auth`, `remote` |
+| `.github/workflows/rust.yml` | CI on every pull request and on pushes to `master`: fmt, clippy (host, wasm32 and aarch64-linux-android for `crates/app`), tests, the web build with all three Playwright configs under `E2E_SERVER=rust`, the Android Gradle build and `build-android.sh`. Pins the Rust toolchain, dx and cargo-ndk versions; the .NET app has no CI |
 | `tests/fixtures` | Recorded store pages and API answers. No test calls a real store |
 | `docs/decisions/` | ADRs (see `README.md` there for naming and lifecycle) |
 | `docs/specs/` | Living specs: what the code does **now** (API, remote protocol) |
@@ -33,12 +34,16 @@ Crates and Android modules are added by the phases of the ADR. This table lists 
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy -p app --target wasm32-unknown-unknown -- -D warnings
+cargo clippy -p app --target aarch64-linux-android --no-default-features --features mobile -- -D warnings
 cargo test --workspace
 cargo run -p server                       # serves the API and the web build on :8080 (STATIC_DIR=target/dx/app/release/web/public)
 crates/app/build-android.sh [debug|release] [abi …]   # universal APK -> target/android/cloud-booth-<profile>.apk
 cd tests/e2e && npx playwright test [--config playwright.auth.config.ts | playwright.remote.config.ts]
 crates/app/build-web.sh [debug]           # web build into target/dx/app/<release|debug>/web/public, JS glue included
                                           # (a bare dx build / dx serve lacks the JS glue: see the script's header)
+gcloud builds submit --config cloudbuild.yaml --substitutions=_TAG=$(git rev-parse --short HEAD)
+                                          # prod image from Dockerfile.rust plus the release web build (README-cloudrun.md)
 cd tests/e2e && E2E_SERVER=rust npx playwright test   # against build-web.sh + cargo run -p server
                                           # (also with --config playwright.auth.config.ts | playwright.remote.config.ts;
                                           #  E2E_PORT / AUTH_E2E_PORT / REMOTE_E2E_PORT move the ports)
@@ -90,6 +95,8 @@ adb, which drops them: set them again after a build), install the APK, then
 ## Workflow
 
 - Branches `toini/<type>/<short-description>` from `origin/master`, conventional commits, explicit `git add <paths>`.
-- Every change goes through a PR against `master`.
+- Every change goes through a PR against `master`. CI (`.github/workflows/rust.yml`) must be green; it runs the same commands as above, so a new
+  check or tool version goes into both.
 - Prod is Cloud Run `traktor-google-drive` in GCP `traktor-toni-2025`, europe-north1 ([README-cloudrun.md](README-cloudrun.md)). A change
-  isn't done until it is live there and checked. New Rust revisions start with no traffic and move traffic only after a smoke test on their tagged URL.
+  isn't done until it is live there and checked. New revisions start with no traffic (`--no-traffic --tag rust`, image only, never
+  `--set-env-vars`) and move traffic only after a smoke test on their tagged URL.
