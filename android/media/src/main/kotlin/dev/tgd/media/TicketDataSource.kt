@@ -122,14 +122,17 @@ class TicketDataSource(
         internal fun isTicketRefused(e: HttpDataSource.InvalidResponseCodeException): Boolean {
             if (e.responseCode == 403) return true
             if (e.responseCode != 401) return false
-            return e.headerFields.entries.any { (k, v) ->
-                k.equals("X-Cast-Ticket", ignoreCase = true) && v.any { it.equals("no-token", ignoreCase = true) }
+            // HttpURLConnection puts the status line under a null key, so keys are nullable here.
+            return e.headerFields.entries.any { entry ->
+                val key: String? = entry.key
+                key.equals("X-Cast-Ticket", ignoreCase = true) &&
+                    entry.value.orEmpty().any { it.equals("no-token", ignoreCase = true) }
             }
         }
 
         /** `bytes 0-8388607/1234567890` → 1234567890. */
         internal fun totalSize(headers: Map<String, List<String>>): Long? {
-            val value = headers.entries.firstOrNull { it.key.equals("Content-Range", ignoreCase = true) }
+            val value = headers.entries.firstOrNull { (it.key as String?).equals("Content-Range", ignoreCase = true) }
                 ?.value?.firstOrNull() ?: return null
             return value.substringAfterLast('/', "").trim().toLongOrNull()
         }

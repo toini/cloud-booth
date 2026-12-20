@@ -32,7 +32,12 @@ private class FakeRelay(private val file: ByteArray, private val slice: Int) : H
         opened += ticket to dataSpec.position
         if (ticket in refuseTickets) {
             throw HttpDataSource.InvalidResponseCodeException(
-                401, "Unauthorized", null, mapOf("x-cast-ticket" to listOf("no-token")), dataSpec, ByteArray(0),
+                // As HttpURLConnection reports them: the status line under a null key.
+                401, "Unauthorized", null,
+                @Suppress("UNCHECKED_CAST")
+                (hashMapOf<String?, List<String>>(null to listOf("HTTP/1.1 401 Unauthorized"), "x-cast-ticket" to listOf("no-token"))
+                    as Map<String, List<String>>),
+                dataSpec, ByteArray(0),
             )
         }
         val start = dataSpec.position.toInt()

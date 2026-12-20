@@ -42,7 +42,7 @@ object BrowseTree {
             RECENT -> recent.map { playable("track|${it.fileId}", it) }
             PLAYLISTS ->
                 library.folders.mapIndexed { i, f ->
-                    folder("folder|$i", f.name, MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS, "${f.playlists.size} playlists")
+                    folder("folder|$i", f.name, MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS, count(f.playlists.size, "playlist"))
                 } + library.rootPlaylists.map(::playlistItem)
             "folder" -> parts.getOrNull(1)?.toIntOrNull()?.let { library.folders.getOrNull(it) }?.playlists?.map(::playlistItem)
             "playlist" -> parts.getOrNull(1)?.let { playlist(library, it) }?.let(::entries)
@@ -131,8 +131,10 @@ object BrowseTree {
 
     private fun playlistItem(p: MediaPlaylist): MediaItem {
         val playable = p.entries.count { it.kind == MediaEntryKind.PLAYABLE }
-        return folder("playlist|${p.uuid}", p.name, MediaMetadata.MEDIA_TYPE_PLAYLIST, "$playable tracks")
+        return folder("playlist|${p.uuid}", p.name, MediaMetadata.MEDIA_TYPE_PLAYLIST, count(playable, "track"))
     }
+
+    private fun count(n: Int, noun: String) = if (n == 1) "1 $noun" else "$n ${noun}s"
 
     private fun folder(id: String, title: String, type: Int, subtitle: String? = null): MediaItem =
         MediaItem.Builder()
