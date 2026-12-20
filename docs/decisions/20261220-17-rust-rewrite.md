@@ -76,6 +76,16 @@ media_session` lists the session. The fallback is not needed. What it takes:
   in from there. `[android.raw] application` in `Dioxus.toml` is parsed, but 0.7.12's template does not emit it.
 - **`Dioxus.toml` needs `compile_sdk = 36` / `target_sdk = 36`**, because Media3 1.8 needs at least 35. The module pins `jvmToolchain(17)` and
   Java 17 compatibility, because the generated app compiles Java at 1.8 otherwise.
+- **Google TV with the same APK.** The module's manifest also adds the `LEANBACK_LAUNCHER` intent filter to
+  `dev.dioxus.main.MainActivity`, `android:banner` (320×180), and `leanback` / `touchscreen` as not required. Gradle merges all of that
+  into the generated app. On the Google TV API 34 emulator (1080p), the app is listed for the TV launcher, D-pad down moves the
+  focus ring and centre activates it, all through the same Rust → Kotlin → Media3 path.
+- **Dioxus 0.7 compiles only for 64-bit Android.** `manganis` 0.7.10, which Dioxus always pulls in, contains
+  `compile_error!("Only 64-bit Android targets are supported")` in `src/android/callback.rs`. The only 64-bit assumption behind it is a
+  callback pointer split into two `jlong`s, and on 32-bit the high half is 0. Many Sony Bravia Google TVs run a 32-bit
+  (`armeabi-v7a`) userland, so we vendor `manganis` with that one line removed (`patches/manganis`, wired through `[patch.crates-io]`).
+  The universal APK then carries `arm64-v8a` and `armeabi-v7a`. The 32-bit half can only be proven on the real TV, because Apple
+  Silicon emulators have no 32-bit ARM images. The patch is dropped once upstream supports 32-bit.
 
 ## Strangler
 
