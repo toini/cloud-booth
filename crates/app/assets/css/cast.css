@@ -8,10 +8,10 @@
     height: 32px;
     margin-right: 1rem;
     padding: 0;
-    border: 1px solid #444c56;
+    border: 1px solid var(--cb-line-strong);
     border-radius: 4px;
-    background: #30363d;
-    color: #e6e6e6;
+    background: var(--cb-line);
+    color: var(--cb-text-soft);
     cursor: pointer;
     transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
@@ -24,15 +24,15 @@
 }
 
 .cast-button:hover {
-    background: #ff6600;
-    border-color: #ff6600;
-    color: #1a1a1a;
+    background: var(--cb-accent);
+    border-color: var(--cb-accent);
+    color: var(--cb-bg);
 }
 
 .cast-button.connected {
-    background: #ff6600;
-    border-color: #ff8833;
-    color: #1a1a1a;
+    background: var(--cb-accent);
+    border-color: var(--cb-accent-soft);
+    color: var(--cb-bg);
 }
 
 /* Still clickable when unavailable — the tooltip is the only way to learn why. */
@@ -47,17 +47,17 @@
     align-items: center;
     gap: 12px;
     padding: 8px 1.5rem;
-    background: linear-gradient(90deg, #241505 0%, #2a2a2a 100%);
-    border-bottom: 1px solid #ff6600;
+    background: linear-gradient(90deg, #241505 0%, var(--cb-surface) 100%);
+    border-bottom: 1px solid var(--cb-accent);
     font-size: 12px;
-    color: #e6e6e6;
+    color: var(--cb-text-soft);
 }
 
 .cast-bar-device {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    color: #ff6600;
+    color: var(--cb-accent);
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 1px;
@@ -68,8 +68,8 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: #ff6600;
-    box-shadow: 0 0 6px #ff6600;
+    background: var(--cb-accent);
+    box-shadow: 0 0 6px var(--cb-accent);
 }
 
 .cast-bar-title {
@@ -93,23 +93,23 @@
     padding: 0;
     font-size: 10px;
     line-height: 1;
-    border: 1px solid #444c56;
+    border: 1px solid var(--cb-line-strong);
     border-radius: 50%;
-    background: #30363d;
-    color: #e6e6e6;
+    background: var(--cb-line);
+    color: var(--cb-text-soft);
     cursor: pointer;
 }
 
 .cast-bar-transport:hover {
-    background: #ff6600;
-    border-color: #ff6600;
-    color: #1a1a1a;
+    background: var(--cb-accent);
+    border-color: var(--cb-accent);
+    color: var(--cb-bg);
 }
 
 .cast-bar-seek {
     width: 220px;
     max-width: 35vw;
-    accent-color: #ff6600;
+    accent-color: var(--cb-accent);
     cursor: pointer;
 }
 

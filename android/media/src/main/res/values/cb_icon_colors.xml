@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="cb_icon_background">#FF151515</color>
+    <color name="cb_icon_record">#FF2B2B2B</color>
+    <color name="cb_icon_groove">#FF3C3C3C</color>
+    <color name="cb_icon_label">#FF4EA6EA</color>
+    <color name="cb_icon_arm">#FFF39A2C</color>
+</resources>

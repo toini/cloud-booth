@@ -6,11 +6,11 @@
     flex-direction: column;
     gap: 2px;
     padding: 4px 12px 8px 16px;
-    border-bottom: 1px solid #30363d;
+    border-bottom: 1px solid var(--cb-line);
 }
 
 .crate-nav-link {
-    color: #c9d1d9;
+    color: var(--cb-text-2);
     font-size: 12px;
     text-decoration: none;
     padding: 4px 6px;
@@ -24,10 +24,10 @@
     text-overflow: ellipsis;
 }
 
-.crate-nav-link:hover { background: #21262d; color: #fff; }
-.crate-nav-link.active { background: #ff6600; color: #1a1a1a; }
-.crate-nav-genre { color: #ff6600; font-weight: 600; }
-.crate-nav-link.active .crate-nav-genre { color: #1a1a1a; }
+.crate-nav-link:hover { background: var(--cb-deep-3); color: var(--cb-text); }
+.crate-nav-link.active { background: var(--cb-accent); color: var(--cb-bg); }
+.crate-nav-genre { color: var(--cb-accent); font-weight: 600; }
+.crate-nav-link.active .crate-nav-genre { color: var(--cb-bg); }
 
 /* Chips on a genre's page: its seed queue and its crates. */
 .crate-chips {
@@ -44,42 +44,42 @@
     gap: 6px;
     min-height: 32px;
     padding: 4px 10px;
-    border: 1px solid #30363d;
+    border: 1px solid var(--cb-line);
     border-radius: 16px;
-    background: #161b22;
-    color: #c9d1d9;
+    background: var(--cb-deep-2);
+    color: var(--cb-text-2);
     font-size: 13px;
     text-decoration: none;
 }
 
-.crate-chip:hover { border-color: #ff6600; color: #fff; }
-.crate-chip.active { border-color: #ff6600; color: #fff; background: #2a1c10; }
-.crate-chip.new { border-style: dashed; color: #8b949e; }
+.crate-chip:hover { border-color: var(--cb-accent); color: var(--cb-text); }
+.crate-chip.active { border-color: var(--cb-accent); color: var(--cb-text); background: #2a1c10; }
+.crate-chip.new { border-style: dashed; color: var(--cb-muted); }
 .crate-new { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 
 /* A crate's page. */
 .crate-up { color: inherit; text-decoration: none; }
 .crate-up:hover { text-decoration: underline; }
-.crate-sep { color: #8b949e; margin: 0 6px; }
-.crate-name { color: #fff; }
+.crate-sep { color: var(--cb-muted); margin: 0 6px; }
+.crate-name { color: var(--cb-text); }
 .crate-rename { font-size: 16px; min-width: 16em; }
 .crate-confirm { border-color: #ff7b72; }
 
 /* One list to find, hear and judge: explainer, filter chips, a badge per row. */
 .crate-tracks:focus { outline: none; }
-.crate-explainer { color: #c9d1d9; margin: 4px 0 10px; font-size: 14px; }
+.crate-explainer { color: var(--cb-text-2); margin: 4px 0 10px; font-size: 14px; }
 .crate-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
 .crate-filter {
     background: transparent;
-    color: #c9d1d9;
-    border: 1px solid #30363d;
+    color: var(--cb-text-2);
+    border: 1px solid var(--cb-line);
     border-radius: 14px;
     padding: 3px 10px;
     min-height: 30px;
     font-size: 13px;
 }
-.crate-filter:hover { border-color: #ff6600; }
-.crate-filter.active { border-color: #ff6600; background: #2a1c10; color: #fff; }
+.crate-filter:hover { border-color: var(--cb-accent); }
+.crate-filter.active { border-color: var(--cb-accent); background: #2a1c10; color: var(--cb-text); }
 
 .crate-items .crate-item { flex-direction: column; align-items: stretch; flex-wrap: nowrap; }
 .crate-item.current { background: #11161d; }
@@ -92,21 +92,21 @@
     min-height: 28px;
     padding: 2px 8px;
     border-radius: 14px;
-    border: 1px solid #30363d;
-    background: #161b22;
-    color: #8b949e;
+    border: 1px solid var(--cb-line);
+    background: var(--cb-deep-2);
+    color: var(--cb-muted);
     font-size: 12px;
     text-align: left;
     cursor: pointer;
 }
-.crate-badge:hover { border-color: #ff6600; }
+.crate-badge:hover { border-color: var(--cb-accent); }
 .crate-badge.verdict-skipped { color: #ff7b72; border-color: #5a2a27; }
 .crate-badge.verdict-maybe { color: #ffd21f; border-color: #5a4b12; }
-.crate-badge.verdict-liked, .crate-badge.verdict-rated { color: #ff8833; border-color: #6b3a14; }
-.crate-badge.verdict-buy { color: #1a1a1a; background: #ff6600; border-color: #ff6600; }
+.crate-badge.verdict-liked, .crate-badge.verdict-rated { color: var(--cb-accent-soft); border-color: #6b3a14; }
+.crate-badge.verdict-buy { color: var(--cb-bg); background: var(--cb-accent); border-color: var(--cb-accent); }
 .crate-badge.verdict-bought { color: #7ee787; border-color: #23462b; }
 
-.crate-store { color: #ff8833; margin-right: 6px; white-space: nowrap; }
+.crate-store { color: var(--cb-accent-soft); margin-right: 6px; white-space: nowrap; }
 .crate-store.store-beatport { color: #01ff95; }
 .crate-unsure { color: #d29922; }
 
@@ -117,12 +117,12 @@
     align-items: center;
     margin: 6px 0 2px;
     padding: 8px;
-    border: 1px solid #30363d;
+    border: 1px solid var(--cb-line);
     border-radius: 6px;
-    background: #161b22;
+    background: var(--cb-deep-2);
 }
 .crate-verdict-menu .discover-verdict { min-height: 32px; font-size: 13px; padding: 0 10px; }
-.crate-verdict-menu .discover-verdict.on, .crate-verdict-menu .discover-button.on { border-color: #ff6600; color: #ff8833; }
+.crate-verdict-menu .discover-verdict.on, .crate-verdict-menu .discover-button.on { border-color: var(--cb-accent); color: var(--cb-accent-soft); }
 .crate-card { margin: 8px 0 4px; max-width: none; }
 
 /* The track the player left by itself, still without a verdict. */
@@ -137,10 +137,10 @@
     justify-content: space-between;
     margin: 0 0 10px;
     padding: 8px 10px;
-    border: 1px solid #ff6600;
+    border: 1px solid var(--cb-accent);
     border-radius: 6px;
     background: #2a1c10;
-    color: #e6e6e6;
+    color: var(--cb-text-soft);
 }
 .crate-just-played-verdicts { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .crate-just-played .discover-verdict { min-height: 36px; padding: 0 12px; font-size: 14px; }
@@ -152,11 +152,11 @@
     font-size: 11px;
     text-transform: uppercase;
     letter-spacing: 0.03em;
-    color: #8b949e;
+    color: var(--cb-muted);
 }
 .crate-item.good .crate-state { color: #7ee787; }
 .crate-item.bad .crate-state { color: #ff7b72; }
-.crate-item[data-state="busy"] .crate-state { color: #ff6600; }
+.crate-item[data-state="busy"] .crate-state { color: var(--cb-accent); }
 
 .crate-actions { flex-wrap: wrap; justify-content: flex-end; }
 .crate-paste { display: inline-flex; gap: 4px; align-items: center; }
@@ -172,7 +172,7 @@
     border: 0;
     margin: 8px 0;
     border-radius: 4px;
-    background: #0d1117;
+    background: var(--cb-deep);
 }
 
 @media (max-width: 700px) {

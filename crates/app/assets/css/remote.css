@@ -7,15 +7,15 @@
     height: 32px;
     margin-right: 0.6rem;
     padding: 0 10px;
-    border: 1px solid #444c56;
+    border: 1px solid var(--cb-line-strong);
     border-radius: 4px;
-    background: #30363d;
-    color: #8b949e;
+    background: var(--cb-line);
+    color: var(--cb-muted);
     font-size: 12px;
     cursor: pointer;
 }
-.remote-toggle:hover { border-color: #1db954; color: #e6e6e6; }
-.remote-toggle.on { color: #e6e6e6; }
+.remote-toggle:hover { border-color: #1db954; color: var(--cb-text-soft); }
+.remote-toggle.on { color: var(--cb-text-soft); }
 .remote-toggle.on.connected { border-color: #1db954; color: #1db954; }
 
 @media (max-width: 640px) {
@@ -36,4 +36,4 @@
 }
 .player-remote-strip strong { font-weight: 700; }
 .player-remote-strip.warning { color: #ffb877; }
-.player-remote-cast { color: #c9d1d9; }
+.player-remote-cast { color: var(--cb-text-2); }
