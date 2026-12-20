@@ -7,6 +7,8 @@ publish.workspace = true
 [features]
 default = ["web"]
 web = ["dioxus/web"]
+# Android (phone, tablet, TV): dx picks this for --platform android (crates/app/build-android.sh).
+mobile = ["dioxus/mobile"]
 
 [dependencies]
 tgd-core = { path = "../core" }
@@ -54,6 +56,12 @@ web-sys = { version = "0.3", features = [
     "MessageEvent",
     "CloseEvent",
 ] }
+
+# The Android UI's bridge to android/media (src/android/bridge.rs): a manganis FFI plugin.
+[target.'cfg(target_os = "android")'.dependencies]
+manganis = "0.7"
+# The runtime dioxus-desktop already starts: worker threads for blocking bridge calls, and timers.
+tokio = { version = "1", features = ["rt", "time"] }
 
 [lints]
 workspace = true

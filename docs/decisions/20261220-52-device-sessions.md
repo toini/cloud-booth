@@ -51,3 +51,16 @@ fetch with no header.
 - A device's `/api/auth/token` answer includes a resealed `device_session`, so a cookie-key rotation reaches devices the next time
   they refresh.
 - `/api/auth/device/logout` shares the `/api/auth/*` rate limit.
+
+## Implementation note (2026-12-20, cast tickets for native clients)
+
+- §5 needs Media3 to mint cast tickets, but `POST /api/cast/tickets` was strict same-origin, which a native client cannot
+  meet honestly. The guard now has two paths. With an `Origin` header nothing changed: it must name our host, and the
+  Bearer is not looked up. With **no `Origin` header at all** (a browser always sends one on a POST), the Bearer must pass
+  the same identity check as `/api/remote/ticket`: tokeninfo says it was issued to one of `RemoteAuth:GoogleClientIds`
+  with `drive.readonly`, and the user is on the allowlist. Without that check, dropping the origin rule would have let
+  the relay serve any Google token.
+- `renew` and `revoke` stay strict. The Android client re-mints instead: on a `401` with `X-Cast-Ticket: no-token` its
+  DataSource mints a fresh ticket with the device's current access token and retries once.
+- `Drive:FilesEndpoint` is a Development-only seam (refused elsewhere, like `GoogleOAuth:TokenEndpoint`), so the
+  emulator run can relay audio from a local fake Drive.

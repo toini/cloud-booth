@@ -1,0 +1,279 @@
+/* The Android app (src/android/mod.rs), in the web app's Traktor colours (assets/css/traktor-theme.css).
+   Three layouts: a phone column; from 720px (a tablet either way up) the sidebar beside the list; and .tv, the wide
+   layout at 10-foot size with a focus ring for the D-pad. */
+
+:root {
+    --bg: #1a1a1a;
+    --panel: #2a2a2a;
+    --line: #30363d;
+    --accent: #ff6600;
+    --text: #ffffff;
+    --muted: #9aa4ae;
+    --player-h: 6.5rem;
+    color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    font-size: 16px;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#main, .cb-app { min-height: 100%; }
+
+button {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    text-align: left;
+    cursor: pointer;
+}
+
+button:disabled { opacity: 0.4; cursor: default; }
+
+.brand {
+    margin: 0;
+    font-size: 1.4rem;
+    font-weight: 700;
+    color: var(--text);
+}
+.brand span { color: var(--accent); }
+
+.state-message {
+    padding: 2rem 1rem;
+    color: var(--muted);
+    text-align: center;
+}
+.state-message.error { color: #ff8a65; }
+
+/* --- sign-in --- */
+
+.sign-in {
+    max-width: 32rem;
+    margin: 0 auto;
+    padding: 2rem 1.25rem 3rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+.sign-in .brand { font-size: 2.2rem; }
+.sign-in h2 { color: var(--accent); font-size: 1.1rem; margin: 1.25rem 0 0; }
+.sign-in p { margin: 0; color: var(--muted); }
+.sign-in label { display: flex; flex-direction: column; gap: 0.3rem; color: var(--muted); font-size: 0.9rem; }
+.sign-in input {
+    font: inherit;
+    color: var(--text);
+    background: #0d1117;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 0.7rem 0.8rem;
+}
+.sign-in .primary {
+    background: var(--accent);
+    color: #000;
+    font-weight: 600;
+    text-align: center;
+    border-radius: 6px;
+    padding: 0.8rem 1rem;
+}
+.sign-in .status { color: var(--text); min-height: 1.4em; }
+.hint { font-size: 0.85rem; }
+
+/* --- library: phone column --- */
+
+.layout {
+    display: flex;
+    min-height: 100vh;
+    background: var(--panel);
+}
+.layout.with-player { padding-bottom: var(--player-h); }
+
+.sidebar { display: none; }
+.sign-out-row .row-title { color: var(--muted); }
+
+.main-pane {
+    flex: 1;
+    min-width: 0;
+    background: var(--panel);
+}
+
+.top-bar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 3.5rem;
+    padding: 0 0.75rem;
+    background: linear-gradient(135deg, #1a1a1a 0%, #2a2a2a 100%);
+    border-bottom: 2px solid var(--accent);
+}
+.top-bar h2 {
+    margin: 0;
+    font-size: 1.2rem;
+    color: var(--accent);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.crumbs { min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 0.25rem; }
+.crumb { color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
+.back {
+    font-size: 2rem;
+    line-height: 1;
+    width: 2.5rem;
+    height: 2.5rem;
+    text-align: center;
+    border-radius: 50%;
+}
+
+.rows { display: flex; flex-direction: column; }
+
+.row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 3.5rem;
+    padding: 0.55rem 1rem;
+    border-bottom: 1px solid var(--line);
+}
+.row:active { background: #333; }
+.row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.row-title, .row-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-sub { color: var(--muted); font-size: 0.85rem; }
+.row-end { color: var(--muted); font-variant-numeric: tabular-nums; }
+.chevron { font-size: 1.5rem; }
+.row.now-playing { background: rgba(255, 102, 0, 0.14); }
+.row.now-playing .row-title { color: var(--accent); font-weight: 600; }
+
+/* --- player bar --- */
+
+.player-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    min-height: var(--player-h);
+    background: #0d1117;
+    border-top: 1px solid var(--line);
+}
+.progress { height: 4px; background: var(--line); }
+.progress-fill { height: 100%; background: var(--accent); }
+.player-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    padding: 0.5rem 0.75rem;
+}
+.player-info { flex: 1 1 60%; min-width: 0; display: flex; flex-direction: column; }
+.player-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.player-sub { color: var(--muted); font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.player-time { color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.player-buttons { display: flex; gap: 0.25rem; flex: 1 0 100%; justify-content: center; }
+.transport {
+    min-width: 3rem;
+    height: 2.75rem;
+    padding: 0 0.6rem;
+    text-align: center;
+    border-radius: 6px;
+    font-size: 1.1rem;
+}
+.transport.play { background: var(--accent); color: #000; min-width: 3.75rem; }
+
+/* --- tablet and wider (a Tab S11 is ~800 CSS px wide in portrait): the desktop layout --- */
+
+@media (min-width: 720px) {
+    :root { --player-h: 4.5rem; }
+    .sign-out-row { display: none; }
+    .sidebar {
+        display: flex;
+        flex-direction: column;
+        width: 16rem;
+        flex: 0 0 16rem;
+        position: sticky;
+        top: 0;
+        height: 100vh;
+        background: linear-gradient(180deg, #0d1117 0%, #161b22 50%, #21262d 100%);
+        border-right: 1px solid var(--line);
+    }
+    .with-player .sidebar { height: calc(100vh - var(--player-h)); }
+    .sidebar-head {
+        display: flex;
+        align-items: center;
+        height: 3.5rem;
+        padding: 0 1rem;
+        border-bottom: 2px solid var(--accent);
+        background: linear-gradient(135deg, #1a1a1a 0%, #2a2a2a 100%);
+    }
+    .side-item { padding: 0.8rem 1rem; border-left: 3px solid transparent; }
+    .side-item.active { border-left-color: var(--accent); background: rgba(255, 102, 0, 0.1); color: var(--accent); }
+    .spacer { flex: 1; }
+    .sign-out { color: var(--muted); border-top: 1px solid var(--line); }
+    .player-row { flex-wrap: nowrap; }
+    .player-info { flex: 1 1 auto; }
+    .player-buttons { flex: 0 0 auto; }
+}
+
+/* --- TV: 10-foot size, focus ring, no hover states --- */
+
+.tv { font-size: 24px; }
+.tv { --player-h: 7rem; }
+.tv .sign-out-row { display: none; }
+.tv .sidebar {
+    display: flex;
+    flex-direction: column;
+    width: 20rem;
+    flex: 0 0 20rem;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    background: linear-gradient(180deg, #0d1117 0%, #161b22 50%, #21262d 100%);
+    border-right: 1px solid var(--line);
+    padding: 1rem 0;
+}
+.tv .layout.with-player { padding-bottom: 7rem; }
+.tv .with-player .sidebar { height: calc(100vh - 7rem); }
+.tv .sidebar-head { height: auto; padding: 0.5rem 1.25rem 1.25rem; border-bottom: 2px solid var(--accent); background: none; }
+.tv .brand { font-size: 1.6rem; }
+.tv .side-item { padding: 0.9rem 1.25rem; margin: 0.15rem 0.6rem; border-radius: 10px; }
+.tv .side-item.active { color: var(--accent); }
+.tv .spacer { flex: 1; }
+.tv .sign-out { color: var(--muted); }
+/* The window's edges are overscan on many TVs: keep content inside. */
+.tv .main-pane { padding: 0 2.5rem; }
+.tv .top-bar { min-height: 4.5rem; background: var(--panel); }
+.tv .top-bar h2 { font-size: 1.5rem; }
+.tv .row { min-height: 4rem; padding: 0.6rem 1.25rem; border-radius: 10px; border-bottom: 0; margin: 0.15rem 0; }
+.tv .row-sub, .tv .crumb, .tv .player-sub, .tv .player-time { font-size: 0.8rem; }
+.tv .player-bar { min-height: 7rem; padding: 0 2.5rem; }
+.tv .player-row { flex-wrap: nowrap; padding: 0.75rem 0; }
+.tv .player-info { flex: 1 1 auto; }
+.tv .player-buttons { flex: 0 0 auto; }
+.tv .transport { height: 3.5rem; min-width: 4rem; border-radius: 10px; }
+.tv .back { display: none; }
+
+.tv .nav-item { outline: none; transition: transform 80ms ease-out, box-shadow 80ms ease-out; }
+.tv .nav-item:focus {
+    background: #3a3a3a;
+    box-shadow: 0 0 0 4px var(--accent);
+    transform: scale(1.02);
+    position: relative;
+    z-index: 1;
+}
+.tv .transport.play:focus { background: var(--accent); box-shadow: 0 0 0 4px #fff; }
+
+/* Touch screens get a quieter focus. */
+.nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

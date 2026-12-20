@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-feature android:name="android.hardware.type.automotive" android:required="true" />
+    <!-- Features a car may not have; leaving them required would hide the app on Play. -->
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <uses-feature android:name="android.hardware.screen.portrait" android:required="false" />
+    <uses-feature android:name="android.hardware.screen.landscape" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" tools:replace="android:required" />
+
+    <!-- appCategory audio, and no launcher activity: the car lists it as a media source. -->
+    <application
+        android:allowBackup="false"
+        android:appCategory="audio"
+        android:icon="@drawable/ic_app"
+        android:label="@string/app_name"
+        tools:remove="android:banner">
+
+        <meta-data
+            android:name="com.android.automotive"
+            android:resource="@xml/automotive_app_desc" />
+
+        <!-- android/media declares the Dioxus activity for Google TV; there is none in this app. -->
+        <activity android:name="dev.dioxus.main.MainActivity" tools:node="remove" />
+
+        <!-- Opened by the car's "Sign in" button (PlaybackService.ACTION_SIGN_IN), only while parked. -->
+        <activity
+            android:name=".SignInActivity"
+            android:exported="false"
+            android:label="@string/sign_in_title"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter>
+                <action android:name="dev.tgd.media.action.SIGN_IN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
