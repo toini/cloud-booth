@@ -11,7 +11,6 @@
     "report": "playwright show-report"
   },
   "devDependencies": {
-    "@microsoft/signalr": "^8.0.29",
     "@playwright/test": "^1.59.1"
   }
 }
