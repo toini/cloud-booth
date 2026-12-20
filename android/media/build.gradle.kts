@@ -26,6 +26,19 @@ android {
 
 kotlin { jvmToolchain(17) }
 
+// JNA's aar, unpacked: its classes and libjnidispatch.so for the ABIs the app ships (crates/app/build-android.sh).
+val jnaVersion = "5.17.0"
+val jnaAar: Configuration by configurations.creating { isTransitive = false }
+val unpackJna by tasks.registering(Sync::class) {
+    from({ zipTree(jnaAar.singleFile) }) {
+        include("classes.jar", "jni/arm64-v8a/**", "jni/armeabi-v7a/**", "jni/x86_64/**")
+    }
+    into(layout.buildDirectory.dir("jna"))
+}
+val jnaClasses = layout.buildDirectory.file("jna/classes.jar")
+android.sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("jna/jni"))
+tasks.named("preBuild") { dependsOn(unpackJna) }
+
 dependencies {
     implementation("androidx.media3:media3-session:1.8.0")
     implementation("androidx.media3:media3-exoplayer:1.8.0")
@@ -33,8 +46,10 @@ dependencies {
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     // MediaBridge's Back handling in the Dioxus app, whose activity is an AppCompatActivity.
     implementation("androidx.activity:activity:1.9.3")
-    // UniFFI's Kotlin bindings call the .so through JNA; the aar carries jnidispatch for every ABI.
-    implementation("net.java.dev.jna:jna:5.17.0@aar")
+    // UniFFI's Kotlin bindings call the .so through JNA. Its aar carries libjnidispatch.so for armeabi, mips,
+    // mips64 and x86 too, which would make the APK claim those ABIs: unpackJna keeps only the app's three.
+    implementation(files(jnaClasses).builtBy(unpackJna))
+    jnaAar("net.java.dev.jna:jna:$jnaVersion@aar")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
 }

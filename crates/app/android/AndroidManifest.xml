@@ -2,8 +2,10 @@
 <!-- The Android app's manifest (Dioxus.toml [application] android_manifest), in place of dx 0.7.12's template:
      the template names the app after the crate ("App") and allows plain HTTP only to 127.0.0.1. The rest is
      the template's own. android/media's manifest adds the Media3 service, the Google TV launcher entry and
-     its banner, and Gradle merges both. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+     its banner, and Gradle merges both; here the service gets a process of its own, because this app's process
+     exits whenever the activity is destroyed (see PlaybackService). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application android:hasCode="true" android:icon="@mipmap/ic_launcher"
@@ -24,5 +26,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service android:name="dev.tgd.media.PlaybackService" android:process=":playback" tools:node="merge" />
     </application>
 </manifest>

@@ -143,13 +143,24 @@ build taught us, beyond the spike:
   the keyboard covered the focused field).
 - **TV**: the D-pad moves the focus between `.nav-item` buttons by geometry (`src/android/nav.js`); the remote's centre key
   clicks. Media keys reach the Media3 session without help.
-- The JNA aar brings `libjnidispatch.so` for `armeabi`, `mips`, `mips64` and `x86` too, so the APK lists those ABIs without
-  the app's own libraries. No supported device uses them.
-- **Configuration changes stay in the activity.** Re-creating the activity ends the app: a density or font-size change on a
-  running app force-finished it and stopped the playback (the log gave no reason). The manifest's `configChanges` lists
-  every change Android can report, so rotation, density and font size during playback keep the UI and the playback.
-  The system dropping the activity alone while the process lives on was not tested: the emulator's "don't keep
-  activities" setting needs a restart. The page's text does not follow the system font size.
+- The JNA aar brings `libjnidispatch.so` for `armeabi`, `mips`, `mips64` and `x86` too, which made the APK claim those ABIs.
+  `android/media` unpacks the aar (`unpackJna`) and keeps only `arm64-v8a`, `armeabi-v7a` and `x86_64`.
+- **The app's process ends with its activity.** When the activity is destroyed, tao's event loop gets `Destroyed`,
+  dioxus-desktop exits the loop, and tao calls `process::exit(0)`. That happens when the task is swiped from Recents,
+  on Back at the top level, and when the system drops the activity. With the media service in the same process,
+  playback stopped each time. So in the phone/TV app the `PlaybackService` runs in a process of its own (`:playback`,
+  set in `crates/app/android/AndroidManifest.xml`; the car app keeps one process). The credentials and the Rust client
+  live only there. `MediaBridge` browses through a `MediaBrowser` and signs in and out with the service's custom
+  session commands, which only the app's own package may send. A new sign-in flow on the phone/TV must go through
+  those commands too, never write `CredentialStore` from the UI process. `onTaskRemoved` plays on while playing and
+  stops the service when paused (`TaskRemovedTest`).
+- **Configuration changes stay in the activity.** Re-creating the activity would end the process (above). The
+  manifest's `configChanges` lists every change Android can report, so rotation, density and font size during playback
+  keep the UI and the playback. When the system drops the activity anyway ("Don't keep activities", or the process is
+  killed in the background), playback goes on in `:playback`; the new activity reconnects and gets its place in the
+  tree back from the activity's saved state (`MediaBridge.saveUiState`, a `SavedStateRegistry` provider).
+- **Font size**: the WebView takes the system font size as its text zoom only when it is created. `MediaBridge` sets
+  `textZoom` from `fontScale` at start and on every configuration change, so a live change applies too.
 - **Tablet**: the sidebar layout starts at 720 CSS px, so a Tab S11 (about 800 CSS px wide in portrait) gets it either way up.
   On a phone, where the sidebar is hidden, the top level ends with a Sign out row.
 - `scripts/build-mobile-ffi.sh` empties each ABI's `jniLibs` folder first: cargo-ndk keeps a newer library already there,
