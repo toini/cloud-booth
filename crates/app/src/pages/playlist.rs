@@ -692,9 +692,10 @@ pub fn Playlist(uuid: String) -> Element {
         });
     }));
 
-    // After each render that has rows: the resizers (idempotent) and the
-    // render timing.
+    // After each render that has rows: the resizers (idempotent; a column shown
+    // through the picker gets its handle here) and the render timing.
     use_effect(move || {
+        let _ = (visible.read().len(), sort());
         let count = loaded.read().files.as_ref().map_or(0, |f| f.len());
         if count == 0 {
             return;
