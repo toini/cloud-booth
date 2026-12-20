@@ -21,8 +21,7 @@ const dotnetServer = {
 
 const rustServer = {
   command:
-    'cd ../.. && dx build --package app --platform web --release '
-    + '&& cargo run --release -p server',
+    'cd ../.. && crates/app/build-web.sh && cargo run --release -p server',
   // dx's web output; relative to the repository root, where the server runs.
   env: { PORT: String(PORT), STATIC_DIR: 'target/dx/app/release/web/public' },
 };

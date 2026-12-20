@@ -14,7 +14,7 @@ suite define what is correct.
 |---|---|
 | `crates/core` | Pure domain logic: NML parsing, models, set matching, discover logic, remote protocol types, WAV/AIFF peaks. No I/O; builds for wasm32, native and Android |
 | `crates/server` | axum server: the Drive and Cast stream proxies, auth (`tgd_session` cookie, device sessions), cast and remote tickets, the remote WebSocket hub, discover and crates endpoints, and static hosting of the web build |
-| `crates/app` | Dioxus UI, one codebase for web (WASM) and Android (phone, tablet, TV). `assets/` is its `public_dir`, served unhashed at the root: the old wwwroot CSS and the JS glue that stays (player, prefetch, cast, auth, SoundCloud widget, wavesurfer, remember, idb-cache, table-resize) at the URLs the e2e suite imports |
+| `crates/app` | Dioxus UI, one codebase for web (WASM) and Android (phone, tablet, TV). `assets/` is its `public_dir` (the old wwwroot CSS and images, served at the root); `js/` holds the JS glue that stays (player, prefetch, cast, auth, SoundCloud widget, wavesurfer, remember, idb-cache, table-resize), copied unprocessed by `build-web.sh` to the URLs the e2e suite imports |
 | `crates/mobile-ffi` | UniFFI bindings over `core` plus an API client, for Kotlin |
 | `android/media` | Kotlin Media3 `MediaLibraryService`, shared by the phone, TV and car builds |
 | `android/automotive` | The Polestar 2 media app |
@@ -36,7 +36,8 @@ cargo run -p server                       # serves the API and the web build on 
 dx serve --package app --platform web     # UI dev server
 dx bundle --package app --platform android
 cd tests/e2e && npx playwright test [--config playwright.auth.config.ts | playwright.remote.config.ts]
-cd tests/e2e && E2E_SERVER=rust npx playwright test   # against dx build --release + cargo run -p server
+crates/app/build-web.sh                   # release web build into target/dx/app/release/web/public
+cd tests/e2e && E2E_SERVER=rust npx playwright test   # against build-web.sh + cargo run -p server
 ```
 
 `node` is not on `PATH` by default on this machine (nvm is loaded with `--no-use`):
