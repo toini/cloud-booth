@@ -8,6 +8,10 @@ Every route the server serves, with its guard. The Rust server (`crates/server`)
 - **loose**: `Origin`, else `Referer`, must name our host or `www.gstatic.com`. A request with neither header passes.
 - **same-site**: like loose, but `www.gstatic.com` is not allowed (`IsSameSiteOrDirect` in `DiscoverEndpoints.cs`).
 
+**Development-only seams** (the server refuses to start with them anywhere else): `RemoteAuth:FakeUsers`,
+`GoogleOAuth:TokenEndpoint`/`RevokeEndpoint`, and `Drive:FilesEndpoint`, which points the media relays at a fake Drive
+(`tests/e2e/fake-drive.mjs`, used by the Android emulator run).
+
 **Middleware:** forwarded headers (Cloud Run), static files, a 30/min per-IP rate limit (`AuthSession:RateLimitPerMinute`, rightmost `X-Forwarded-For`) on every `/api/auth/*` route except `config`, and fallback to `index.html` with `Cache-Control: no-cache`.
 
 | Method and path | Guard | Does |
@@ -20,7 +24,7 @@ Every route the server serves, with its guard. The Rust server (`crates/server`)
 | `POST /api/auth/logout` | strict, `X-Requested-With`, rate limit | Revokes the grant at Google and clears the cookie |
 | `POST /api/auth/device/code` *(device sessions)* | rate limit; PKCE | Exchanges a native code and returns `{device_session, access_token, expires_in}` |
 | `POST /api/auth/device/logout` *(device sessions)* | `Authorization: Device`, rate limit | Revokes that device's refresh token only |
-| `POST /api/cast/tickets` | strict, Bearer Google token | Mints a ticket `c1\|grant\|file\|exp` (4 h) and a renew key |
+| `POST /api/cast/tickets` | strict, Bearer Google token; *(device sessions)* or no `Origin` header at all and a Bearer that passes the `/api/remote/ticket` identity check (our client, `drive.readonly`, allowlist) | Mints a ticket `c1\|grant\|file\|exp` (4 h) and a renew key |
 | `POST /api/cast/tickets/renew` | strict, Bearer, renew key in the body | Pushes a fresh token behind the grant |
 | `POST /api/cast/tickets/revoke` | strict | Drops the grant |
 | `POST /api/remote/ticket` | strict, Bearer (tokeninfo `aud`/`azp`, `drive.readonly` scope, expiry, then `about.permissionId`, then the allowlist) | A 60 s HMAC ticket `userKey\|exp` |

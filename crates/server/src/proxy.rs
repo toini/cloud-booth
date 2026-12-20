@@ -127,7 +127,7 @@ async fn relay(
     let encoded = percent_encoding::utf8_percent_encode(file_id, crate::URI_DATA).to_string();
     let mut request = OutRequest::new(
         if head { Method::HEAD } else { Method::GET },
-        format!("{DRIVE_FILES_URL}/{encoded}?alt=media"),
+        format!("{}/{encoded}?alt=media", state.drive_files_url),
     )
     .header(header::AUTHORIZATION, &format!("Bearer {token}"));
     let slice = parse_range(headers.get(header::RANGE).and_then(|v| v.to_str().ok()));
