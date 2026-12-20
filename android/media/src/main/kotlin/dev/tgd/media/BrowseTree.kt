@@ -1,0 +1,151 @@
+package dev.tgd.media
+
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import dev.tgd.ffi.MediaLibrary
+import dev.tgd.ffi.MediaEntryKind
+import dev.tgd.ffi.MediaPlaylist
+import dev.tgd.ffi.MediaTrack
+
+/**
+ * The media browse tree the car (and any MediaBrowser) shows:
+ *
+ * ```
+ * root
+ * ├── Sets          recorded DJ sets, each playable            set|<fileId>
+ * ├── Playlists     Traktor's folders, then $ROOT's playlists  folder|<i>, playlist|<uuid>
+ * │   └── <playlist>  its playable entries, in Traktor order   entry|<uuid>|<position>
+ * └── Recent        the last tracks played                     track|<fileId>
+ * ```
+ *
+ * Search results are `track|<fileId>`. Playing an entry queues the rest of its playlist after it.
+ */
+object BrowseTree {
+    const val ROOT = "root"
+    const val SETS = "sets"
+    const val PLAYLISTS = "playlists"
+    const val RECENT = "recent"
+
+    fun root(): MediaItem = folder(ROOT, "Traktor", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+
+    private fun categories() = listOf(
+        folder(SETS, "Sets", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
+        folder(PLAYLISTS, "Playlists", MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS),
+        folder(RECENT, "Recent", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
+    )
+
+    fun children(parentId: String, library: MediaLibrary, recent: List<MediaTrack>): List<MediaItem>? {
+        val parts = parentId.split('|')
+        return when (parts[0]) {
+            ROOT -> categories()
+            SETS -> library.sets.map { playable("set|${it.fileId}", it) }
+            RECENT -> recent.map { playable("track|${it.fileId}", it) }
+            PLAYLISTS ->
+                library.folders.mapIndexed { i, f ->
+                    folder("folder|$i", f.name, MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS, "${f.playlists.size} playlists")
+                } + library.rootPlaylists.map(::playlistItem)
+            "folder" -> parts.getOrNull(1)?.toIntOrNull()?.let { library.folders.getOrNull(it) }?.playlists?.map(::playlistItem)
+            "playlist" -> parts.getOrNull(1)?.let { playlist(library, it) }?.let(::entries)
+            else -> null
+        }
+    }
+
+    fun item(mediaId: String, library: MediaLibrary, recent: List<MediaTrack>): MediaItem? {
+        if (mediaId == ROOT) return root()
+        categories().firstOrNull { it.mediaId == mediaId }?.let { return it }
+        val parts = mediaId.split('|')
+        return when (parts[0]) {
+            "folder" -> parts.getOrNull(1)?.toIntOrNull()?.let { i ->
+                library.folders.getOrNull(i)?.let { folder(mediaId, it.name, MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS) }
+            }
+            "playlist" -> parts.getOrNull(1)?.let { playlist(library, it) }?.let(::playlistItem)
+            else -> queue(mediaId, library, recent)?.let { (items, start) -> items[start] }
+        }
+    }
+
+    /**
+     * What playing [mediaId] queues, and where in it to start: an entry queues its playlist from that
+     * entry on; a set or a single track queues itself. `null` for an id that names nothing playable.
+     */
+    fun queue(mediaId: String, library: MediaLibrary, recent: List<MediaTrack>): Pair<List<MediaItem>, Int>? {
+        val parts = mediaId.split('|')
+        return when (parts[0]) {
+            "entry" -> {
+                val list = parts.getOrNull(1)?.let { playlist(library, it) } ?: return null
+                val position = parts.getOrNull(2)?.toIntOrNull() ?: return null
+                val items = entries(list)
+                val start = items.indexOfFirst { it.mediaId == mediaId }
+                if (start < 0) null else items to start
+            }
+            "set", "track" -> {
+                val fileId = parts.getOrNull(1) ?: return null
+                val track = library.sets.firstOrNull { it.fileId == fileId }
+                    ?: recent.firstOrNull { it.fileId == fileId }
+                    ?: allPlayable(library).firstOrNull { it.fileId == fileId }
+                    ?: return null
+                listOf(playable(mediaId, track)) to 0
+            }
+            else -> null
+        }
+    }
+
+    /** The playable form of a track, with the `tgd://` address [TicketDataSource] opens. */
+    fun playable(mediaId: String, track: MediaTrack): MediaItem {
+        val subtitle = listOfNotNull(track.artist, track.album).joinToString(" · ").ifEmpty { null }
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.title)
+            .setDisplayTitle(track.title)
+            .setArtist(track.artist)
+            .setSubtitle(subtitle)
+            .setAlbumTitle(track.album)
+            .setGenre(track.genre)
+            .setDurationMs(track.durationMs?.toLong())
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+            .build()
+        return MediaItem.Builder()
+            .setMediaId(mediaId)
+            .setUri(TicketDataSource.uriFor(track.fileId))
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    /** The Drive file behind a queued item. */
+    fun fileIdOf(item: MediaItem): String? =
+        item.localConfiguration?.uri?.let(TicketDataSource::fileIdOf)
+
+    fun allPlayable(library: MediaLibrary): List<MediaTrack> =
+        (library.rootPlaylists + library.folders.flatMap { it.playlists })
+            .flatMap { it.entries }
+            .filter { it.kind == MediaEntryKind.PLAYABLE }
+            .mapNotNull { it.track }
+
+    private fun playlist(library: MediaLibrary, uuid: String): MediaPlaylist? =
+        (library.rootPlaylists + library.folders.flatMap { it.playlists }).firstOrNull { it.uuid == uuid }
+
+    private fun entries(list: MediaPlaylist): List<MediaItem> =
+        list.entries.filter { it.kind == MediaEntryKind.PLAYABLE }.mapNotNull { e ->
+            e.track?.let { playable("entry|${list.uuid}|${e.position}", it) }
+        }
+
+    private fun playlistItem(p: MediaPlaylist): MediaItem {
+        val playable = p.entries.count { it.kind == MediaEntryKind.PLAYABLE }
+        return folder("playlist|${p.uuid}", p.name, MediaMetadata.MEDIA_TYPE_PLAYLIST, "$playable tracks")
+    }
+
+    private fun folder(id: String, title: String, type: Int, subtitle: String? = null): MediaItem =
+        MediaItem.Builder()
+            .setMediaId(id)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setDisplayTitle(title)
+                    .setSubtitle(subtitle)
+                    .setIsBrowsable(true)
+                    .setIsPlayable(false)
+                    .setMediaType(type)
+                    .build(),
+            )
+            .build()
+}
