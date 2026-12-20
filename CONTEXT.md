@@ -29,4 +29,4 @@ Use these words in code, specs and the UI, with these meanings.
 - **Polite fetcher**: the server's rate-limited HTTP client for store sites (request spacing and a daily cap).
 - **Allowlist**: the Google accounts (by Drive `permissionId`) the server serves. Outside Development, an empty list refuses everyone.
 - **Colour scheme**: a set of colour tokens (`crates/app/assets/css/schemes.css`) chosen by one `data-theme` attribute on `<html>`:
-  `booth` (the default), `traktor`, `neon`, `night`, `daylight`. Shared by the web and Android apps ([docs/specs/ux-devices.md](docs/specs/ux-devices.md)).
+  `traktor` (the default), `booth`, `neon`, `night`, `daylight`. Shared by the web and Android apps ([docs/specs/ux-devices.md](docs/specs/ux-devices.md)).
