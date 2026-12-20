@@ -221,7 +221,10 @@ async fn static_files(dir: PathBuf, request: Request<Body>) -> Response {
     let last_segment = request.uri().path().rsplit('/').next().unwrap_or("");
     let index = dir.join("index.html");
     let spa = !last_segment.contains('.');
+    let is_index = last_segment == "index.html";
+    // `/` is not a file: it takes the fallback below, as MapFallbackToFile did in Program.cs.
     let served = ServeDir::new(&dir)
+        .append_index_html_on_directories(false)
         .precompressed_br()
         .precompressed_gzip()
         .oneshot(request)
@@ -231,6 +234,12 @@ async fn static_files(dir: PathBuf, request: Request<Body>) -> Response {
         Err(never) => match never {},
     };
     if response.status() != StatusCode::NOT_FOUND || !spa {
+        let mut response = response;
+        if is_index && response.status().is_success() {
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+        }
         return response;
     }
     index_html(&index).await

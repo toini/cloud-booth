@@ -30,6 +30,12 @@ async fn client_routes_get_index_html_uncached_and_missing_files_are_404() {
 
     let root = host.send(get("/").body(Body::empty()).unwrap()).await;
     assert_eq!(root.status(), StatusCode::OK);
+    assert_eq!(root.headers()["cache-control"], "no-cache");
+    let index = host
+        .send(get("/index.html").body(Body::empty()).unwrap())
+        .await;
+    assert_eq!(index.status(), StatusCode::OK);
+    assert_eq!(index.headers()["cache-control"], "no-cache");
 
     let file = host.send(get("/app.js").body(Body::empty()).unwrap()).await;
     assert_eq!(file.status(), StatusCode::OK);
