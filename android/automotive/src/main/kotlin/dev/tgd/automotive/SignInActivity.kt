@@ -22,7 +22,7 @@ import java.util.concurrent.Executors
  *   `RemoteAuth__FakeUsers` (the token is one of its keys), plus an optional Drive API base for the fake Drive
  *   (`tests/e2e/fake-drive.mjs`). The same values can come as intent extras `server`, `token` and `drive`, so
  *   an emulator run is scriptable:
- *   `adb shell am start --user current -n dev.tgd.automotive/.SignInActivity --es server … --es token … --es drive …`
+ *   `adb shell am start --user current -n io.github.toini.cloudbooth.car/dev.tgd.automotive.SignInActivity --es server … --es token … --es drive …`
  */
 class SignInActivity : Activity() {
     private val io = Executors.newSingleThreadExecutor()

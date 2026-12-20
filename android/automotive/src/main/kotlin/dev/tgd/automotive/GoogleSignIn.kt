@@ -5,7 +5,7 @@ import android.app.Activity
 /**
  * TODO(real sign-in): Google sign-in for the car, ADR 20261220-52 §1-2 and §7. Not wired yet, because it needs
  * an OAuth client of type **Android** in GCP project `traktor-toni-2025` that does not exist yet:
- * package `dev.tgd.automotive` plus the SHA-1 of each signing key (the debug keystore, and Play App Signing's
+ * application id `io.github.toini.cloudbooth.car` plus the SHA-1 of each signing key (the debug keystore, and Play App Signing's
  * key for the internal testing track). Its client id then goes into the server's `RemoteAuth__GoogleClientIds`
  * and into [ANDROID_CLIENT_ID] here.
  *

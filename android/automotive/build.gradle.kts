@@ -11,7 +11,7 @@ android {
     // The NDK scripts/build-mobile-ffi.sh builds with; AGP strips the native libraries with it.
     ndkVersion = "28.2.13676358"
     defaultConfig {
-        applicationId = "dev.tgd.automotive"
+        applicationId = "io.github.toini.cloudbooth.car"
         minSdk = 29
         targetSdk = 36
         versionCode = 1

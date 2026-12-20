@@ -45,8 +45,8 @@ Android needs `JAVA_HOME` (JDK 17), `ANDROID_HOME` with NDK 28.2.13676358, `carg
 app against a local server: `node tests/e2e/fake-drive.mjs` (port 5390), then `cargo run -p server` with `ASPNETCORE_ENVIRONMENT=Development`,
 `RemoteAuth__FakeUsers=fixture-access-token=toni`, `RemoteAuth__TicketSecret=<32+ chars>` and
 `Drive__FilesEndpoint=http://127.0.0.1:5390/drive/v3/files`. On an AAOS emulator (it runs the UI as user 10):
-`adb shell am start --user current -n dev.tgd.automotive/.SignInActivity --es server http://10.0.2.2:8080 --es token fixture-access-token --es drive http://10.0.2.2:5390`,
-then `adb shell am start --user current -a android.car.intent.action.MEDIA_TEMPLATE --es android.car.intent.extra.MEDIA_COMPONENT dev.tgd.automotive/dev.tgd.media.PlaybackService`.
+`adb shell am start --user current -n io.github.toini.cloudbooth.car/dev.tgd.automotive.SignInActivity --es server http://10.0.2.2:8080 --es token fixture-access-token --es drive http://10.0.2.2:5390`,
+then `adb shell am start --user current -a android.car.intent.action.MEDIA_TEMPLATE --es android.car.intent.extra.MEDIA_COMPONENT io.github.toini.cloudbooth.car/dev.tgd.media.PlaybackService`.
 
 `node` is not on `PATH` by default on this machine (nvm is loaded with `--no-use`):
 `export PATH="$HOME/.nvm/versions/node/$(cat ~/.nvm/alias/default)/bin:$PATH"`.
