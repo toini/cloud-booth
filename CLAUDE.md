@@ -22,6 +22,7 @@ suite define what is correct.
 | `android/automotive` | The Polestar 2 (AAOS) media app: no launcher activity, only a sign-in screen. `android/` is one Gradle project (wrapper committed) holding both modules |
 | `TraktorGoogleDrive/`, `TraktorGoogleDrive.Server/`, `tests/unit`, `tests/server-unit` | The .NET app the Rust code replaced. Read it as the reference; it no longer serves prod and is deleted in a follow-up PR |
 | `tests/e2e` | Playwright (plus `fake-google.mjs` and `fake-drive.mjs`, dev-only stand-ins for Google's OAuth and Drive APIs), the behaviour contract, with Google mocked at the network level. Three configs: default, `auth`, `remote` |
+| `.github/workflows/rust.yml` | CI on every pull request and on pushes to `master`: fmt, clippy (host, wasm32 and aarch64-linux-android for `crates/app`), tests, the web build with all three Playwright configs under `E2E_SERVER=rust`, the Android Gradle build and `build-android.sh`. Pins the Rust toolchain, dx and cargo-ndk versions; the .NET app has no CI |
 | `tests/fixtures` | Recorded store pages and API answers. No test calls a real store |
 | `docs/decisions/` | ADRs (see `README.md` there for naming and lifecycle) |
 | `docs/specs/` | Living specs: what the code does **now** (API, remote protocol) |
@@ -33,6 +34,8 @@ Crates and Android modules are added by the phases of the ADR. This table lists 
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy -p app --target wasm32-unknown-unknown -- -D warnings
+cargo clippy -p app --target aarch64-linux-android --no-default-features --features mobile -- -D warnings
 cargo test --workspace
 cargo run -p server                       # serves the API and the web build on :8080 (STATIC_DIR=target/dx/app/release/web/public)
 crates/app/build-android.sh [debug|release] [abi …]   # universal APK -> target/android/cloud-booth-<profile>.apk
@@ -92,7 +95,8 @@ adb, which drops them: set them again after a build), install the APK, then
 ## Workflow
 
 - Branches `toini/<type>/<short-description>` from `origin/master`, conventional commits, explicit `git add <paths>`.
-- Every change goes through a PR against `master`.
+- Every change goes through a PR against `master`. CI (`.github/workflows/rust.yml`) must be green; it runs the same commands as above, so a new
+  check or tool version goes into both.
 - Prod is Cloud Run `traktor-google-drive` in GCP `traktor-toni-2025`, europe-north1 ([README-cloudrun.md](README-cloudrun.md)). A change
   isn't done until it is live there and checked. New revisions start with no traffic (`--no-traffic --tag rust`, image only, never
   `--set-env-vars`) and move traffic only after a smoke test on their tagged URL.
