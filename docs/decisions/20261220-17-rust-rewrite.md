@@ -158,3 +158,9 @@ build taught us, beyond the spike:
   with `aapt dump badging` (`leanback-launchable-activity`, `banner=`) rather than on the home screen.
 - Checked on a Sony BRAVIA 4K AE2 (Android TV 14, 32-bit `armeabi-v7a` only): the library under D-pad focus, playback, the
   media key, Back and the leanback launcher entry all work, with no native-library errors.
+
+## Amendment 2026-12-20: audio processing moves into Rust
+
+[ADR 20261220-83](20261220-83-rust-dj-engine.md) amends §3 for the web player. `player.js` stays JS and stays the one player API, but
+after the Dioxus cutover it plays Drive tracks through `crates/dj-engine` (a WASM worker that decodes and an `AudioWorklet` that mixes)
+instead of always through `<audio>`. Cast, Discover store streams and browsers where the engine fails to start keep `<audio>`.

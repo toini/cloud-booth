@@ -1,0 +1,17 @@
+[package]
+name = "tgd-dj-engine"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "DJ playback engine: decode, gapless, crossfade, EQ, tempo and beat-matching. PCM in, PCM out, no I/O (ADR 20261220-83)."
+
+[lib]
+name = "tgd_dj_engine"
+
+[dependencies]
+thiserror.workspace = true
+symphonia = { version = "0.6", default-features = false, features = ["mp3", "flac", "aac", "isomp4", "wav", "aiff", "alac", "pcm"] }
+
+[lints]
+workspace = true

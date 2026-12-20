@@ -13,6 +13,7 @@ suite define what is correct.
 | Path | What it is |
 |---|---|
 | `crates/core` | Pure domain logic: NML parsing, models, set matching, discover logic, remote protocol types, WAV/AIFF peaks. No I/O; builds for wasm32, native and Android |
+| `crates/dj-engine` | The DJ playback engine ([ADR 20261220-83](docs/decisions/20261220-83-rust-dj-engine.md)): decoding, gapless, crossfades, EQ, tempo with key lock and beat-matched transitions. PCM in, PCM out, no I/O; builds for wasm32, native and Android. Not wired into a player yet |
 | `crates/server` | axum server: the Drive and Cast stream proxies, auth (`tgd_session` cookie, device sessions), cast and remote tickets, the remote WebSocket hub, discover and crates endpoints, and static hosting of the web build |
 | `crates/app` | Dioxus UI, one codebase for web (WASM) and Android (phone, tablet, TV). `assets/` is its `public_dir` (the old wwwroot CSS and images, served at the root); `js/` holds the JS glue that stays (player, prefetch, cast, auth, SoundCloud widget, wavesurfer, remember, idb-cache, table-resize), copied unprocessed by `build-web.sh` to the URLs the e2e suite imports. `src/android/` is the Android app (Cloud Booth, `io.github.toini.cloudbooth`): its own small UI over `android/media`'s `MediaBridge`, because the web modules are bound to wasm-bindgen; `android/AndroidManifest.xml` replaces dx's template |
 | `crates/mobile-ffi` | UniFFI bindings over `core` plus an API client (device sign-in, the collection from Drive, cast-ticket stream URLs), for Kotlin. The one crate allowed `unsafe` (UniFFI's scaffolding). `scripts/build-mobile-ffi.sh` builds its `.so` for arm64-v8a, armeabi-v7a and x86_64 and its Kotlin bindings into `android/media/generated/` (gitignored) |
@@ -75,7 +76,8 @@ adb, which drops them: set them again after a build), install the APK, then
   Use `thiserror` for library errors and `anyhow` only in binaries. No `unwrap`/`expect` outside tests and startup config. Use `tracing` for logs.
   Prefer pure functions with table tests next to the code (`#[cfg(test)]`), and inject HTTP clients so tests use fixtures.
 - **JS stays where it is bound by browser APIs** (ADR 20261220-17 §3). Don't port `player.js`, `prefetch.js`, `cast.js` or `auth.js` to Rust,
-  and don't add new JS where `web-sys` will do.
+  and don't add new JS where `web-sys` will do. Audio processing is the exception: it goes in `crates/dj-engine`, and `player.js` hosts it
+  (ADR 20261220-83 §4).
 - **Web modules are cfg'd out on Android.** Every web `mod` in `crates/app/src/main.rs` carries
   `#[cfg(not(target_os = "android"))]`; a new one without it passes the web build and CI but breaks the Android build
   (`crates/app/build-android.sh`). Android code lives in `src/android/` only.
