@@ -23,6 +23,13 @@ use crate::http::{Http, ReqwestHttp};
 
 uniffi::setup_scaffolding!();
 
+/// A path segment as the server escapes it (`Uri.EscapeDataString`): all but `A-Z a-z 0-9 - _ . ~`.
+pub(crate) const URI_DATA: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'_')
+    .remove(b'.')
+    .remove(b'~');
+
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum TgdError {
     /// The device session is no longer valid (revoked, expired, unreadable): sign in again.
@@ -316,7 +323,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             t.url,
-            "http://10.0.2.2:8080/api/proxy/cast/drive%2Dgig%2Done?ticket=abc.d%2Bf"
+            "http://10.0.2.2:8080/api/proxy/cast/drive-gig-one?ticket=abc.d%2Bf"
         );
         assert_eq!(t.expires_at_ms, 42);
         let seen = fake.seen.lock().unwrap();
@@ -358,8 +365,8 @@ mod tests {
                     "files": [ { "id": "folder-tk-441", "name": "Traktor 4.4.1" } ],
                     "nextPageToken": if url.query().unwrap_or("").contains("pageToken") { serde_json::Value::Null } else { "p2".into() }
                 })),
-                "/drive/v3/files/folder%2Dbk" => json(serde_json::json!({ "name": "Backup" })),
-                "/drive/v3/files/nml%2Dv441" => (200, library::tests::FIXTURE.as_bytes().to_vec()),
+                "/drive/v3/files/folder-bk" => json(serde_json::json!({ "name": "Backup" })),
+                "/drive/v3/files/nml-v441" => (200, library::tests::FIXTURE.as_bytes().to_vec()),
                 _ => (404, vec![]),
             }
         });

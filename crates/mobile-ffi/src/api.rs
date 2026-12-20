@@ -202,7 +202,7 @@ impl Api<'_> {
         }
         let v = response.json().unwrap_or_default();
         let ticket = str_field(&v, "ticket")?;
-        let id = percent_encoding::utf8_percent_encode(file_id, percent_encoding::NON_ALPHANUMERIC);
+        let id = percent_encoding::utf8_percent_encode(file_id, crate::URI_DATA);
         let t: String = form_urlencoded::byte_serialize(ticket.as_bytes()).collect();
         Ok(StreamTicket {
             url: self.url(&format!("/api/proxy/cast/{id}?ticket={t}")),

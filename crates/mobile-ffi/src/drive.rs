@@ -283,8 +283,7 @@ impl Drive<'_> {
     }
 
     fn folder_name(&self, folder_id: &str) -> Result<Option<String>, TgdError> {
-        let id =
-            percent_encoding::utf8_percent_encode(folder_id, percent_encoding::NON_ALPHANUMERIC);
+        let id = percent_encoding::utf8_percent_encode(folder_id, crate::URI_DATA);
         match self.get_json(
             &format!("/drive/v3/files/{id}?fields=name"),
             "Folder lookup",
@@ -298,7 +297,7 @@ impl Drive<'_> {
 
     /// The file's bytes (`DownloadTextAsync`).
     pub fn download(&self, file_id: &str) -> Result<Vec<u8>, TgdError> {
-        let id = percent_encoding::utf8_percent_encode(file_id, percent_encoding::NON_ALPHANUMERIC);
+        let id = percent_encoding::utf8_percent_encode(file_id, crate::URI_DATA);
         let response = self
             .http
             .send(
