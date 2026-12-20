@@ -37,7 +37,7 @@ import java.util.concurrent.Executors
  * the Dioxus UI's process exits whenever its activity is destroyed (swiped from Recents, dropped by the
  * system), and playback must outlive it. So the credentials and the Rust client live only here: that app's
  * [MediaBridge] signs in and out through the custom commands below ([COMMAND_SIGN_IN_FOR_DEVELOPMENT],
- * [COMMAND_SIGN_OUT], [COMMAND_STATUS]), which only this app's own controllers may send, and browses
+ * [COMMAND_SIGN_OUT], [COMMAND_STATUS]), which only this app's own controllers (same uid) may send, and browses
  * through the library session.
  */
 @UnstableApi
@@ -142,9 +142,9 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private inner class Callback : MediaLibrarySession.Callback {
-        /** Every controller gets the usual commands; only this app's own also get the sign-in commands. */
+        /** Every controller gets the usual commands; only this app's own ([isOwnApp]) also get the sign-in commands. */
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): ConnectionResult {
-            if (controller.packageName != packageName) return super.onConnect(session, controller)
+            if (!isOwnApp(controller)) return super.onConnect(session, controller)
             val commands = ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
             APP_COMMANDS.forEach { commands.add(SessionCommand(it, Bundle.EMPTY)) }
             return ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands.build()).build()
@@ -156,7 +156,7 @@ class PlaybackService : MediaLibraryService() {
             customCommand: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> {
-            if (controller.packageName != packageName || customCommand.customAction !in APP_COMMANDS) {
+            if (!isOwnApp(controller) || customCommand.customAction !in APP_COMMANDS) {
                 return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
             }
             return io.submit<SessionResult> { SessionResult(SessionResult.RESULT_SUCCESS, appCommand(customCommand.customAction, args)) }
@@ -327,6 +327,12 @@ class PlaybackService : MediaLibraryService() {
         }
         return reply
     }
+
+    /**
+     * A controller of this app (either of its processes): checked by uid, which the system vouches for. The package
+     * name a controller gives is not verified for every kind of controller.
+     */
+    private fun isOwnApp(controller: MediaSession.ControllerInfo): Boolean = controller.uid == android.os.Process.myUid()
 
     private fun Bundle.fail(message: String): Bundle = apply {
         putBoolean(KEY_OK, false)

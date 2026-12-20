@@ -152,7 +152,7 @@ build taught us, beyond the spike:
   playback stopped each time. So in the phone/TV app the `PlaybackService` runs in a process of its own (`:playback`,
   set in `crates/app/android/AndroidManifest.xml`; the car app keeps one process). The credentials and the Rust client
   live only there. `MediaBridge` browses through a `MediaBrowser` and signs in and out with the service's custom
-  session commands, which only the app's own package may send. A new sign-in flow on the phone/TV must go through
+  session commands, which only the app's own uid may send. A new sign-in flow on the phone/TV must go through
   those commands too, never write `CredentialStore` from the UI process. `onTaskRemoved` plays on while playing and
   stops the service when paused (`TaskRemovedTest`).
 - **Configuration changes stay in the activity.** Re-creating the activity would end the process (above). The
