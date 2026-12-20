@@ -23,7 +23,7 @@ what is correct.
 | `.github/workflows/rust.yml` | CI on every pull request and on pushes to `master`: fmt, clippy (host, wasm32 and aarch64-linux-android for `crates/app`), tests, the web build with all three Playwright configs under `E2E_SERVER=rust`, the Android Gradle build and `build-android.sh`. Pins the Rust toolchain, dx and cargo-ndk versions; the .NET app has no CI |
 | `tests/fixtures` | Recorded store pages and API answers. No test calls a real store |
 | `docs/decisions/` | ADRs (see `README.md` there for naming and lifecycle) |
-| `docs/specs/` | Living specs: what the code does **now** (API, remote protocol) |
+| `docs/specs/` | Living specs: what the code does **now** (API, remote protocol, UX per device and colour schemes) |
 
 Crates and Android modules are added by the phases of the ADR. This table lists them all ahead of time; a path that doesn't exist yet has not been ported.
 
