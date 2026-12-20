@@ -254,6 +254,9 @@ class PlaybackService : MediaLibraryService() {
             val service = running ?: return
             service.mainExecutor.execute {
                 val session = service.session ?: return@execute
+                // Media3 copies a library error into the legacy playback state, where the car keeps showing its
+                // "Sign in" dialog until it is cleared.
+                session.clearReplicatedLibraryError()
                 for (id in listOf(BrowseTree.ROOT, BrowseTree.SETS, BrowseTree.PLAYLISTS, BrowseTree.RECENT)) {
                     session.notifyChildrenChanged(id, 1, null)
                 }

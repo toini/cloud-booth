@@ -23,6 +23,7 @@ import java.io.ByteArrayOutputStream
 private class FakeRelay(private val file: ByteArray, private val slice: Int) : HttpDataSource {
     val opened = mutableListOf<Pair<String, Long>>()
     var refuseTickets = mutableSetOf<String>()
+    val ranges = mutableListOf<String?>()
     private var data = ByteArray(0)
     private var at = 0
     private var headers: Map<String, List<String>> = emptyMap()
@@ -41,7 +42,9 @@ private class FakeRelay(private val file: ByteArray, private val slice: Int) : H
             )
         }
         val start = dataSpec.position.toInt()
-        if (start == 0 && dataSpec.length == C.LENGTH_UNSET.toLong()) {
+        val ranged = dataSpec.httpRequestHeaders.keys.any { it.equals("Range", ignoreCase = true) }
+        ranges += dataSpec.httpRequestHeaders["Range"]
+        if (start == 0 && dataSpec.length == C.LENGTH_UNSET.toLong() && !ranged) {
             data = file
             headers = emptyMap()
             at = 0
@@ -115,12 +118,23 @@ class TicketDataSourceTest {
     }
 
     @Test
-    fun `an unranged read streams the whole file in one answer`() {
+    fun `a read from the start is ranged too, and knows the file's length`() {
         val relay = FakeRelay(file, slice = 3_000)
         val (_, mint) = minting()
-        val bytes = readAll(TicketDataSource(relay, mint), DataSpec(TicketDataSource.uriFor("f")))
+        val source = TicketDataSource(relay, mint)
+        assertEquals(10_000L, source.open(DataSpec(TicketDataSource.uriFor("f"))))
+        source.close()
+        relay.ranges.clear()
+        val bytes = readAll(source, DataSpec(TicketDataSource.uriFor("f")))
         assertArrayEquals(file, bytes)
-        assertEquals(1, relay.opened.size)
+        assertEquals("bytes=0-", relay.ranges.first())
+    }
+
+    @Test
+    fun `a failed mint is an IOException, which the player retries`() {
+        val source = TicketDataSource(FakeRelay(file, slice = 3_000)) { _, _ -> throw IllegalStateException("offline") }
+        val e = runCatching { source.open(DataSpec(TicketDataSource.uriFor("f"))) }.exceptionOrNull()
+        assertTrue(e is java.io.IOException)
     }
 
     @Test
@@ -138,7 +152,7 @@ class TicketDataSourceTest {
         val bytes = readAll(TicketDataSource(relay, mint), DataSpec(TicketDataSource.uriFor("f")))
         assertArrayEquals(file, bytes)
         assertEquals(listOf(false, true), calls)
-        assertEquals(listOf("t1", "t2"), relay.opened.map { it.first })
+        assertEquals(listOf("t1", "t2"), relay.opened.map { it.first }.distinct())
     }
 
     @Test

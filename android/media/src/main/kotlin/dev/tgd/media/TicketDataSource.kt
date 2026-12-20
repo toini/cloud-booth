@@ -7,6 +7,7 @@ import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
+import java.io.IOException
 import kotlin.math.min
 
 /**
@@ -15,6 +16,8 @@ import kotlin.math.min
  * - mints a cast-ticket URL when it opens, so a Google token never sits in a media URL;
  * - mints a fresh one and retries once when the relay answers `401` with `X-Cast-Ticket: no-token` (the token
  *   behind the ticket is gone, e.g. after a server restart) or `403` (the ticket expired);
+ * - asks for a range on every open, `bytes=0-` included, as Chrome does for the web player: an unranged read
+ *   would be one response as long as the set, past Cloud Run's limit, and the player would get no length;
  * - stitches the relay's ranged answers back into one stream. A ranged read is capped at 8 MiB per answer
  *   (Cloud Run's response limit, `proxy.rs`), with the file's true size in `Content-Range`; without this the
  *   player would take the end of the first slice for the end of a 1-2 GB set after any seek.
@@ -42,7 +45,7 @@ class TicketDataSource(
         fileId = fileIdOf(dataSpec.uri) ?: throw IllegalArgumentException("no file id")
         position = dataSpec.position
         end = if (dataSpec.length == C.LENGTH_UNSET.toLong()) C.LENGTH_UNSET.toLong() else position + dataSpec.length
-        url = streamUrl(fileId, false)
+        url = mint(fresh = false)
         val total = openSlice()
         if (end == C.LENGTH_UNSET.toLong() && total != null) end = total
         bytesRemaining = if (end == C.LENGTH_UNSET.toLong()) C.LENGTH_UNSET.toLong() else end - position
@@ -58,16 +61,30 @@ class TicketDataSource(
             .setUri(Uri.parse(u))
             .setPosition(position)
             .setLength(if (end == C.LENGTH_UNSET.toLong()) C.LENGTH_UNSET.toLong() else end - position)
+            // DefaultHttpDataSource sends no Range for an open-ended read from 0; ask for one anyway.
+            .setHttpRequestHeaders(
+                if (end == C.LENGTH_UNSET.toLong()) base.httpRequestHeaders + ("Range" to "bytes=$position-")
+                else base.httpRequestHeaders,
+            )
             .build()
         try {
             upstream.open(at(url))
         } catch (e: HttpDataSource.InvalidResponseCodeException) {
             if (!isTicketRefused(e)) throw e
             upstream.close()
-            url = streamUrl(fileId, true)
+            url = mint(fresh = true)
             upstream.open(at(url))
         }
         return totalSize(upstream.responseHeaders)
+    }
+
+    /** ExoPlayer retries an [IOException] and gives up on anything else, so a failed mint is one. */
+    private fun mint(fresh: Boolean): String = try {
+        streamUrl(fileId, fresh)
+    } catch (e: IOException) {
+        throw e
+    } catch (e: Exception) {
+        throw IOException("could not mint a stream ticket", e)
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {

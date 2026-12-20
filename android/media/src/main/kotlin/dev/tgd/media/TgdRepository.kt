@@ -90,9 +90,12 @@ class TgdRepository private constructor(context: Context) {
                 if (now < expires - 5 * 60_000) return url
             }
         }
-        val expiresAt = if (credentials.developmentToken != null) null else
-            System.currentTimeMillis() + (accessTokenExpiresAt - SystemClock.elapsedRealtime())
-        return withToken { token -> client().mintStreamUrl(token, fileId, expiresAt) }.use { ticket ->
+        return withToken { token ->
+            // After the token it was just handed, which withToken may have refreshed.
+            val expiresAt = if (credentials.developmentToken != null) null else
+                System.currentTimeMillis() + (accessTokenExpiresAt - SystemClock.elapsedRealtime())
+            client().mintStreamUrl(token, fileId, expiresAt)
+        }.use { ticket ->
             val url = ticket.url()
             synchronized(tickets) { tickets[fileId] = url to ticket.expiresAtMs() }
             url
