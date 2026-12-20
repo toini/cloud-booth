@@ -3599,6 +3599,7 @@ dependencies = [
  "reqwest",
  "serde_json",
  "tgd-core",
+ "tgd-dj-engine",
  "thiserror 2.0.21",
  "unicode-normalization",
  "uniffi",

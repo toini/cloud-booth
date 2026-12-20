@@ -3,14 +3,9 @@ package dev.tgd.media
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Bundle
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaLibraryService
@@ -27,8 +22,8 @@ import com.google.common.util.concurrent.MoreExecutors
 import java.util.concurrent.Executors
 
 /**
- * The Media3 library service (ADR 20261220-17 §5): the browse tree of [BrowseTree], ExoPlayer streaming
- * through the server's cast relay ([TicketDataSource]), and search for voice ("play X").
+ * The Media3 library service (ADR 20261220-17 §5): the browse tree of [BrowseTree], the Rust DJ engine streaming
+ * through the server's cast relay ([EnginePlayer], ADR 20261220-83 §5), and search for voice ("play X").
  *
  * It never starts playback by itself: nothing plays until a controller asks (car app quality MA-1), and
  * playback resumption after a reboot is declined.
@@ -50,20 +45,8 @@ class PlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         repo = TgdRepository.get(this)
-        val http = DefaultHttpDataSource.Factory()
-            .setUserAgent("traktor-google-drive-android")
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(30_000)
-        val streams = TicketDataSource.Factory(http) { fileId, fresh -> repo.streamUrl(fileId, fresh) }
-        val player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(streams))
-            .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
-                /* handleAudioFocus = */ true,
-            )
-            .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_NETWORK)
-            .build()
+        // The Rust DJ engine plays (ADR 20261220-83 §5); it reads the same cast-relay URLs ExoPlayer did.
+        val player = EnginePlayer(this) { fileId, fresh -> repo.streamUrl(fileId, fresh) }
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val fileId = mediaItem?.let(BrowseTree::fileIdOf) ?: return

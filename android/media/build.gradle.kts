@@ -66,6 +66,7 @@ if (ffiScript.exists() && findProperty("tgd.skipRust") != "true") {
         commandLine(listOfNotNull(ffiScript.path, if (profile == "release") "--release" else null))
         inputs.dir(File(repoRoot, "crates/mobile-ffi/src"))
         inputs.dir(File(repoRoot, "crates/core/src"))
+        inputs.dir(File(repoRoot, "crates/dj-engine/src"))
         inputs.file(File(repoRoot, "Cargo.lock"))
         inputs.property("profile", profile)
         outputs.dir("generated")
