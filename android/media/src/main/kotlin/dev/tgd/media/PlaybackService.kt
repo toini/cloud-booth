@@ -65,7 +65,8 @@ class PlaybackService : MediaLibraryService() {
             }
         })
         val builder = MediaLibrarySession.Builder(this, player, Callback())
-        signInIntent()?.let(builder::setSessionActivity)
+        // The car opens its sign-in screen; the phone/TV app (no sign-in activity) opens itself from the notification.
+        (signInIntent() ?: launchIntent())?.let(builder::setSessionActivity)
         session = builder.build()
         running = this
     }
@@ -88,6 +89,11 @@ class PlaybackService : MediaLibraryService() {
         val intent = Intent(ACTION_SIGN_IN).setPackage(packageName)
         if (packageManager.resolveActivity(intent, 0) == null) return null
         return PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    private fun launchIntent(): PendingIntent? {
+        val intent = packageManager.getLaunchIntentForPackage(packageName) ?: return null
+        return PendingIntent.getActivity(this, 1, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
     /** The error that makes the car show a "Sign in" button that opens [ACTION_SIGN_IN]. */

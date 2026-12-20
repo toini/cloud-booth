@@ -31,6 +31,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.8.0")
     implementation("androidx.media3:media3-datasource:1.8.0")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    // MediaBridge's Back handling in the Dioxus app, whose activity is an AppCompatActivity.
+    implementation("androidx.activity:activity:1.9.3")
     // UniFFI's Kotlin bindings call the .so through JNA; the aar carries jnidispatch for every ABI.
     implementation("net.java.dev.jna:jna:5.17.0@aar")
     testImplementation("junit:junit:4.13.2")
