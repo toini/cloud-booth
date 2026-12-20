@@ -3,7 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 // A port of its own. 5048 is the launchSettings default, so a hand-started dev
 // server or a second agent running this same suite would fight over it — which
 // produced servers dying mid-run and a different set of failures every time.
-const PORT = 5049;
+const PORT = Number(process.env.E2E_PORT ?? 5049);
 
 // E2E_SERVER=rust runs the suite against the Rust port (ADR 20261220-17): the
 // Dioxus build of crates/app, served by crates/server. dotnet stays the default.
