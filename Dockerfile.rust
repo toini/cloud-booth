@@ -1,0 +1,18 @@
+# The Rust server (ADR 20261220-17), built in the image: docker build -f Dockerfile.rust .
+# Edition 2024 with let-chains needs Rust 1.88 or newer.
+FROM rust:1-bookworm AS build
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY crates/ crates/
+RUN cargo build --release --locked -p server
+
+# distroless/cc: glibc and libgcc for the binary, no shell. TLS is rustls with bundled roots.
+FROM gcr.io/distroless/cc-debian12:nonroot
+WORKDIR /app
+COPY --from=build /src/target/release/server /app/server
+# The web build, once it has its own stage or is built before `docker build`:
+# COPY dist/ /app/dist/
+ENV STATIC_DIR=/app/dist \
+    ASPNETCORE_ENVIRONMENT=Production
+EXPOSE 8080
+ENTRYPOINT ["/app/server"]
