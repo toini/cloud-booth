@@ -106,3 +106,9 @@ Spec changes needed only because Blazor was swapped for Dioxus (the Blazor boot 
 - Two build systems remain on Android: `dx` for the UI library and Gradle for the Kotlin media module and the car app.
 - The UI code is ported, not rewritten from scratch, so the DOM classes and ids stay and the CSS in `wwwroot/css` is reused as-is.
 - The spike above settled the Kotlin-hosting risk; the stock-Gradle fallback is not needed.
+
+## Amendment 2026-12-20: audio processing moves into Rust
+
+[ADR 20261220-83](20261220-83-rust-dj-engine.md) amends §3 for the web player. `player.js` stays JS and stays the one player API, but
+after the Dioxus cutover it plays Drive tracks through `crates/dj-engine` (a WASM worker that decodes and an `AudioWorklet` that mixes)
+instead of always through `<audio>`. Cast, Discover store streams and browsers where the engine fails to start keep `<audio>`.

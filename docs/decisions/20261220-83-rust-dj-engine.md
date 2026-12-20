@@ -4,10 +4,10 @@ Date: 2026-12-20
 
 ## Status
 
-**Proposed.** Toni asked on 2026-12-20 for "the DJ features too. App too", with playback in Rust. Asked to choose on the same day, he picked:
+**Accepted** on 2026-12-20. Toni asked on 2026-12-20 for "the DJ features too. App too", with playback in Rust. Asked to choose on the same day, he picked:
 
-- **Engine and ADR now; the wiring waits for the ports.** The crate is built and tested now. It is wired into the web player when `crates/app` is
-  ported and into Android when `android/media` is, both per [ADR 20261220-17](20261220-17-rust-rewrite.md). Until then nothing changes for
+- **Engine and ADR now; the wiring waits for the ports.** The crate is built and tested now. It is wired into the web player after the
+  Dioxus cutover (§4) and into Android when `android/media` is ported, both per [ADR 20261220-17](20261220-17-rust-rewrite.md). Until then nothing changes for
   users, and the .NET app keeps playing through `player.js` as today.
 - **The full feature set in the first slice:** gapless, crossfades, EQ, tempo with key lock, and beat-matched transitions.
 
@@ -100,8 +100,10 @@ Toni picked the full set (gapless, crossfade, EQ, tempo with key lock, beat-matc
 3. **What the engine needs from the collection.** Per track: `TEMPO BPM`, the start of the grid cue (`CUE_V2 TYPE="4"`, in ms), and the gig
    preview range. These come from the NML parser that `crates/core` is porting (ADR 17 §1), and `Beatgrid::from_traktor` takes them as
    they appear in the NML.
-4. **Web wiring, when `crates/app` lands.** This amends ADR 17 §3: `player.js` stays JS and stays the one player API, but it no longer
-   always plays through `<audio>`.
+4. **Web wiring, after the Dioxus cutover.** The `crates/app` port keeps `player.js` on `HTMLAudioElement` until the e2e suite is green
+   and prod has cut over to it; the engine then replaces Drive playback in a PR of its own, so a failure is either the port or the
+   engine, never both. This amends ADR 17 §3: `player.js` stays JS and stays the one player API, but it no longer always plays through
+   `<audio>`.
    - **A dedicated worker** runs `Decoder` in WASM. It reads the stream proxy URL with synchronous range requests (synchronous XHR is
      allowed in workers), 256 KB at a time, or reads the prefetched blob when there is one. It posts the decoded frames as transferable
      `Float32Array`s. This reader has not been spiked yet; it is the first step of the wiring. If it proves too slow, the fallback is to
@@ -145,6 +147,8 @@ Toni picked the full set (gapless, crossfade, EQ, tempo with key lock, beat-matc
   better one can replace it.
 - **CPU.** WSOLA does about 260 normalised correlations of 256 points per 1024-frame hop. That is fine on phones, but still has to be
   measured on the 32-bit Bravia.
+- **Battery.** The stock players cost less: `<audio>` decodes natively, and ExoPlayer can hand a plain stream to the audio DSP
+  (offload) with the screen off. The engine decodes and mixes on the CPU, so it buys sample-exact control, not speed.
 - **The web path gives up** the browser's own decoders and buffering events for Drive tracks. `player.js` owns the reconnect and backoff
   logic for the worker's range reads.
 - **Risks that stay open until the wiring:**
@@ -152,4 +156,4 @@ Toni picked the full set (gapless, crossfade, EQ, tempo with key lock, beat-matc
   - mobile Safari's background suspension;
   - the worklet's WASM module transfer on Safari;
   - Android audio focus done by hand.
-- Nothing changes in prod until `crates/app` or `android/media` is ported and wired.
+- Nothing changes in prod until the Dioxus cutover is done or `android/media` is ported, and the engine is wired.
