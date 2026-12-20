@@ -48,7 +48,11 @@ async fn client_routes_get_index_html_uncached_and_missing_files_are_404() {
 
     // dx's content-hashed output is cached for good.
     let hashed = host
-        .send(get("/assets/app-dxh5de299f4adc28b82.js").body(Body::empty()).unwrap())
+        .send(
+            get("/assets/app-dxh5de299f4adc28b82.js")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await;
     assert_eq!(hashed.status(), StatusCode::OK);
     assert_eq!(
