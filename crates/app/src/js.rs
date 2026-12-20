@@ -9,8 +9,9 @@
 //!
 //! The modules call back with `dotNetRef.invokeMethodAsync(name, ...args)`, the
 //! Blazor interop shape. [`DotNetRef`] is an object with that method, so the JS
-//! is unchanged. Like Blazor's, the call is asynchronous: the Rust handler runs
-//! on a later microtask, never re-entrantly inside the JS call that raised it.
+//! is unchanged. As in Blazor WebAssembly the handler runs synchronously, inside
+//! the JS call that raised it (`stop()` reports "idle" before it returns), so
+//! the services never hold a `RefCell` borrow across a call into JS.
 
 use std::rc::Rc;
 
@@ -154,19 +155,18 @@ type Handler = dyn Fn(&str, &js_sys::Array);
 /// written against a `DotNetObjectReference`. Dropping it detaches the handler.
 pub struct DotNetRef {
     object: js_sys::Object,
-    _closure: Closure<dyn FnMut(JsValue, JsValue, JsValue, JsValue, JsValue) -> JsValue>,
+    _closure: Closure<dyn Fn(JsValue, JsValue, JsValue, JsValue, JsValue) -> JsValue>,
 }
 
 impl DotNetRef {
     pub fn new(handler: impl Fn(&str, &js_sys::Array) + 'static) -> Self {
         let handler: Rc<Handler> = Rc::new(handler);
         let closure =
-            Closure::<dyn FnMut(JsValue, JsValue, JsValue, JsValue, JsValue) -> JsValue>::new(
+            Closure::<dyn Fn(JsValue, JsValue, JsValue, JsValue, JsValue) -> JsValue>::new(
                 move |name: JsValue, a: JsValue, b: JsValue, c: JsValue, d: JsValue| {
-                    let handler = Rc::clone(&handler);
                     let name = name.as_string().unwrap_or_default();
                     let args: js_sys::Array = [a, b, c, d].into_iter().collect();
-                    wasm_bindgen_futures::spawn_local(async move { handler(&name, &args) });
+                    handler(&name, &args);
                     JsValue::from(js_sys::Promise::resolve(&JsValue::UNDEFINED))
                 },
             );
