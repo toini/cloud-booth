@@ -74,6 +74,9 @@ adb, which drops them: set them again after a build), install the APK, then
   Prefer pure functions with table tests next to the code (`#[cfg(test)]`), and inject HTTP clients so tests use fixtures.
 - **JS stays where it is bound by browser APIs** (ADR 20261220-17 §3). Don't port `player.js`, `prefetch.js`, `cast.js` or `auth.js` to Rust,
   and don't add new JS where `web-sys` will do.
+- **Web modules are cfg'd out on Android.** Every web `mod` in `crates/app/src/main.rs` carries
+  `#[cfg(not(target_os = "android"))]`; a new one without it passes the web build and CI but breaks the Android build
+  (`crates/app/build-android.sh`). Android code lives in `src/android/` only.
 - **Secrets:** never log or print tokens, cookies, tickets, device sessions or `Authorization` headers. Never put a Google token in a URL;
   stream URLs carry a cast ticket. Never commit keystores, `.github_token` or client secrets. Toni's personal Play Console account is
   not written into the repo.

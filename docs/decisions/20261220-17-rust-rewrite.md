@@ -139,12 +139,21 @@ build taught us, beyond the spike:
   "WebView history back" never runs. `MediaBridge.setBackEnabled` registers an `OnBackPressedCallback` that raises a
   `tgd-back` event in the page while the UI is below its top level.
 - **Edge to edge**: Android 15+ draws under the status and navigation bars and the WebView gets no insets, so
-  `MediaBridge` pads the content view by the system bars.
+  `MediaBridge` pads the content view by the system bars and the keyboard (adjustResize no longer shrinks the WebView, so
+  the keyboard covered the focused field).
 - **TV**: the D-pad moves the focus between `.nav-item` buttons by geometry (`src/android/nav.js`); the remote's centre key
   clicks. Media keys reach the Media3 session without help.
 - The JNA aar brings `libjnidispatch.so` for `armeabi`, `mips`, `mips64` and `x86` too, so the APK lists those ABIs without
   the app's own libraries. No supported device uses them.
-- **No activity re-creation.** The Dioxus runtime does not survive its activity being re-created (a density change
-  force-finished it), so the manifest's `configChanges` also lists `density|smallestScreenSize`, besides rotation and UI mode.
+- **Configuration changes stay in the activity.** A density change on a running app force-finished the activity (the log
+  gave no reason), so the manifest's `configChanges` also lists `density|smallestScreenSize`. With that, rotation and a
+  density change during playback keep the UI and the playback. Re-creating the activity while the process lives on (the
+  system dropping the activity alone) was not tested: the emulator's "don't keep activities" setting needs a restart.
+- **Tablet**: the sidebar layout starts at 720 CSS px, so a Tab S11 (about 800 CSS px wide in portrait) gets it either way up.
+  On a phone, where the sidebar is hidden, the top level ends with a Sign out row.
+- `scripts/build-mobile-ffi.sh` empties each ABI's `jniLibs` folder first: cargo-ndk keeps a newer library already there,
+  so a Gradle debug build of `android/media` left debug libraries in a later release APK (100 MB instead of 45 MB).
 - The Google TV emulator (API 34) shows only its "Set up Google TV" card without a Google account, so the banner was checked
   with `aapt dump badging` (`leanback-launchable-activity`, `banner=`) rather than on the home screen.
+- Checked on a Sony BRAVIA 4K AE2 (Android TV 14, 32-bit `armeabi-v7a` only): the library under D-pad focus, playback, the
+  media key, Back and the leanback launcher entry all work, with no native-library errors.
