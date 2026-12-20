@@ -78,38 +78,8 @@ token behind it current on the server, so the TV keeps its URL across renewals
 
 ## Deploy
 
-Prod is built with Cloud Build from `Dockerfile.rust` and deployed as a no-traffic
+Prod is built with Cloud Build from the `Dockerfile` and deployed as a no-traffic
 revision first: see [README-cloudrun.md](README-cloudrun.md).
-
-## Restoring NuGet packages locally with private GitHub feed
-
-If your `nuget.config` uses environment variable placeholders for credentials, run this in your project root:
-
-```sh
-export GITHUB_USERNAME=toini
-export GITHUB_TOKEN=$(cat .github_token)
-dotnet restore
-```
-
-- Your token must be in a file called `.github_token` in the project root.
-- You may see warnings like:
-  - `Error occurred while getting package vulnerability data: Unable to load the service index for source ...`
-- These warnings are usually harmless and relate to NuGet's attempt to fetch vulnerability data from the package sources. They do not affect restoring or building your project.
-
-## Running (Local Docker Compose)
-
-```yaml
-services:
-  traktor-google-drive:
-    image: tonijuvani/traktor-google-drive:latest
-    pull_policy: always
-    container_name: traktor-google-drive
-    ports:
-      - "5000:443"
-    volumes:
-      - /home/toni/homeassistant/ssl/fullchain.pem:/etc/letsencrypt/fullchain.pem:ro
-      - /home/toni/homeassistant/ssl/privkey.pem:/etc/letsencrypt/privkey.pem:ro
-```
 
 ## Deploying to Google Cloud Run
 
@@ -134,13 +104,16 @@ The harness seeds `sessionStorage.access_token` directly and intercepts every
 fixture in `tests/e2e/fixtures/collection.nml` is shaped to the parser's exact
 path-normalisation rules; the comment at the top of that file explains why.
 
-Unit and endpoint tests (xUnit) cover track discovery: the Bandcamp parser on
-recorded pages in `tests/fixtures/discover/`, the server's URL allowlist, rate
-limit and endpoints, and the client's seed, queue and event-log logic. No test
-calls a store:
+The suite runs against the Rust server and the Dioxus web build, which the
+Playwright config builds and starts itself (a cold build takes minutes).
+
+Rust unit and endpoint tests cover parsing, discovery (the Bandcamp and Discogs
+parsers on recorded answers in `tests/fixtures/discover/`), auth, tickets and
+the remote hub. No test calls a store or Google:
 
 ```bash
-dotnet test tests/server-unit
+cargo test --workspace
+tests/server/proxy-origin.sh     # the proxy's origin and Cast ticket checks against a running server
 ```
 
 `node` is not on `PATH` by default on this machine (nvm is loaded with

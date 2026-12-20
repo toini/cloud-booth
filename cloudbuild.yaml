@@ -1,11 +1,9 @@
-# Builds Dockerfile.rust on Cloud Build (native amd64) and pushes it. See README-cloudrun.md:
+# Builds the Dockerfile on Cloud Build (native amd64) and pushes it. See README-cloudrun.md:
 #   gcloud builds submit --config cloudbuild.yaml --substitutions=_TAG=$(git rev-parse --short HEAD)
 steps:
   - name: gcr.io/cloud-builders/docker
     args:
       - build
-      - -f
-      - Dockerfile.rust
       - -t
       - gcr.io/$PROJECT_ID/traktor-google-drive:rust-${_TAG}
       - .

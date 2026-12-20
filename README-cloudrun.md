@@ -2,7 +2,8 @@
 
 > **Status: live on the Rust server** since 2026-12-20, revision `traktor-google-drive-00058-zoj`, image
 > `gcr.io/traktor-toni-2025/traktor-google-drive:rust-5070f0c` ([ADR 20261220-17](docs/decisions/20261220-17-rust-rewrite.md),
-> "Strangler"). The last .NET revision, `traktor-google-drive-00056-4h2`, is kept for rollback until the .NET projects are deleted.
+> "Strangler"). The last .NET revision, `traktor-google-drive-00056-4h2`, still exists in Cloud Run as a rollback target; its code is in git
+> history (the .NET projects were deleted after the cutover).
 >
 > Billing history: the service was down from ~2026-07-26 to 2026-08-16 with `500 The request failed because billing is
 > disabled for this project`. Attaching a new billing account (`01759C-104BC6-B5FBF4`) was not enough on its own: it kept
@@ -28,7 +29,7 @@ gcloud builds submit --project traktor-toni-2025 \
   --config cloudbuild.yaml --substitutions=_TAG=$TAG
 ```
 
-Cloud Build builds [`Dockerfile.rust`](Dockerfile.rust) on amd64: the server is compiled there, and the web build from
+Cloud Build builds the [`Dockerfile`](Dockerfile) on amd64: the server is compiled there, and the web build from
 your machine is copied in (WASM and JS do not depend on the build machine). [`.gcloudignore`](.gcloudignore) keeps the
 upload to the Rust workspace and that one directory of `target/`; commit first so the tag names what was built. The
 image is `gcr.io/traktor-toni-2025/traktor-google-drive:rust-$TAG`.

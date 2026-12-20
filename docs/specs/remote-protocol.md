@@ -1,8 +1,8 @@
 # Remote protocol (WebSocket)
 
-What the Rust server's `/api/remote/hub` speaks. The .NET server speaks the same messages over SignalR until the cutover
+What the server's `/api/remote/hub` speaks, over a plain WebSocket. The .NET server spoke the same messages over SignalR
 ([ADR 20261018-63](../decisions/20261018-63-remote-control.md), amendment 2026-12-20). Types live in
-`crates/core/src/remote.rs`, ported from `TraktorGoogleDrive/Models/RemoteProtocol.cs`. JSON fields are camelCase, as
+`crates/core/src/remote.rs`, ported from the .NET `RemoteProtocol.cs`. JSON fields are camelCase, as
 SignalR's JSON protocol wrote them.
 
 ## Connecting

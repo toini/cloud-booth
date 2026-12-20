@@ -40,12 +40,12 @@ status() { curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$@"; }
 SERVER_PID=""
 start_server() {
   echo "Starting server on :$PORT ..."
-  # net9.0 target, but only the .NET 10 runtime is installed locally; the
-  # container image has 9.0 so this is a local-dev concern only.
-  (cd "$ROOT" && ASPNETCORE_URLS="$BASE" DOTNET_ROLL_FORWARD=Major \
-    ASPNETCORE_ENVIRONMENT=Development RemoteAuth__TicketSecret="$SECRET" \
-    dotnet run --project TraktorGoogleDrive.Server/TraktorGoogleDrive.Server.csproj \
-    >"$LOG" 2>&1) &
+  # The binary itself, not `cargo run`: stop_server's kill must reach the server. The static checks need
+  # the web build (crates/app/build-web.sh).
+  (cd "$ROOT" && cargo build -q -p server) || exit 1
+  (cd "$ROOT" && PORT="$PORT" ASPNETCORE_ENVIRONMENT=Development \
+    STATIC_DIR="${STATIC_DIR:-target/dx/app/release/web/public}" \
+    RemoteAuth__TicketSecret="$SECRET" exec target/debug/server >"$LOG" 2>&1) &
   SERVER_PID=$!
 
   # Probe the API, not "/": readiness must not depend on static assets being
@@ -61,8 +61,6 @@ start_server() {
 
 stop_server() {
   [[ -n "$SERVER_PID" ]] || return 0
-  # dotnet run starts the app as a child; take the whole group down.
-  pkill -P "$SERVER_PID" 2>/dev/null
   kill "$SERVER_PID" 2>/dev/null
   wait "$SERVER_PID" 2>/dev/null
   # The port is free once nothing answers on it.
@@ -203,7 +201,7 @@ check "the sender's renewal restores it" "204" \
   "$(api_status /api/cast/tickets/renew "$(renew_body "$TICKET" "$RENEW")" -H 'Authorization: Bearer dummy')"
 check "and the TV's URL works again" "401" "$(cast_get "$CAST/file-r?ticket=$TICKET")"
 
-echo "Static assets (the ProjectReference must actually serve the client):"
+echo "Static assets (the server must actually serve the web build):"
 check "/ serves the app shell" "200" "$(status "$BASE/")"
 check "auth.js is served" "200" "$(status "$BASE/auth.js")"
 check "index.html is not cached without revalidating" "no-cache" \

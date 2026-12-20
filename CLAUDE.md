@@ -4,9 +4,8 @@ Reads a Traktor `collection.nml` from the signed-in person's Google Drive and pl
 Android phone and tablet, on a Google TV and in a Polestar 2 (Android Automotive OS). Domain terms are in [`CONTEXT.md`](CONTEXT.md).
 The direction is [ADR 20261220-17](docs/decisions/20261220-17-rust-rewrite.md): Rust everywhere.
 
-The repo is **mid-migration** from .NET to Rust (the strangler in that ADR). Prod runs the Rust server; the .NET projects stay
-only as the reference until they are deleted. Port behaviour; don't redesign it. Where the two disagree, the .NET code and the e2e
-suite define what is correct.
+Prod runs the Rust server. The .NET app it replaced is in git history only (last on master at `2aa5de5`); the e2e suite defines
+what is correct.
 
 ## Layout
 
@@ -20,7 +19,6 @@ suite define what is correct.
 | `android/media` | Kotlin Media3 `MediaLibraryService` (browse tree, ExoPlayer over cast tickets, search), shared by the phone, TV and car builds. Also the manganis FFI plugin `MediaBridge` for the Dioxus app (sign-in, browse, playback commands and state, Back), and the TV launcher entry and banner. Its `preBuild` runs `scripts/build-mobile-ffi.sh` |
 | `patches/manganis` | manganis 0.7.10 with its 64-bit-only `compile_error!` removed, for 32-bit TVs (`[patch.crates-io]`, see its `PATCHED.md`) |
 | `android/automotive` | The Polestar 2 (AAOS) media app: no launcher activity, only a sign-in screen. `android/` is one Gradle project (wrapper committed) holding both modules |
-| `TraktorGoogleDrive/`, `TraktorGoogleDrive.Server/`, `tests/unit`, `tests/server-unit` | The .NET app the Rust code replaced. Read it as the reference; it no longer serves prod and is deleted in a follow-up PR |
 | `tests/e2e` | Playwright (plus `fake-google.mjs` and `fake-drive.mjs`, dev-only stand-ins for Google's OAuth and Drive APIs), the behaviour contract, with Google mocked at the network level. Three configs: default, `auth`, `remote` |
 | `tests/fixtures` | Recorded store pages and API answers. No test calls a real store |
 | `docs/decisions/` | ADRs (see `README.md` there for naming and lifecycle) |
@@ -36,12 +34,11 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo run -p server                       # serves the API and the web build on :8080 (STATIC_DIR=target/dx/app/release/web/public)
 crates/app/build-android.sh [debug|release] [abi …]   # universal APK -> target/android/cloud-booth-<profile>.apk
-cd tests/e2e && npx playwright test [--config playwright.auth.config.ts | playwright.remote.config.ts]
 crates/app/build-web.sh [debug]           # web build into target/dx/app/<release|debug>/web/public, JS glue included
                                           # (a bare dx build / dx serve lacks the JS glue: see the script's header)
 gcloud builds submit --config cloudbuild.yaml --substitutions=_TAG=$(git rev-parse --short HEAD)
-                                          # prod image from Dockerfile.rust plus the release web build (README-cloudrun.md)
-cd tests/e2e && E2E_SERVER=rust npx playwright test   # against build-web.sh + cargo run -p server
+                                          # prod image from Dockerfile plus the release web build (README-cloudrun.md)
+cd tests/e2e && npx playwright test       # builds the web app, starts cargo run -p server
                                           # (also with --config playwright.auth.config.ts | playwright.remote.config.ts;
                                           #  E2E_PORT / AUTH_E2E_PORT / REMOTE_E2E_PORT move the ports)
 scripts/build-mobile-ffi.sh [--release]   # mobile-ffi .so for 3 ABIs + Kotlin bindings (Gradle runs it too)
@@ -72,8 +69,8 @@ adb, which drops them: set them again after a build), install the APK, then
 - **Specs stay true.** A change to routes, data shapes, cookies, tickets or the remote protocol updates `docs/specs/` in the same PR.
 - **Done means every doc.** A PR updates every doc it makes untrue: the ADR's amendment or Status, the spec, README.md, this
   file's Layout table and `CONTEXT.md` terms. The PR body names the docs it updated, or says why none apply.
-- **The e2e suite is the contract.** Keep the DOM classes, ids and `localStorage`/`sessionStorage` keys the specs use. Change a spec only
-  where it reaches into Blazor internals, and list each such change in the PR.
+- **The e2e suite is the contract.** Keep the DOM classes, ids and `localStorage`/`sessionStorage` keys the specs use. A change to a spec is
+  listed in the PR.
 - **Rust:** edition 2024. `unsafe_code = "forbid"` except in `mobile-ffi`. Clippy `-D warnings`, with pedantic lints on where they help.
   Use `thiserror` for library errors and `anyhow` only in binaries. No `unwrap`/`expect` outside tests and startup config. Use `tracing` for logs.
   Prefer pure functions with table tests next to the code (`#[cfg(test)]`), and inject HTTP clients so tests use fixtures.

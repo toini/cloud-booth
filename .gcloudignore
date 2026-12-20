@@ -1,4 +1,4 @@
-# The Cloud Build context for Dockerfile.rust: Cargo.toml, Cargo.lock, patches/, crates/ and the web
+# The Cloud Build context for the Dockerfile: Cargo.toml, Cargo.lock, patches/, crates/ and the web
 # build in target/dx/app/release/web/public (crates/app/build-web.sh). Everything else stays local.
 # This file replaces .gitignore for gcloud. A directory must be re-included level by level.
 .git/
@@ -18,9 +18,6 @@ android/
 tests/
 docs/
 scripts/
-TraktorGoogleDrive/
-TraktorGoogleDrive.Server/
-out/
 **/node_modules/
 **/bin/
 **/obj/
