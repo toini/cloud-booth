@@ -195,6 +195,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/api/proxy/cast/{file_id}",
             get(proxy::cast).head(proxy::cast),
         )
+        .route("/privacy", get(privacy))
         .route("/api/auth/config", get(auth::endpoints::config))
         .route("/api/cast/tickets", post(cast::mint))
         .route("/api/cast/tickets/renew", post(cast::renew))
@@ -226,6 +227,19 @@ pub fn router(state: Arc<AppState>) -> Router {
         .fallback(move |request: Request<Body>| static_files(static_dir.clone(), request))
         .with_state(state)
         .layer(middleware::from_fn(log_requests))
+}
+
+/// `GET /privacy`: the privacy policy the Play listings link to. A route of its own, so the SPA
+/// fallback never answers it with `index.html`.
+async fn privacy() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+        ],
+        include_str!("privacy.html"),
+    )
+        .into_response()
 }
 
 /// The web build. Files are served with their precompressed `.br`/`.gz` siblings when present; a
