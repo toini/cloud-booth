@@ -99,7 +99,8 @@ jobs:
           retention-days: 30
 
       - name: Upload to Play
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.upload)
+        # Pushes upload only once the Play apps exist: the repository variable PLAY_UPLOAD is "true".
+        if: (github.event_name == 'push' && vars.PLAY_UPLOAD == 'true') || (github.event_name == 'workflow_dispatch' && inputs.upload)
         env:
           PLAY_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
         run: |
