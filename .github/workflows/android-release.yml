@@ -1,0 +1,104 @@
+# Builds, signs and ships both Android apps to their Play internal tracks (ADR 20261220-91 §6).
+# Cloud Booth (phone, tablet, Google TV): io.github.toini.cloudbooth. The Polestar 2 app: io.github.toini.cloudbooth.car.
+# GCP access is Workload Identity Federation only (no JSON key): the tgd-android-release service account reads the
+# upload key from Secret Manager and holds release rights in Play Console.
+name: android-release
+
+on:
+  push:
+    branches: [master]
+    paths: ["crates/**", "android/**", "Cargo.lock", "scripts/**", ".github/workflows/android-release.yml"]
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Upload to the Play internal tracks (off = build and sign only)
+        type: boolean
+        default: true
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  NDK_VERSION: 28.2.13676358
+  DX_VERSION: 0.7.12
+  WIF_PROVIDER: projects/194132977379/locations/global/workloadIdentityPools/github/providers/github
+  RELEASE_SA: tgd-android-release@traktor-toni-2025.iam.gserviceaccount.com
+  TRACK_APP: internal
+  TRACK_CAR: automotive:internal
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # versionCode is `git rev-list --count HEAD`
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: cargo-bins/cargo-binstall@main
+
+      - name: Android NDK, cargo-ndk, dx
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" "platforms;android-36" "build-tools;36.0.0" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          cargo binstall -y --force cargo-ndk "dioxus-cli@$DX_VERSION"
+
+      - id: gcp
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.RELEASE_SA }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/androidpublisher
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Upload key
+        run: |
+          key_dir="$RUNNER_TEMP/upload-key"
+          scripts/fetch-upload-key.sh "$key_dir" | sed 's/^export //' | tr ' ' '\n' | tr -d "'" >> "$GITHUB_ENV"
+
+      - name: Build Cloud Booth (phone, tablet, TV)
+        run: crates/app/build-android.sh release
+
+      - name: Build the car app
+        working-directory: android
+        run: ./gradlew -q -I ../scripts/android-release.gradle :automotive:bundleRelease :automotive:assembleRelease
+
+      - name: Collect
+        run: |
+          cp android/automotive/build/outputs/bundle/release/automotive-release.aab target/android/cloud-booth-car-release.aab
+          cp android/automotive/build/outputs/apk/release/automotive-release.apk target/android/cloud-booth-car-release.apk
+          (cd target/android && sha256sum ./*.aab ./*.apk | tee SHA256SUMS)
+          rm -rf "$RUNNER_TEMP/upload-key"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-release-${{ github.run_number }}
+          path: target/android/
+          retention-days: 30
+
+      - name: Upload to Play
+        if: github.event_name == 'push' || inputs.upload
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
+        run: |
+          name="$(git rev-list --count HEAD) ($(git rev-parse --short HEAD))"
+          scripts/play-upload.sh io.github.toini.cloudbooth target/android/cloud-booth-release.aab "$TRACK_APP" "$name"
+          scripts/play-upload.sh io.github.toini.cloudbooth.car target/android/cloud-booth-car-release.aab "$TRACK_CAR" "$name"

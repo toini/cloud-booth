@@ -1,0 +1,39 @@
+// Gradle init script for release builds of both Android apps (ADR 20261220-91, "Signing"):
+// the Polestar 2 app (android/) and the Gradle project dx generates for the phone/TV app.
+//
+//   ./gradlew -I scripts/android-release.gradle :automotive:bundleRelease
+//
+// Signs the release build type with the Play upload key, and sets versionCode/versionName. Reads, never prints:
+//   TGD_UPLOAD_KEYSTORE           path of the PKCS12 upload keystore (alias "upload"), from scripts/fetch-upload-key.sh
+//   TGD_UPLOAD_KEYSTORE_PASSWORD_FILE  a file holding its password (store and key share it)
+//   TGD_VERSION_CODE, TGD_VERSION_NAME  default: `git rev-list --count HEAD` and 0.<count>.0-<short sha>
+// Without TGD_UPLOAD_KEYSTORE the release build type stays unsigned (Gradle then refuses to package it).
+def keystore = System.getenv('TGD_UPLOAD_KEYSTORE')
+def passwordFile = System.getenv('TGD_UPLOAD_KEYSTORE_PASSWORD_FILE')
+
+def git = { String... args ->
+    def p = (['git'] + args.toList()).execute()
+    p.waitFor()
+    p.text.trim()
+}
+def versionCode = (System.getenv('TGD_VERSION_CODE') ?: git('rev-list', '--count', 'HEAD')) as Integer
+def versionName = System.getenv('TGD_VERSION_NAME') ?: "0.${versionCode}.0-${git('rev-parse', '--short', 'HEAD')}"
+
+allprojects {
+    plugins.withId('com.android.application') {
+        def android = project.extensions.getByName('android')
+        android.defaultConfig.versionCode = versionCode
+        android.defaultConfig.versionName = versionName
+        if (keystore) {
+            def password = new File(passwordFile).text.trim()
+            android.signingConfigs.create('upload') {
+                storeFile = new File(keystore)
+                storeType = 'pkcs12'
+                storePassword = password
+                keyAlias = 'upload'
+                keyPassword = password
+            }
+            android.buildTypes.getByName('release').signingConfig = android.signingConfigs.getByName('upload')
+        }
+    }
+}
