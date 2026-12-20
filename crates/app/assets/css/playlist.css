@@ -9,13 +9,13 @@
     padding: 0.9rem 1.25rem;
     margin-bottom: 1rem;
     background: linear-gradient(135deg, #23262b 0%, #2f3339 100%);
-    border-left: 4px solid #ff6600;
+    border-left: 4px solid var(--cb-accent);
     border-radius: 8px;
 }
 
 .playlist-icon {
     flex: 0 0 auto;
-    color: #ff6600;
+    color: var(--cb-accent);
     font-size: 24px;
     line-height: 1;
 }
@@ -30,7 +30,7 @@
 
 .playlist-title {
     margin: 0;
-    color: #ffffff;
+    color: var(--cb-text);
     font-size: 22px;
     font-weight: 600;
     line-height: 1.25;
@@ -40,7 +40,7 @@
 }
 
 .track-count {
-    color: #8b949e;
+    color: var(--cb-muted);
     font-size: 12px;
     white-space: nowrap;
     overflow: hidden;
@@ -86,7 +86,7 @@
 .table-responsive {
     overflow-x: auto;
     border-radius: 8px;
-    border: 1px solid #30363d;
+    border: 1px solid var(--cb-line);
 }
 
 /* Fits the default columns at 1280px (about 970px right of the sidebar), so
@@ -96,16 +96,16 @@
     table-layout: fixed;
     width: 100%;
     min-width: 900px;
-    background-color: #1a1a1a;
-    color: #e6e6e6;
+    background-color: var(--cb-bg);
+    color: var(--cb-text-soft);
     margin-bottom: 0;
 }
 
 #playlist-table th {
-    background: #0d1117;
-    border-bottom: 2px solid #ff6600;
-    border-right: 1px solid #30363d;
-    color: #ff6600;
+    background: var(--cb-deep);
+    border-bottom: 2px solid var(--cb-accent);
+    border-right: 1px solid var(--cb-line);
+    color: var(--cb-accent);
     font-weight: 600;
     text-transform: uppercase;
     font-size: 11px;
@@ -138,7 +138,7 @@
     background-color: #202429;
     border-bottom: 1px solid #2c3138;
     border-right: 1px solid #2c3138;
-    color: #e6e6e6;
+    color: var(--cb-text-soft);
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -157,12 +157,12 @@
 }
 
 #playlist-table th.sortable:hover {
-    color: #ffffff;
+    color: var(--cb-text);
 }
 
 #playlist-table th.sortable[aria-sort="ascending"],
 #playlist-table th.sortable[aria-sort="descending"] {
-    color: #ffffff;
+    color: var(--cb-text);
 }
 
 .sort-indicator {
@@ -170,7 +170,7 @@
     flex: none;
     width: 10px;
     margin-left: 3px;
-    color: #ff6600;
+    color: var(--cb-accent);
 }
 
 #playlist-table tbody tr:nth-child(even) td {
@@ -182,12 +182,12 @@
 }
 
 .cell-title {
-    color: #ffffff;
+    color: var(--cb-text);
     font-weight: 500;
 }
 
 .cell-comment {
-    color: #8b949e;
+    color: var(--cb-muted);
 }
 
 .col-play {
@@ -204,7 +204,7 @@
     width: 84px;
     text-align: right;
     font-variant-numeric: tabular-nums;
-    color: #8b949e;
+    color: var(--cb-muted);
 }
 
 /* BPM: "127.5" at most, plus the header's sort arrow. */
@@ -212,14 +212,14 @@
     width: 72px;
     text-align: right;
     font-variant-numeric: tabular-nums;
-    color: #8b949e;
+    color: var(--cb-muted);
 }
 
 .col-index {
     width: 52px;
     text-align: right;
     font-variant-numeric: tabular-nums;
-    color: #8b949e;
+    color: var(--cb-muted);
 }
 
 /* Traktor's track color (INFO COLOR 1-7), drawn as a bar down the left of
@@ -233,7 +233,7 @@
 #playlist-table td.track-color-7 { box-shadow: inset 5px 0 0 #e84cc9; }
 
 .cell-comment2 {
-    color: #8b949e;
+    color: var(--cb-muted);
 }
 
 .missing-marker {
@@ -247,7 +247,7 @@
     padding: 0 6px;
     border: 1px solid #484f58;
     border-radius: 8px;
-    color: #8b949e;
+    color: var(--cb-muted);
     font-size: 10px;
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -256,7 +256,7 @@
 
 #playlist-table tbody tr[data-entry-kind="streaming"] td,
 #playlist-table tbody tr[data-entry-kind="not-in-collection"] td {
-    color: #8b949e;
+    color: var(--cb-muted);
 }
 
 /* A Traktor "==== Part 2" placeholder: a dim rule across the row. */
@@ -293,11 +293,11 @@
 
 #playlist-table tbody tr.currently-playing td {
     background-color: #2d2a24;
-    color: #ffffff;
+    color: var(--cb-text);
 }
 
 #playlist-table tbody tr.currently-playing td:first-child {
-    box-shadow: inset 3px 0 0 #ff6600;
+    box-shadow: inset 3px 0 0 var(--cb-accent);
 }
 
 /* Play button ---------------------------------------------------------- */
@@ -312,23 +312,23 @@
     font-size: 11px;
     line-height: 1;
     padding: 0;
-    background: #30363d;
-    border: 1px solid #444c56;
-    color: #e6e6e6;
+    background: var(--cb-line);
+    border: 1px solid var(--cb-line-strong);
+    color: var(--cb-text-soft);
     cursor: pointer;
     transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .play-button:hover:not(:disabled) {
-    background: #ff6600;
-    border-color: #ff6600;
-    color: #1a1a1a;
+    background: var(--cb-accent);
+    border-color: var(--cb-accent);
+    color: var(--cb-bg);
 }
 
 .play-button.playing {
-    background: #ff6600;
-    border-color: #ff8833;
-    color: #1a1a1a;
+    background: var(--cb-accent);
+    border-color: var(--cb-accent-soft);
+    color: var(--cb-bg);
 }
 
 .play-button:disabled {
@@ -345,7 +345,7 @@
     width: 12px;
     height: 12px;
     border: 2px solid rgba(255, 255, 255, 0.25);
-    border-top-color: #ff6600;
+    border-top-color: var(--cb-accent);
     border-radius: 50%;
     animation: play-spin 0.7s linear infinite;
 }
@@ -378,7 +378,7 @@
 }
 
 .column-resizer:hover {
-    background: #ff6600;
+    background: var(--cb-accent);
 }
 
 /* "2026-10-25" (about 70px) plus padding; the header "Added" plus arrow is less. */
@@ -386,7 +386,7 @@
     width: 96px;
     text-align: right;
     font-variant-numeric: tabular-nums;
-    color: #8b949e;
+    color: var(--cb-muted);
 }
 
 /* Expandable set detail ------------------------------------------------ */
@@ -402,7 +402,7 @@
 .expander {
     background: none;
     border: none;
-    color: #8b949e;
+    color: var(--cb-muted);
     font-size: 12px;
     line-height: 1;
     padding: 2px 4px;
@@ -410,8 +410,8 @@
     transition: transform 0.15s ease, color 0.15s ease;
 }
 
-.expander:hover { color: #ff6600; }
-.expander.open { transform: rotate(90deg); color: #ff6600; }
+.expander:hover { color: var(--cb-accent); }
+.expander.open { transform: rotate(90deg); color: var(--cb-accent); }
 
 #playlist-table tbody tr.set-detail-row td {
     background: #14181d;
@@ -437,23 +437,23 @@
 }
 
 .set-detail-head select {
-    background: #0d1117;
-    color: #e6e6e6;
-    border: 1px solid #30363d;
+    background: var(--cb-deep);
+    color: var(--cb-text-soft);
+    border: 1px solid var(--cb-line);
     border-radius: 5px;
     padding: 0.3rem 0.5rem;
     font-size: 12px;
     max-width: 460px;
 }
 
-.set-detail-count { color: #8b949e; font-size: 12px; }
+.set-detail-count { color: var(--cb-muted); font-size: 12px; }
 
 .link-button.small { font-size: 11px; }
 
 .set-tracklist {
     margin: 0;
     padding-left: 1.6rem;
-    color: #c9d1d9;
+    color: var(--cb-text-2);
     font-size: 12px;
     columns: 2;
     column-gap: 2.5rem;
@@ -464,14 +464,14 @@
     break-inside: avoid;
 }
 
-.set-track-title { color: #ffffff; }
-.set-track-artist { color: #8b949e; }
+.set-track-title { color: var(--cb-text); }
+.set-track-artist { color: var(--cb-muted); }
 .set-track-artist::before { content: " — "; }
 .set-track-time { color: #6e7681; float: right; font-variant-numeric: tabular-nums; }
 
 /* Unresolved entries and separators, dim as in the table. */
 .set-tracklist li.set-unresolved,
-.set-tracklist li.set-unresolved .set-track-title { color: #8b949e; }
+.set-tracklist li.set-unresolved .set-track-title { color: var(--cb-muted); }
 
 .set-tracklist li.set-separator {
     color: #6e7681;
@@ -500,14 +500,14 @@
     margin: 0.5rem 0 0;
     padding: 0.6rem 0.8rem;
     background: #1c2025;
-    border: 1px solid #30363d;
+    border: 1px solid var(--cb-line);
     border-radius: 6px;
     font-size: 12px;
 }
 
 .missing-list li { padding: 2px 0; }
 
-.missing-name { color: #e6e6e6; }
+.missing-name { color: var(--cb-text-soft); }
 
 .missing-path {
     display: block;
@@ -522,7 +522,7 @@
 
 .missing-hint {
     margin: 0.5rem 0 0;
-    color: #8b949e;
+    color: var(--cb-muted);
     font-size: 11px;
 }
 
@@ -539,10 +539,10 @@
 }
 
 .column-picker-toggle {
-    background: #30363d;
-    border: 1px solid #444c56;
+    background: var(--cb-line);
+    border: 1px solid var(--cb-line-strong);
     border-radius: 5px;
-    color: #e6e6e6;
+    color: var(--cb-text-soft);
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.06em;
@@ -554,15 +554,15 @@
 
 .column-picker-toggle:hover,
 .column-picker-toggle[aria-expanded="true"] {
-    border-color: #ff6600;
-    color: #ff6600;
+    border-color: var(--cb-accent);
+    color: var(--cb-accent);
 }
 
 .column-picker-toggle:focus-visible,
 .column-picker-option input:focus-visible,
 .column-picker-reset:focus-visible,
 .column-picker-menu:focus-visible {
-    outline: 2px solid #ff6600;
+    outline: 2px solid var(--cb-accent);
     outline-offset: 2px;
 }
 
@@ -581,8 +581,8 @@
     min-width: 180px;
     padding: 0.4rem 0;
     background: #1c2128;
-    border: 1px solid #30363d;
-    border-top: 2px solid #ff6600;
+    border: 1px solid var(--cb-line);
+    border-top: 2px solid var(--cb-accent);
     border-radius: 6px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
 }
@@ -593,7 +593,7 @@
     gap: 0.55rem;
     margin: 0;
     padding: 0.3rem 0.9rem;
-    color: #e6e6e6;
+    color: var(--cb-text-soft);
     font-size: 13px;
     cursor: pointer;
     white-space: nowrap;
@@ -604,7 +604,7 @@
 }
 
 .column-picker-option input {
-    accent-color: #ff6600;
+    accent-color: var(--cb-accent);
     cursor: pointer;
 }
 
@@ -621,15 +621,15 @@
     padding: 0.4rem 0 0.1rem;
     background: none;
     border: none;
-    border-top: 1px solid #30363d;
-    color: #8b949e;
+    border-top: 1px solid var(--cb-line);
+    color: var(--cb-muted);
     font-size: 11px;
     text-align: left;
     cursor: pointer;
 }
 
 .column-picker-reset:hover {
-    color: #ff6600;
+    color: var(--cb-accent);
 }
 
 /* Rating (INFO RANKING), as Traktor shows it: filled stars in its orange,
@@ -644,7 +644,7 @@
 }
 
 .rating-filled {
-    color: #ff6600;
+    color: var(--cb-accent);
 }
 
 .rating-empty {

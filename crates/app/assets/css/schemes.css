@@ -1,0 +1,121 @@
+/* Colour schemes (docs/specs/ux-devices.md, "Colour schemes"). Every themed colour in the web CSS and in
+   src/android/android.css is one of these custom properties, so a scheme is one attribute on <html>:
+   data-theme="traktor" | "neon" | "night" | "daylight". No attribute is "booth", today's look, and its
+   values are the literals the CSS had before, so the e2e colour assertions hold.
+   Status colours (preview yellow, error red, success green) are not themed: they mean the same in every scheme. */
+
+:root {
+    --cb-bg: #1a1a1a;            /* page */
+    --cb-surface: #2a2a2a;       /* content panes */
+    --cb-deep: #0d1117;          /* player bar, inputs, deepest panels */
+    --cb-deep-2: #161b22;        /* sidebar gradient middle */
+    --cb-deep-3: #21262d;        /* sidebar gradient end, raised chips */
+    --cb-line: #30363d;          /* borders and rules */
+    --cb-line-strong: #444c56;
+    --cb-text: #ffffff;
+    --cb-text-soft: #e6e6e6;
+    --cb-text-2: #c9d1d9;        /* secondary body text */
+    --cb-muted: #8b949e;
+    --cb-accent: #ff6600;        /* brand, active, progress */
+    --cb-accent-rgb: 255, 102, 0;
+    --cb-accent-hover: #ffaa44;
+    --cb-accent-soft: #ff8833;
+    --cb-on-accent: #000000;     /* text on an accent fill */
+    --cb-playing: #ff6600;       /* the now-playing row and the waveform's played part */
+    --cb-focus: #ffffff;         /* the Android app's D-pad focus ring: never the accent, which marks what plays */
+    --cb-wave: #4a5058;          /* the waveform's unplayed part */
+}
+
+/* Traktor-inspired: Traktor Pro's graphite greys, deck-A blue as the accent and deck-B orange for what is
+   playing. Colours only: no Native Instruments marks or assets. */
+[data-theme="traktor"] {
+    --cb-bg: #151515;
+    --cb-surface: #202020;
+    --cb-deep: #0e0e0e;
+    --cb-deep-2: #181818;
+    --cb-deep-3: #262626;
+    --cb-line: #353535;
+    --cb-line-strong: #4a4a4a;
+    --cb-text: #ececec;
+    --cb-text-soft: #d8d8d8;
+    --cb-text-2: #bcbcbc;
+    --cb-muted: #8c8c8c;
+    --cb-accent: #4ea6ea;
+    --cb-accent-rgb: 78, 166, 234;
+    --cb-accent-hover: #8cc8f5;
+    --cb-accent-soft: #6bb6ef;
+    --cb-on-accent: #06121c;
+    --cb-playing: #f39a2c;
+    --cb-focus: #ffffff;
+    --cb-wave: #3b4f63;
+}
+
+/* Club neon: near-black violet, magenta accent, cyan for what is playing. Loud on purpose: a booth at night. */
+[data-theme="neon"] {
+    --cb-bg: #0c0b14;
+    --cb-surface: #15141f;
+    --cb-deep: #07060d;
+    --cb-deep-2: #100f1a;
+    --cb-deep-3: #1d1b2b;
+    --cb-line: #2c2940;
+    --cb-line-strong: #3d3957;
+    --cb-text: #f4f2ff;
+    --cb-text-soft: #e2defa;
+    --cb-text-2: #c4bfe0;
+    --cb-muted: #8f89b0;
+    --cb-accent: #ff3d9a;
+    --cb-accent-rgb: 255, 61, 154;
+    --cb-accent-hover: #ff85c0;
+    --cb-accent-soft: #ff5eaa;
+    --cb-on-accent: #16000b;
+    --cb-playing: #22d3ee;
+    --cb-focus: #ffffff;
+    --cb-wave: #3a3559;
+}
+
+/* Night drive: true black for OLED phones and the car at night, warm amber that keeps blue light low. */
+[data-theme="night"] {
+    --cb-bg: #000000;
+    --cb-surface: #0a0a0a;
+    --cb-deep: #000000;
+    --cb-deep-2: #050505;
+    --cb-deep-3: #141414;
+    --cb-line: #222222;
+    --cb-line-strong: #333333;
+    --cb-text: #f2e8d8;
+    --cb-text-soft: #e0d6c6;
+    --cb-text-2: #c2b8a8;
+    --cb-muted: #8a8174;
+    --cb-accent: #ffb000;
+    --cb-accent-rgb: 255, 176, 0;
+    --cb-accent-hover: #ffd066;
+    --cb-accent-soft: #ffc233;
+    --cb-on-accent: #1a1100;
+    --cb-playing: #ffb000;
+    --cb-focus: #f2e8d8;
+    --cb-wave: #3a3326;
+}
+
+/* Daylight: a light scheme for a sunny terrace or a bright booth; a darker orange keeps contrast on white. */
+[data-theme="daylight"] {
+    --cb-bg: #eceae6;
+    --cb-surface: #f8f7f4;
+    --cb-deep: #ffffff;
+    --cb-deep-2: #f3f1ed;
+    --cb-deep-3: #e4e1dc;
+    --cb-line: #d3cfc8;
+    --cb-line-strong: #bdb7ae;
+    --cb-text: #1b1a18;
+    --cb-text-soft: #2b2926;
+    --cb-text-2: #45423d;
+    --cb-muted: #6b665e;
+    --cb-accent: #c2410c;
+    --cb-accent-rgb: 194, 65, 12;
+    --cb-accent-hover: #9a3412;
+    --cb-accent-soft: #d9581f;
+    --cb-on-accent: #ffffff;
+    --cb-playing: #c2410c;
+    --cb-focus: #1b1a18;
+    --cb-wave: #c9c4bb;
+    color-scheme: light;
+}
