@@ -61,8 +61,15 @@ Toni picked the full set (gapless, crossfade, EQ, tempo with key lock, beat-matc
 1. **A new crate, `crates/dj-engine` (`tgd-dj-engine`): PCM in, PCM out.** It does no network or file I/O and keeps no clock. A host hands
    it bytes through a `Read + Seek` source, pushes the decoded frames in and pulls stereo `f32` frames out at the output rate. It builds for
    `wasm32-unknown-unknown`, `aarch64-linux-android` and `armv7-linux-androideabi` (checked on 2026-12-20), and has no `unsafe`. Modules:
-   - `decode`: [symphonia](https://github.com/pdeljanov/Symphonia) 0.6 (MPL-2.0), for MP3, FLAC, AAC/M4A, ALAC, WAV and AIFF. Seeks are
-     sample-exact, and mono is played on both channels.
+   - `decode`: [symphonia](https://github.com/pdeljanov/Symphonia) 0.6 (MPL-2.0), for MP3, FLAC, AAC/M4A, ALAC, WAV and AIFF. Mono is
+     played on both channels.
+     - WAV, AIFF, FLAC, ALAC and MP3 decode to their exact length (the MP3 encoder delay and padding are trimmed), and seeks land on the
+       exact frame. This is proven on ffmpeg-encoded fixtures (`crates/dj-engine/tests/formats.rs`).
+     - **AAC in M4A is not exact.** symphonia 0.6 reads the MP4 edit list but does not apply it, so the encoder priming (1024 frames from
+       ffmpeg, about 23 ms) and the padding stay in. That is 6 of the 1,545 tracks ADR 47 counted. A test pins it; the fix is a
+       symphonia upgrade, or parsing the edit list ourselves.
+     - A reader must report a dropped or cut-off request as an I/O error other than `UnexpectedEof`, which means the file ended. Then
+       the host gets an error to reconnect on, not a track that ends early.
    - `deck`: one track's chain: input queue, then WSOLA tempo, then sample-rate conversion, then EQ. Its position is counted in track
      frames from the output, so it is exact.
    - `stretch`: tempo with key lock, by waveform-similarity overlap-add. The hop is 1024 frames and the search tolerance ±256 frames
@@ -85,7 +92,11 @@ Toni picked the full set (gapless, crossfade, EQ, tempo with key lock, beat-matc
      - It plays at the outgoing tempo, then glides back to its own tempo over 32 beats.
    - **Crossfade:** when the tempos are too far apart (still on the beat), or when a track has no grid and a fade length in seconds is
      set.
-   - In gig preview the start and end points are ADR 47's: the first load cue and the end of the last loop.
+   - In gig preview the start and end points are ADR 47's: the first load cue and the end of the last loop. A track with no loop cue
+     (about half, per ADR 47), and every track outside gig preview, ends at its file's end. The host passes the decoder's duration as
+     the end, because a track with no end can only hand over gaplessly.
+   - A fade is never planned to start before the playing position. A track queued late gets the longest fade that still fits ahead,
+     or a gapless hand-over.
 3. **What the engine needs from the collection.** Per track: `TEMPO BPM`, the start of the grid cue (`CUE_V2 TYPE="4"`, in ms), and the gig
    preview range. These come from the NML parser that `crates/core` is porting (ADR 17 §1), and `Beatgrid::from_traktor` takes them as
    they appear in the NML.
@@ -93,7 +104,8 @@ Toni picked the full set (gapless, crossfade, EQ, tempo with key lock, beat-matc
    always plays through `<audio>`.
    - **A dedicated worker** runs `Decoder` in WASM. It reads the stream proxy URL with synchronous range requests (synchronous XHR is
      allowed in workers), 256 KB at a time, or reads the prefetched blob when there is one. It posts the decoded frames as transferable
-     `Float32Array`s.
+     `Float32Array`s. This reader has not been spiked yet; it is the first step of the wiring. If it proves too slow, the fallback is to
+     fetch blocks ahead asynchronously and decode only from what has arrived.
    - **An `AudioWorkletProcessor`** runs `Engine` in WASM. It gets the compiled module over its `MessagePort`, renders 128-frame quanta,
      and posts the engine's events and its `wants` back.
    - **No `SharedArrayBuffer`,** so the app needs no cross-origin isolation headers, which would break the Google sign-in popup, Cast and
@@ -115,9 +127,11 @@ Toni picked the full set (gapless, crossfade, EQ, tempo with key lock, beat-matc
    - **The phone, tablet, TV and car share it.** The car gets gapless playback and transitions, but no EQ or tempo controls, because
      AAOS draws its own UI.
 6. **While casting, no DJ processing.** The receiver plays the stream URL, and transitions on Cast stay as they are today.
-7. **Tests.** The engine is covered by table tests next to the code (41 tests). Among them:
+7. **Tests.** The engine is covered by 44 table tests next to the code and 3 decoder tests over encoded fixtures. Among them:
    - gapless is checked sample-exact across a hand-over;
-   - incoming beats are checked within 1 ms of outgoing beats through a beat-matched fade;
+   - through a beat-matched fade, incoming beats are checked against outgoing beats:
+     - within 1 ms with key lock off;
+     - within the stretch tolerance (about 6 ms) with key lock on, the default, from 44.1 kHz tracks into 48 kHz output;
    - the crossfade is checked for constant power, and the EQ for flat bypass and band kills;
    - WSOLA is checked for transparency at tempo 1, for pitch kept at +6%, and for no drift over 20 s.
 
@@ -134,6 +148,7 @@ Toni picked the full set (gapless, crossfade, EQ, tempo with key lock, beat-matc
 - **The web path gives up** the browser's own decoders and buffering events for Drive tracks. `player.js` owns the reconnect and backoff
   logic for the worker's range reads.
 - **Risks that stay open until the wiring:**
+  - the worker's synchronous range reads (§4), which have not been spiked;
   - mobile Safari's background suspension;
   - the worklet's WASM module transfer on Safari;
   - Android audio focus done by hand.

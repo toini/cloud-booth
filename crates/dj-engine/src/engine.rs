@@ -160,7 +160,10 @@ impl Engine {
             return Err(EngineError::Fading);
         }
         let current = self.current.as_mut().ok_or(EngineError::NothingPlaying)?;
-        let t = transition::plan(&current.plan, current.deck.tempo(), &plan, &self.opts);
+        // A fade cannot start in the past: plan from where the track is now.
+        let mut out = current.plan.clone();
+        out.start = out.start.max(current.deck.position());
+        let t = transition::plan(&out, current.deck.tempo(), &plan, &self.opts);
         current.deck.set_end(t.out_end);
         current.transition = Some(t);
         let start = t.in_start;
@@ -834,6 +837,104 @@ mod tests {
         assert!((e.position(1).unwrap() - 30.0).abs() < 1e-9);
         assert!((t.fade_start - 52.0).abs() < 1e-9);
         assert_eq!(e.loaded(), vec![1, 2]);
+    }
+
+    #[test]
+    fn a_late_enqueue_fades_from_a_beat_still_ahead() {
+        let mut e = Engine::new(RATE, TransitionOptions::default());
+        e.play(plan(1, 0.0, Some(20.0), Some(120.0)));
+        let a = clicks(20.0, 120.0, 0);
+        let mut fed = Vec::new();
+        run(&mut e, &[(1, a.clone())], &mut fed, RATE as usize * 15);
+        // At 15 s the 16-beat fade (from 12 s) has passed; 8 beats from 16 s still fit.
+        let t = e.enqueue(plan(2, 0.0, None, Some(120.0))).unwrap();
+        assert_eq!(t.kind, TransitionKind::BeatMatched);
+        assert!((t.fade_start - 16.0).abs() < 1e-9, "{t:?}");
+        run(
+            &mut e,
+            &[(1, a), (2, clicks(30.0, 120.0, 1))],
+            &mut fed,
+            RATE as usize * 6,
+        );
+        let events = e.drain_events();
+        let fade = events.iter().find_map(|ev| match ev {
+            Event::FadeStarted { frame, .. } => Some(*frame),
+            _ => None,
+        });
+        assert_eq!(fade, Some(16 * u64::from(RATE)), "{events:?}");
+    }
+
+    #[test]
+    fn key_lock_beat_match_from_44_1_khz_stays_within_the_stretch_tolerance() {
+        // The default path: key lock on (WSOLA), tracks at 44.1 kHz into 48 kHz output. WSOLA may move a beat by up to
+        // its search tolerance (256 frames at 44.1 kHz, 279 at 48 kHz) but never drifts.
+        let track_rate = 44_100u32;
+        let mut e = Engine::new(RATE, TransitionOptions::default());
+        let p = |id, end, bpm| TrackPlan {
+            id,
+            sample_rate: track_rate,
+            start: 0.0,
+            end,
+            grid: Beatgrid::new(bpm, 0.0),
+        };
+        e.play(p(1, Some(20.0), 124.0));
+        let t = e.enqueue(p(2, None, 120.0)).unwrap();
+        assert_eq!(t.kind, TransitionKind::BeatMatched);
+        let click_track = |seconds: f64, bpm: f64, channel: usize| -> Vec<f32> {
+            let frames = (seconds * f64::from(track_rate)) as usize;
+            let mut pcm = vec![0.0; frames * CHANNELS];
+            let beat = 60.0 / bpm * f64::from(track_rate);
+            let mut n = 0.0;
+            while (n * beat) as usize + 32 < frames {
+                let at = (n * beat).round() as usize;
+                for k in 0..32 {
+                    pcm[(at + k) * CHANNELS + channel] = 0.9;
+                }
+                n += 1.0;
+            }
+            pcm
+        };
+        let a = click_track(20.0, 124.0, 0);
+        let b = click_track(60.0, 120.0, 1);
+        let mut fed: Vec<(TrackId, usize)> = Vec::new();
+        let mut out = vec![0.0; RATE as usize * 21 * CHANNELS];
+        for chunk in out.chunks_mut(256 * CHANNELS) {
+            for (id, file) in [(1u64, &a), (2u64, &b)] {
+                if e.wants(id).is_none() {
+                    continue;
+                }
+                if !fed.iter().any(|(i, _)| *i == id) {
+                    let start =
+                        (e.position(id).unwrap_or(0.0) * f64::from(track_rate)).round() as usize;
+                    fed.push((id, start));
+                }
+                let pos = &mut fed.iter_mut().find(|(i, _)| *i == id).unwrap().1;
+                let take = e.wants(id).unwrap_or(0).min(file.len() / CHANNELS - *pos);
+                e.push(id, &file[*pos * CHANNELS..(*pos + take) * CHANNELS])
+                    .unwrap();
+                *pos += take;
+                if *pos == file.len() / CHANNELS {
+                    e.end_input(id).unwrap();
+                }
+            }
+            e.render(chunk);
+        }
+        let fade_from = (t.fade_start * f64::from(RATE)).round() as usize;
+        // The fade's first three quarters, where both tracks are loud enough to find their clicks.
+        let both = fade_from + (0.75 * 16.0 * 60.0 / 124.0 * f64::from(RATE)) as usize;
+        let beats_a = onsets(&out, 0, fade_from, both);
+        let beats_b = onsets(&out, 1, fade_from, both);
+        assert!(
+            beats_a.len() >= 8 && beats_b.len() >= 5,
+            "{beats_a:?} {beats_b:?}"
+        );
+        for b in &beats_b {
+            let nearest = beats_a.iter().map(|a| a.abs_diff(*b)).min().unwrap();
+            assert!(
+                nearest <= 300,
+                "incoming beat at {b} is {nearest} frames off"
+            );
+        }
     }
 
     #[test]

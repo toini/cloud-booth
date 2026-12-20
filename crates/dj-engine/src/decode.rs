@@ -30,6 +30,10 @@ pub enum DecodeError {
 
 /// A `Read + Seek` with a known length, as a [`MediaSource`]. Knowing the length lets the decoder seek and find
 /// trailing metadata.
+///
+/// The reader's errors decide how a track ends: `UnexpectedEof` means the file ended, and the track ends there. A
+/// reader over the network must report a failed or cut-off request as another kind (`ConnectionAborted`, `Other`), so
+/// that [`Decoder::next_block`] returns it as an error and the host can reconnect, instead of the track ending early.
 pub struct SeekableSource<R> {
     inner: R,
     len: Option<u64>,
@@ -285,6 +289,50 @@ pub(crate) mod tests {
                 "seek to frame {target}"
             );
         }
+    }
+
+    /// Fails every read after the first `ok` bytes, the way a dropped connection would.
+    struct Flaky {
+        inner: Cursor<Vec<u8>>,
+        ok: u64,
+    }
+
+    impl std::io::Read for Flaky {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.inner.position() >= self.ok {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::ConnectionAborted,
+                    "dropped",
+                ));
+            }
+            self.inner.read(buf)
+        }
+    }
+
+    impl std::io::Seek for Flaky {
+        fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+            self.inner.seek(pos)
+        }
+    }
+
+    #[test]
+    fn a_dropped_connection_is_an_error_not_the_end() {
+        let bytes = counting_wav(44_100, 2, 44_100);
+        let len = bytes.len() as u64;
+        let flaky = Flaky {
+            inner: Cursor::new(bytes),
+            ok: 40_000,
+        };
+        let mut d =
+            Decoder::open(Box::new(SeekableSource::new(flaky, Some(len))), Some("wav")).unwrap();
+        let mut out = Vec::new();
+        let result = loop {
+            match d.next_block(&mut out) {
+                Ok(true) => {}
+                other => break other,
+            }
+        };
+        assert!(result.is_err(), "{result:?}");
     }
 
     #[test]

@@ -21,8 +21,9 @@ pub struct TrackPlan {
     pub sample_rate: u32,
     /// Where playback starts, in track seconds.
     pub start: f64,
-    /// Where it stops, in track seconds; `None` plays to the end of the file. Without an end no fade can be planned
-    /// into the next track, so it follows gaplessly.
+    /// Where it stops, in track seconds. In gig preview that is the end of the last loop; otherwise the host passes the
+    /// decoder's [`duration`](crate::decode::Decoder::duration). `None` plays to the end of the file, but then no
+    /// fade can be planned into the next track, which follows gaplessly.
     pub end: Option<f64>,
     pub grid: Option<Beatgrid>,
 }
