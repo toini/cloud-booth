@@ -106,3 +106,45 @@ Spec changes needed only because Blazor was swapped for Dioxus (the Blazor boot 
 - Two build systems remain on Android: `dx` for the UI library and Gradle for the Kotlin media module and the car app.
 - The UI code is ported, not rewritten from scratch, so the DOM classes and ids stay and the CSS in `wwwroot/css` is reused as-is.
 - The spike above settled the Kotlin-hosting risk; the stock-Gradle fallback is not needed.
+
+## Implementation notes (2026-12-20, the Android app "Cloud Booth")
+
+The phone, tablet and Google TV build of `crates/app` is `io.github.toini.cloudbooth`, labelled "Cloud Booth"
+(the car app is `io.github.toini.cloudbooth.car`). `crates/app/build-android.sh` builds one universal APK. What the
+build taught us, beyond the spike:
+
+- **The web UI does not run on Android as is.** It calls the browser through wasm-bindgen and `web-sys` (the JS glue,
+  `fetch`, storage, history), more than 100 call sites in the services. Those compile for Android and panic at run time,
+  because on Android the Rust runs natively and the WebView only renders. So `crates/app/src/android/` is its own small
+  Dioxus UI behind `cfg(target_os = "android")`: the library as the media service's browse tree, a player bar, the
+  development sign-in. It reaches Kotlin only through `MediaBridge`. Bringing the web pages over means putting the
+  services behind a platform seam first; that is follow-up work, not done here.
+- **`MediaBridge::new()` from manganis cannot find the class.** It calls JNI `FindClass` on the thread Dioxus runs on, a
+  native thread whose class loader is the system one, and the uncaught `ClassNotFoundException` kills the app. (The spike
+  did not hit this; why is not known.) `bridge.rs` loads the class through the activity's class loader and wraps the
+  object with `MediaBridge::from_global_ref`.
+- **The plugin path is relative to the crate**, not the workspace: `#[manganis::ffi("../../android/media")]`. The macro
+  joins it to `CARGO_MANIFEST_DIR`, both for the namespace lookup and for the folder dx copies.
+- **dx copies `android/media` as is**, `generated/` included, into `plugins/mediabridge` of its Gradle project. The module's
+  `buildRustFfi` task finds no repo there and skips itself, so `build-android.sh` runs `scripts/build-mobile-ffi.sh` first.
+- **One dx build per ABI, one Gradle project.** Each `dx build --target <triple>` replaces only its own `jniLibs/<abi>`, so
+  three builds in a row leave all three ABIs, and the last Gradle run packs them. dx builds a release APK only with a
+  signing config; without one it is Gradle's debug variant even for `--release` (debuggable, so the development sign-in
+  shows).
+- **dx's manifest template** names the app after the crate ("App") and allows plain HTTP only to 127.0.0.1, which also
+  binds ExoPlayer. `Dioxus.toml [application] android_manifest` points at `crates/app/android/AndroidManifest.xml`, which
+  sets the label and uses `android/media`'s `tgd_network_security_config` (plain HTTP to 127.0.0.1, localhost and 10.0.2.2
+  only).
+- **Back** on Android 16 with `targetSdk` 36 goes through the predictive-back dispatcher, not `onKeyDown`, so WryActivity's
+  "WebView history back" never runs. `MediaBridge.setBackEnabled` registers an `OnBackPressedCallback` that raises a
+  `tgd-back` event in the page while the UI is below its top level.
+- **Edge to edge**: Android 15+ draws under the status and navigation bars and the WebView gets no insets, so
+  `MediaBridge` pads the content view by the system bars.
+- **TV**: the D-pad moves the focus between `.nav-item` buttons by geometry (`src/android/nav.js`); the remote's centre key
+  clicks. Media keys reach the Media3 session without help.
+- The JNA aar brings `libjnidispatch.so` for `armeabi`, `mips`, `mips64` and `x86` too, so the APK lists those ABIs without
+  the app's own libraries. No supported device uses them.
+- **No activity re-creation.** The Dioxus runtime does not survive its activity being re-created (a density change
+  force-finished it), so the manifest's `configChanges` also lists `density|smallestScreenSize`, besides rotation and UI mode.
+- The Google TV emulator (API 34) shows only its "Set up Google TV" card without a Google account, so the banner was checked
+  with `aapt dump badging` (`leanback-launchable-activity`, `banner=`) rather than on the home screen.
