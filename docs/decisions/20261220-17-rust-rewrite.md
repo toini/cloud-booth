@@ -145,10 +145,11 @@ build taught us, beyond the spike:
   clicks. Media keys reach the Media3 session without help.
 - The JNA aar brings `libjnidispatch.so` for `armeabi`, `mips`, `mips64` and `x86` too, so the APK lists those ABIs without
   the app's own libraries. No supported device uses them.
-- **Configuration changes stay in the activity.** A density change on a running app force-finished the activity (the log
-  gave no reason), so the manifest's `configChanges` also lists `density|smallestScreenSize`. With that, rotation and a
-  density change during playback keep the UI and the playback. Re-creating the activity while the process lives on (the
-  system dropping the activity alone) was not tested: the emulator's "don't keep activities" setting needs a restart.
+- **Configuration changes stay in the activity.** Re-creating the activity ends the app: a density or font-size change on a
+  running app force-finished it and stopped the playback (the log gave no reason). The manifest's `configChanges` lists
+  every change Android can report, so rotation, density and font size during playback keep the UI and the playback.
+  The system dropping the activity alone while the process lives on was not tested: the emulator's "don't keep
+  activities" setting needs a restart. The page's text does not follow the system font size.
 - **Tablet**: the sidebar layout starts at 720 CSS px, so a Tab S11 (about 800 CSS px wide in portrait) gets it either way up.
   On a phone, where the sidebar is hidden, the top level ends with a Sign out row.
 - `scripts/build-mobile-ffi.sh` empties each ABI's `jniLibs` folder first: cargo-ndk keeps a newer library already there,

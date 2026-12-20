@@ -13,7 +13,7 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
         android:networkSecurityConfig="@xml/tgd_network_security_config">
-        <activity android:configChanges="orientation|screenLayout|screenSize|keyboardHidden|uiMode|navigation|keyboard|density|smallestScreenSize"
+        <activity android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|density|keyboardHidden|keyboard|navigation|touchscreen|uiMode|fontScale|fontWeightAdjustment|locale|layoutDirection|mcc|mnc|colorMode|grammaticalGender"
             android:exported="true"
             android:launchMode="singleTask"
             android:label="Cloud Booth" android:name="dev.dioxus.main.MainActivity">
