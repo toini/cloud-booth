@@ -32,6 +32,7 @@ use tower_http::services::{ServeDir, ServeFile};
 
 use crate::auth::google::GoogleOAuth;
 use crate::auth::identity::RemoteAuth;
+use crate::auth::pairing::Pairings;
 use crate::auth::tokens::SessionTokens;
 use crate::cast::CastTickets;
 use crate::clock::SharedClock;
@@ -77,6 +78,8 @@ pub struct AppState {
     pub drive_files_url: String,
     pub limiter: Arc<RateLimiter>,
     pub static_dir: PathBuf,
+    /// Device pairings in progress (`auth::pairing`).
+    pub pairings: Pairings,
 }
 
 impl AppState {
@@ -157,6 +160,7 @@ impl AppState {
                 config.get_or("AuthSession:RateLimitPerMinute", 30),
             )),
             static_dir: PathBuf::from(config.get_nonempty("STATIC_DIR").unwrap_or("./dist")),
+            pairings: Pairings::new(clock.clone()),
             clock,
         })
     }
@@ -172,6 +176,11 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route(
             "/api/auth/device/logout",
             post(auth::endpoints::device_logout),
+        )
+        .route("/api/auth/pair/start", post(auth::endpoints::pair_start))
+        .route(
+            "/api/auth/pair/approve",
+            post(auth::endpoints::pair_approve),
         )
         .route_layer(middleware::from_fn_with_state(
             state.limiter.clone(),
@@ -197,6 +206,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/privacy", get(privacy))
         .route("/api/auth/config", get(auth::endpoints::config))
+        .route("/api/auth/pair/poll", post(auth::endpoints::pair_poll))
+        .route("/pair", get(auth::endpoints::pair_page))
         .route("/api/cast/tickets", post(cast::mint))
         .route("/api/cast/tickets/renew", post(cast::renew))
         .route("/api/cast/tickets/revoke", post(cast::revoke))

@@ -5,4 +5,5 @@ pub mod cookie;
 pub mod endpoints;
 pub mod google;
 pub mod identity;
+pub mod pairing;
 pub mod tokens;
