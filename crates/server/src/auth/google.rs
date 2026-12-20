@@ -172,6 +172,33 @@ impl GoogleOAuth {
         self.post_token(&form, "authorization_code").await
     }
 
+    /// A server auth code from Android's Authorization API (`requestOfflineAccess(webClientId)`), issued
+    /// to the web client (ADR 20261220-52, amendment 2026-12-20). It is redeemed with the web client's
+    /// secret, an empty `redirect_uri` and no verifier, as Google's Android offline-access sample does.
+    pub async fn exchange_server_auth_code(&self, code: &str) -> Grant {
+        let Some(secret) = &self.client_secret else {
+            return Grant::failed("not_configured");
+        };
+        self.post_token(
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", code),
+                ("redirect_uri", ""),
+                ("client_id", &self.client_id),
+                ("client_secret", secret),
+            ],
+            "authorization_code",
+        )
+        .await
+    }
+
+    /// Whether a refresh token of this client belongs to the web client, whose grant the browser
+    /// session shares. A session without a `cid` predates device sessions and is the web client's.
+    #[must_use]
+    pub fn is_web_client(&self, client_id: Option<&str>) -> bool {
+        client_id.is_none_or(|id| id == self.client_id)
+    }
+
     /// A fresh access token for a refresh token, refreshed with the client it was issued to.
     pub async fn refresh(&self, refresh_token: &str, client_id: Option<&str>) -> Grant {
         let client_id = client_id.unwrap_or(&self.client_id);
