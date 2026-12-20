@@ -1,5 +1,6 @@
-//! `fetch` with a Bearer token, for the Drive API and our own endpoints. The token always goes in the
-//! header, never in the URL: a query parameter lands in logs and history.
+//! `fetch` with a Bearer token, for the Drive API and the server's own API.
+//! The token always goes in the header, never in the URL: a query parameter
+//! lands in logs and history.
 
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
@@ -28,24 +29,41 @@ impl Response {
 /// GET `url` with `Authorization: Bearer <token>`. `Err` is a network failure
 /// (no answer at all), carrying the browser's message.
 pub async fn get(url: &str, token: &str) -> Result<Response, String> {
-    send("GET", url, token).await
+    send("GET", url, Some(token), None).await
 }
 
 /// POST `url`, empty body, with `Authorization: Bearer <token>`. Same-origin, so
 /// the browser adds the `Origin` header the server checks.
 pub async fn post(url: &str, token: &str) -> Result<Response, String> {
-    send("POST", url, token).await
+    send("POST", url, Some(token), None).await
 }
 
-async fn send(method: &str, url: &str, token: &str) -> Result<Response, String> {
+/// Any method, with an optional Bearer token and an optional body given as
+/// `(content type, text)`. A relative `url` resolves against the page's base,
+/// as `HttpClient` with the app's base address did.
+pub async fn send(
+    method: &str,
+    url: &str,
+    token: Option<&str>,
+    body: Option<(&str, &str)>,
+) -> Result<Response, String> {
     let init = web_sys::RequestInit::new();
     init.set_method(method);
     let headers = web_sys::Headers::new().map_err(|e| browser::js_error_text(&e))?;
-    headers
-        .set("Authorization", &format!("Bearer {token}"))
-        .map_err(|e| browser::js_error_text(&e))?;
+    if let Some(token) = token {
+        headers
+            .set("Authorization", &format!("Bearer {token}"))
+            .map_err(|e| browser::js_error_text(&e))?;
+    }
+    if let Some((content_type, text)) = body {
+        headers
+            .set("Content-Type", content_type)
+            .map_err(|e| browser::js_error_text(&e))?;
+        init.set_body(&wasm_bindgen::JsValue::from_str(text));
+    }
     init.set_headers(&headers);
-    let request = web_sys::Request::new_with_str_and_init(url, &init)
+    let url = absolute(url);
+    let request = web_sys::Request::new_with_str_and_init(&url, &init)
         .map_err(|e| browser::js_error_text(&e))?;
     let window = browser::window().ok_or_else(|| "no window".to_owned())?;
     let response = JsFuture::from(window.fetch_with_request(&request))
@@ -68,4 +86,16 @@ async fn send(method: &str, url: &str, token: &str) -> Result<Response, String> 
         status_text,
         body,
     })
+}
+
+/// A relative URL against `document.baseURI` (the app's `<base href>`), so
+/// "api/…" means the server's API from any page, as `HttpClient.BaseAddress` did.
+fn absolute(url: &str) -> String {
+    if url.contains("://") {
+        return url.to_owned();
+    }
+    browser::document()
+        .and_then(|d| d.base_uri().ok().flatten())
+        .and_then(|base| web_sys::Url::new_with_base(url, &base).ok())
+        .map_or_else(|| url.to_owned(), |u| u.href())
 }

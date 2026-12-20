@@ -175,8 +175,33 @@ pub fn CastBar() -> Element {
     }
 }
 
-/// `CrateNav.razor`: only shown once crates exist.
+/// `CrateNav.razor`: the crates under each Discover genre in the sidebar
+/// (ADR 20261025-54, "Crates"): P › Looney Boon Hug Halloween 2026. Shown once
+/// Discover has read the log; the sidebar never loads it on its own.
 #[component]
 pub fn CrateNav() -> Element {
-    rsx! {}
+    crate::notify::watch_crates();
+    let all: Vec<tgd_core::discover::crates::Crate> = tgd_core::discover::genres::ALL
+        .iter()
+        .flat_map(|g| crate::services::crates::crates_of(g))
+        .collect();
+    if all.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        nav { class: "crate-nav", aria_label: "Discover lists",
+            for c in all {
+                crate::router::NavLink {
+                    key: "{c.id}",
+                    class: "crate-nav-link".to_owned(),
+                    href: format!("discover/{}/list/{}", c.genre, c.id),
+                    prefix: true,
+                    title: c.note.clone(),
+                    "data-crate-nav": "{c.id}",
+                    span { class: "crate-nav-genre", "{c.genre} ›" }
+                    " {c.name}"
+                }
+            }
+        }
+    }
 }

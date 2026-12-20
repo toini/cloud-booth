@@ -20,6 +20,7 @@ js-sys = "0.3"
 regex = "1"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 futures = "0.3"
+indexmap = "2"
 unicode-normalization = "0.1"
 web-sys = { version = "0.3", features = [
     "console",

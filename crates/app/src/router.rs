@@ -18,9 +18,17 @@ pub enum Page {
     Login,
     Music,
     Playlist(String),
-    /// Discover and its crates: wave 2 of the port. The route exists so the
-    /// sidebar's links land somewhere.
-    Discover(String),
+    /// `/discover/{Genre}` and `/discover/{Genre}/{Tab}`.
+    Discover {
+        genre: String,
+        tab: Option<String>,
+    },
+    /// `/discover/{Genre}/list/{CrateId}` and `…/{CrateId}/{Tab}`.
+    Crate {
+        genre: String,
+        crate_id: String,
+        tab: Option<String>,
+    },
     NotFound,
 }
 
@@ -46,7 +54,35 @@ pub fn parse(path: &str) -> Page {
         return Page::Playlist(uuid.to_owned());
     }
     if lower.starts_with("/discover/") {
-        return Page::Discover(path["/discover/".len()..].to_owned());
+        let rest = path["/discover/".len()..].trim_end_matches('/');
+        let parts: Vec<&str> = rest.split('/').collect();
+        // Genres are letters and crate ids slugs: nothing to decode.
+        let decode = |s: &str| s.to_owned();
+        return match parts.as_slice() {
+            [genre] if !genre.is_empty() => Page::Discover {
+                genre: decode(genre),
+                tab: None,
+            },
+            [genre, tab] if !genre.is_empty() && !tab.is_empty() => Page::Discover {
+                genre: decode(genre),
+                tab: Some(decode(tab)),
+            },
+            [genre, list, id] if list.eq_ignore_ascii_case("list") && !id.is_empty() => {
+                Page::Crate {
+                    genre: decode(genre),
+                    crate_id: decode(id),
+                    tab: None,
+                }
+            }
+            [genre, list, id, tab] if list.eq_ignore_ascii_case("list") && !id.is_empty() => {
+                Page::Crate {
+                    genre: decode(genre),
+                    crate_id: decode(id),
+                    tab: Some(decode(tab)),
+                }
+            }
+            _ => Page::NotFound,
+        };
     }
     Page::NotFound
 }
@@ -221,7 +257,28 @@ mod tests {
         assert_eq!(parse("/Music"), Page::Music);
         assert_eq!(parse("/playlist/abc"), Page::Playlist("abc".into()));
         assert_eq!(parse("/playlist/"), Page::NotFound);
-        assert_eq!(parse("/discover/P"), Page::Discover("P".into()));
+        assert_eq!(
+            parse("/discover/P"),
+            Page::Discover {
+                genre: "P".into(),
+                tab: None
+            }
+        );
+        assert_eq!(
+            parse("/discover/H/seeds#seed-x"),
+            Page::Discover {
+                genre: "H".into(),
+                tab: Some("seeds".into())
+            }
+        );
+        assert_eq!(
+            parse("/discover/P/list/halloween-1a2b3c/tracks"),
+            Page::Crate {
+                genre: "P".into(),
+                crate_id: "halloween-1a2b3c".into(),
+                tab: Some("tracks".into())
+            }
+        );
         assert_eq!(parse("/nope"), Page::NotFound);
     }
 

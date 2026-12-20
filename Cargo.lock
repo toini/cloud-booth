@@ -89,6 +89,7 @@ dependencies = [
  "chrono",
  "dioxus",
  "futures",
+ "indexmap",
  "js-sys",
  "regex",
  "serde",

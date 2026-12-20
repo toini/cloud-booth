@@ -15,6 +15,10 @@ pub struct Revisions {
     pub cast: Signal<u64>,
     pub remote: Signal<u64>,
     pub route: Signal<String>,
+    /// `DiscoverService.Changed` (and its store's).
+    pub discover: Signal<u64>,
+    /// `CrateService.Changed`: its own progress, plus every Discover change.
+    pub crates: Signal<u64>,
 }
 
 thread_local! {
@@ -86,5 +90,31 @@ pub fn watch_errors() {
 pub fn watch_player() {
     if let Some(r) = revisions() {
         let _ = (r.player)();
+    }
+}
+
+/// Discover's state, store status or progress changed. Crates follow it, as
+/// `CrateService` subscribed to `DiscoverService.Changed`.
+pub fn discover_changed() {
+    bump(|r| r.discover);
+    bump(|r| r.crates);
+}
+
+/// A crate lookup's progress changed.
+pub fn crates_changed() {
+    bump(|r| r.crates);
+}
+
+/// Subscribes the calling component (or memo) to Discover.
+pub fn watch_discover() {
+    if let Some(r) = revisions() {
+        let _ = (r.discover)();
+    }
+}
+
+/// Subscribes the calling component (or memo) to Crates (which includes Discover).
+pub fn watch_crates() {
+    if let Some(r) = revisions() {
+        let _ = (r.crates)();
     }
 }
