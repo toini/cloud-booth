@@ -1,0 +1,8 @@
+[application]
+# Served at the site root, unhashed, at the same URLs the Blazor client used
+# (/player.js, /css/app.css, /lib/wavesurfer/...): the e2e suite imports
+# '/player.js' and must get the very module instance the app uses.
+public_dir = "assets"
+
+[web.app]
+title = "Traktor · Google Drive"

@@ -1,0 +1,652 @@
+/* Playlist header ------------------------------------------------------ */
+
+/* Icon | title over counts | buttons. The middle column takes all the room
+   the buttons leave, so a short title never wraps. */
+.playlist-header {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    padding: 0.9rem 1.25rem;
+    margin-bottom: 1rem;
+    background: linear-gradient(135deg, #23262b 0%, #2f3339 100%);
+    border-left: 4px solid #ff6600;
+    border-radius: 8px;
+}
+
+.playlist-icon {
+    flex: 0 0 auto;
+    color: #ff6600;
+    font-size: 24px;
+    line-height: 1;
+}
+
+.playlist-heading {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.playlist-title {
+    margin: 0;
+    color: #ffffff;
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.track-count {
+    color: #8b949e;
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.playlist-actions {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.playlist-actions .preview-set-button,
+.playlist-actions .column-picker-toggle {
+    white-space: nowrap;
+    line-height: 1.4;
+}
+
+.column-picker-icon {
+    display: none;
+}
+
+@media (max-width: 999.98px) {
+    .playlist-header {
+        gap: 0.6rem;
+        padding: 0.55rem 0.75rem;
+        margin-bottom: 0.6rem;
+    }
+
+    .playlist-title { font-size: 19px; }
+    .playlist-icon { font-size: 20px; }
+}
+
+/* Phone-narrow: the buttons go icon-only, their names stay in aria-label. */
+@media (max-width: 599.98px) {
+    .playlist-actions .button-label { display: none; }
+    .column-picker-icon { display: inline; }
+}
+
+/* Table ---------------------------------------------------------------- */
+
+.table-responsive {
+    overflow-x: auto;
+    border-radius: 8px;
+    border: 1px solid #30363d;
+}
+
+/* Fits the default columns at 1280px (about 970px right of the sidebar), so
+   the page itself never scrolls sideways. Narrower than this, the table
+   scrolls inside .table-responsive instead. */
+#playlist-table {
+    table-layout: fixed;
+    width: 100%;
+    min-width: 900px;
+    background-color: #1a1a1a;
+    color: #e6e6e6;
+    margin-bottom: 0;
+}
+
+#playlist-table th {
+    background: #0d1117;
+    border-bottom: 2px solid #ff6600;
+    border-right: 1px solid #30363d;
+    color: #ff6600;
+    font-weight: 600;
+    text-transform: uppercase;
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    padding: 10px;
+    position: relative;
+    user-select: none;
+    text-align: left;
+    /* One line, always: a narrow column used to wrap the sort arrow (or the
+       second word) onto a second line, and the whole row grew to 54px. */
+    white-space: nowrap;
+    vertical-align: bottom;
+}
+
+/* The label gives way (with an ellipsis, full text in its title); the arrow
+   keeps its slot, so sorting never changes the label's width. */
+#playlist-table th .th-inner {
+    display: flex;
+    align-items: baseline;
+    min-width: 0;
+}
+
+#playlist-table th .th-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#playlist-table td {
+    background-color: #202429;
+    border-bottom: 1px solid #2c3138;
+    border-right: 1px solid #2c3138;
+    color: #e6e6e6;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    vertical-align: middle;
+    padding: 8px 12px;
+    font-size: 13px;
+}
+
+#playlist-table th:last-child,
+#playlist-table td:last-child {
+    border-right: none;
+}
+
+#playlist-table th.sortable {
+    cursor: pointer;
+}
+
+#playlist-table th.sortable:hover {
+    color: #ffffff;
+}
+
+#playlist-table th.sortable[aria-sort="ascending"],
+#playlist-table th.sortable[aria-sort="descending"] {
+    color: #ffffff;
+}
+
+.sort-indicator {
+    display: inline-block;
+    flex: none;
+    width: 10px;
+    margin-left: 3px;
+    color: #ff6600;
+}
+
+#playlist-table tbody tr:nth-child(even) td {
+    background-color: #1c2025;
+}
+
+#playlist-table tbody tr:hover td {
+    background-color: #2b3037;
+}
+
+.cell-title {
+    color: #ffffff;
+    font-weight: 500;
+}
+
+.cell-comment {
+    color: #8b949e;
+}
+
+.col-play {
+    width: 56px;
+    text-align: center;
+    /* The button is wider than the text budget, so the inherited ellipsis
+       rendered a stray "…" next to every play control. */
+    padding-left: 6px;
+    padding-right: 6px;
+    text-overflow: clip;
+}
+
+.col-time {
+    width: 84px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: #8b949e;
+}
+
+/* BPM: "127.5" at most, plus the header's sort arrow. */
+.col-bpm {
+    width: 72px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: #8b949e;
+}
+
+.col-index {
+    width: 52px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: #8b949e;
+}
+
+/* Traktor's track color (INFO COLOR 1-7), drawn as a bar down the left of
+   the index cell. An inset shadow, so the zebra/hover backgrounds still apply. */
+#playlist-table td.track-color-1 { box-shadow: inset 5px 0 0 #e8382f; }
+#playlist-table td.track-color-2 { box-shadow: inset 5px 0 0 #f28c28; }
+#playlist-table td.track-color-3 { box-shadow: inset 5px 0 0 #f2d22e; }
+#playlist-table td.track-color-4 { box-shadow: inset 5px 0 0 #4cc94c; }
+#playlist-table td.track-color-5 { box-shadow: inset 5px 0 0 #3d7cf2; }
+#playlist-table td.track-color-6 { box-shadow: inset 5px 0 0 #9b5cf2; }
+#playlist-table td.track-color-7 { box-shadow: inset 5px 0 0 #e84cc9; }
+
+.cell-comment2 {
+    color: #8b949e;
+}
+
+.missing-marker {
+    color: #6e7681;
+}
+
+/* Rows with no file to play ------------------------------------------- */
+
+.entry-marker {
+    margin-right: 8px;
+    padding: 0 6px;
+    border: 1px solid #484f58;
+    border-radius: 8px;
+    color: #8b949e;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+}
+
+#playlist-table tbody tr[data-entry-kind="streaming"] td,
+#playlist-table tbody tr[data-entry-kind="not-in-collection"] td {
+    color: #8b949e;
+}
+
+/* A Traktor "==== Part 2" placeholder: a dim rule across the row. */
+#playlist-table tbody tr.separator-row td {
+    color: #6e7681;
+    background: #141414;
+}
+
+.separator-cell {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+.separator-cell .separator-label {
+    padding: 0 10px;
+    white-space: nowrap;
+}
+
+.separator-cell .separator-rule {
+    display: inline-block;
+    width: 80px;
+    height: 0;
+    border-top: 1px solid #484f58;
+    vertical-align: middle;
+}
+
+.not-playable-count {
+    cursor: help;
+    text-decoration: underline dotted;
+}
+
+/* Now playing ---------------------------------------------------------- */
+
+#playlist-table tbody tr.currently-playing td {
+    background-color: #2d2a24;
+    color: #ffffff;
+}
+
+#playlist-table tbody tr.currently-playing td:first-child {
+    box-shadow: inset 3px 0 0 #ff6600;
+}
+
+/* Play button ---------------------------------------------------------- */
+
+.play-button {
+    width: 30px;
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    font-size: 11px;
+    line-height: 1;
+    padding: 0;
+    background: #30363d;
+    border: 1px solid #444c56;
+    color: #e6e6e6;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.play-button:hover:not(:disabled) {
+    background: #ff6600;
+    border-color: #ff6600;
+    color: #1a1a1a;
+}
+
+.play-button.playing {
+    background: #ff6600;
+    border-color: #ff8833;
+    color: #1a1a1a;
+}
+
+.play-button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.play-button .play-icon {
+    pointer-events: none;
+}
+
+/* Loading spinner replaces the icon, so the button never lies about state. */
+.play-button .spinner {
+    width: 12px;
+    height: 12px;
+    border: 2px solid rgba(255, 255, 255, 0.25);
+    border-top-color: #ff6600;
+    border-radius: 50%;
+    animation: play-spin 0.7s linear infinite;
+}
+
+.play-button.loading {
+    cursor: progress;
+}
+
+@keyframes play-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .play-button .spinner { animation-duration: 2s; }
+}
+
+/* Column resizer ------------------------------------------------------- */
+
+.column-resizer {
+    position: absolute;
+    right: -2px;
+    top: 0;
+    width: 6px;
+    height: 100%;
+    cursor: col-resize;
+    background: transparent;
+    z-index: 10;
+    /* A finger drag on the handle resizes instead of scrolling the table. */
+    touch-action: none;
+}
+
+.column-resizer:hover {
+    background: #ff6600;
+}
+
+/* "2026-10-25" (about 70px) plus padding; the header "Added" plus arrow is less. */
+.col-added {
+    width: 96px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: #8b949e;
+}
+
+/* Expandable set detail ------------------------------------------------ */
+
+.col-expand {
+    width: 30px;
+    text-align: center;
+    padding-left: 4px;
+    padding-right: 0;
+    text-overflow: clip;
+}
+
+.expander {
+    background: none;
+    border: none;
+    color: #8b949e;
+    font-size: 12px;
+    line-height: 1;
+    padding: 2px 4px;
+    cursor: pointer;
+    transition: transform 0.15s ease, color 0.15s ease;
+}
+
+.expander:hover { color: #ff6600; }
+.expander.open { transform: rotate(90deg); color: #ff6600; }
+
+#playlist-table tbody tr.set-detail-row td {
+    background: #14181d;
+    padding: 0;
+    border-bottom: 1px solid #2c3138;
+}
+
+.set-detail { padding: 0.9rem 1.1rem 1.1rem 2.4rem; }
+
+.set-detail-head {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.7rem;
+}
+
+.set-detail-head label {
+    color: #ff9d4d;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.set-detail-head select {
+    background: #0d1117;
+    color: #e6e6e6;
+    border: 1px solid #30363d;
+    border-radius: 5px;
+    padding: 0.3rem 0.5rem;
+    font-size: 12px;
+    max-width: 460px;
+}
+
+.set-detail-count { color: #8b949e; font-size: 12px; }
+
+.link-button.small { font-size: 11px; }
+
+.set-tracklist {
+    margin: 0;
+    padding-left: 1.6rem;
+    color: #c9d1d9;
+    font-size: 12px;
+    columns: 2;
+    column-gap: 2.5rem;
+}
+
+.set-tracklist li {
+    padding: 2px 0;
+    break-inside: avoid;
+}
+
+.set-track-title { color: #ffffff; }
+.set-track-artist { color: #8b949e; }
+.set-track-artist::before { content: " — "; }
+.set-track-time { color: #6e7681; float: right; font-variant-numeric: tabular-nums; }
+
+/* Unresolved entries and separators, dim as in the table. */
+.set-tracklist li.set-unresolved,
+.set-tracklist li.set-unresolved .set-track-title { color: #8b949e; }
+
+.set-tracklist li.set-separator {
+    color: #6e7681;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+.set-tracklist li.set-separator .separator-label {
+    display: inline-block;
+    padding-left: 4px;
+    border-bottom: 1px solid #484f58;
+    min-width: 60%;
+}
+
+@media (max-width: 1100px) {
+    .set-tracklist { columns: 1; }
+}
+
+/* Unmatched tracks ------------------------------------------------------ */
+
+.missing-list { margin-top: 0.6rem; }
+
+.missing-list ul {
+    list-style: none;
+    margin: 0.5rem 0 0;
+    padding: 0.6rem 0.8rem;
+    background: #1c2025;
+    border: 1px solid #30363d;
+    border-radius: 6px;
+    font-size: 12px;
+}
+
+.missing-list li { padding: 2px 0; }
+
+.missing-name { color: #e6e6e6; }
+
+.missing-path {
+    display: block;
+    color: #6e7681;
+    /* Traktor paths are long; keep them on one line so the list stays scannable. */
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+}
+
+.missing-hint {
+    margin: 0.5rem 0 0;
+    color: #8b949e;
+    font-size: 11px;
+}
+
+/* The last visible column has nothing to its right to resize against. */
+#playlist-table th:last-child .column-resizer {
+    display: none;
+}
+
+/* Column picker -------------------------------------------------------- */
+
+.column-picker {
+    position: relative;
+    align-self: center;
+}
+
+.column-picker-toggle {
+    background: #30363d;
+    border: 1px solid #444c56;
+    border-radius: 5px;
+    color: #e6e6e6;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 0.3rem 0.65rem;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.column-picker-toggle:hover,
+.column-picker-toggle[aria-expanded="true"] {
+    border-color: #ff6600;
+    color: #ff6600;
+}
+
+.column-picker-toggle:focus-visible,
+.column-picker-option input:focus-visible,
+.column-picker-reset:focus-visible,
+.column-picker-menu:focus-visible {
+    outline: 2px solid #ff6600;
+    outline-offset: 2px;
+}
+
+/* Invisible and full-screen: a click outside the menu closes it. */
+.column-picker-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+}
+
+.column-picker-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 50;
+    min-width: 180px;
+    padding: 0.4rem 0;
+    background: #1c2128;
+    border: 1px solid #30363d;
+    border-top: 2px solid #ff6600;
+    border-radius: 6px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.column-picker-option {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    margin: 0;
+    padding: 0.3rem 0.9rem;
+    color: #e6e6e6;
+    font-size: 13px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.column-picker-option:hover {
+    background: #2b3037;
+}
+
+.column-picker-option input {
+    accent-color: #ff6600;
+    cursor: pointer;
+}
+
+.column-picker-option.locked,
+.column-picker-option.locked input {
+    color: #6e7681;
+    cursor: default;
+}
+
+.column-picker-reset {
+    display: block;
+    width: calc(100% - 1.8rem);
+    margin: 0.3rem 0.9rem 0;
+    padding: 0.4rem 0 0.1rem;
+    background: none;
+    border: none;
+    border-top: 1px solid #30363d;
+    color: #8b949e;
+    font-size: 11px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.column-picker-reset:hover {
+    color: #ff6600;
+}
+
+/* Rating (INFO RANKING), as Traktor shows it: filled stars in its orange,
+   the rest dim. */
+/* Wide enough for five stars (70px) and the header's sort arrow. */
+.col-rating {
+    width: 96px;
+}
+
+.rating-stars {
+    letter-spacing: 1px;
+}
+
+.rating-filled {
+    color: #ff6600;
+}
+
+.rating-empty {
+    color: #3a4048;
+}

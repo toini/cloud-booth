@@ -1,0 +1,261 @@
+/* Track discovery (ADR 20261025-54). Same palette as the rest of the app:
+   Traktor orange #ff6600 for the accent, #ffd21f for stars, GitHub-dark greys. */
+
+/* Sidebar --------------------------------------------------------------- */
+
+.discover-nav {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px 8px 16px;
+    border-bottom: 1px solid #30363d;
+}
+
+.discover-nav-title {
+    color: #8b949e;
+    font-size: 12px;
+    margin-right: auto;
+}
+
+.discover-nav-link {
+    min-width: 30px;
+    min-height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    color: #c9d1d9;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.discover-nav-link:hover { border-color: #ff6600; color: #fff; }
+.discover-nav-link.active { background: #ff6600; border-color: #ff6600; color: #1a1a1a; }
+
+/* Page ------------------------------------------------------------------- */
+
+.discover { padding-bottom: 6rem; color: #e6e6e6; }
+
+.discover-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin: 12px 0;
+}
+
+.discover-title { font-size: 22px; margin: 0; }
+.discover-genre { color: #ff6600; }
+.discover-subtitle { color: #8b949e; font-size: 13px; }
+.discover-save { display: flex; gap: 8px; align-items: center; color: #8b949e; font-size: 12px; }
+
+.discover-tabs {
+    display: flex;
+    gap: 4px;
+    border-bottom: 1px solid #30363d;
+    margin-bottom: 12px;
+}
+
+.discover-tab {
+    padding: 8px 14px;
+    color: #c9d1d9;
+    text-decoration: none;
+    border-bottom: 2px solid transparent;
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.discover-tab:hover { color: #fff; }
+.discover-tab.active { color: #fff; border-bottom-color: #ff6600; }
+
+.discover-count {
+    color: #8b949e;
+    font-size: 12px;
+    font-weight: normal;
+}
+
+.discover-section { margin: 20px 0; }
+.discover-section h2 { font-size: 16px; margin: 0 0 8px; }
+.discover-section h3 { font-size: 14px; margin: 0 0 6px; color: #c9d1d9; }
+
+.discover-hint { color: #8b949e; font-size: 12px; }
+.discover-warn { color: #ff7b72; font-size: 12px; }
+
+.discover-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin: 8px 0;
+}
+
+.discover-button {
+    background: #21262d;
+    color: #e6e6e6;
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    padding: 4px 10px;
+    min-height: 32px;
+    font-size: 13px;
+}
+
+.discover-button:hover:not(:disabled) { border-color: #ff6600; }
+.discover-button:disabled { opacity: 0.5; }
+.discover-button.subtle { background: transparent; color: #8b949e; }
+.discover-button.buy.on { background: #ff6600; border-color: #ff6600; color: #1a1a1a; }
+
+.discover-input {
+    background: #0d1117;
+    color: #e6e6e6;
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    padding: 4px 8px;
+    min-height: 32px;
+    font-size: 13px;
+    max-width: 100%;
+}
+
+.discover-input.month { width: 10em; }
+
+.discover-link { color: #ff8833; font-size: 13px; white-space: nowrap; }
+
+.discover-badge {
+    display: inline-block;
+    padding: 0 6px;
+    border-radius: 8px;
+    background: #30363d;
+    color: #c9d1d9;
+    font-size: 11px;
+    margin-right: 6px;
+}
+
+.discover-badge.eti { background: #ff6600; color: #1a1a1a; }
+
+/* Lists ------------------------------------------------------------------ */
+
+.discover-list { list-style: none; padding: 0; margin: 0; }
+
+.discover-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 8px 4px;
+    border-bottom: 1px solid #21262d;
+}
+
+.discover-queue .discover-row { cursor: pointer; }
+.discover-queue .discover-row:hover { background: #161b22; }
+
+.discover-row-main { display: flex; flex-direction: column; min-width: 0; }
+.discover-row-title { color: #e6e6e6; overflow-wrap: anywhere; }
+.discover-row-meta { color: #8b949e; font-size: 12px; overflow-wrap: anywhere; }
+.discover-row-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+.discover-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 16px;
+}
+
+.discover-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.discover-table th { color: #8b949e; font-weight: normal; text-align: left; padding: 4px; border-bottom: 1px solid #30363d; }
+.discover-table td { padding: 6px 4px; border-bottom: 1px solid #21262d; vertical-align: top; }
+.discover-seed-name { color: #e6e6e6; margin-right: 6px; }
+
+/* Listen card ------------------------------------------------------------- */
+
+.discover-listen:focus { outline: none; }
+
+.discover-card {
+    border: 1px solid #30363d;
+    border-radius: 8px;
+    padding: 16px;
+    background: #161b22;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 760px;
+}
+
+.discover-card-release { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.discover-label { color: #ff8833; font-weight: 600; }
+.discover-release-title { color: #e6e6e6; }
+.discover-tags { color: #6e7681; font-size: 12px; width: 100%; }
+
+.discover-card-track { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.discover-track-number { color: #6e7681; }
+.discover-track-title { font-size: 20px; color: #fff; }
+.discover-track-artist { color: #c9d1d9; }
+.discover-track-length { color: #8b949e; font-variant-numeric: tabular-nums; }
+
+.discover-play { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.discover-play-button { min-width: 7em; min-height: 40px; font-size: 15px; }
+.discover-play-button.on { border-color: #ff6600; color: #ff8833; }
+
+.discover-verdicts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+
+.discover-verdict {
+    min-height: 48px;
+    border-radius: 6px;
+    border: 1px solid #30363d;
+    background: #21262d;
+    color: #e6e6e6;
+    font-size: 15px;
+}
+
+.discover-verdict.skip:hover { border-color: #ff7b72; }
+.discover-verdict.maybe:hover { border-color: #ffd21f; }
+.discover-verdict.like:hover { border-color: #ff6600; }
+
+.discover-card-extra { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.discover-note { flex: 1 1 12em; }
+
+.discover-upnext { font-size: 14px; margin: 20px 0 4px; color: #c9d1d9; }
+
+.discover-stars { display: inline-flex; }
+
+.discover-star {
+    background: none;
+    border: none;
+    color: #484f58;
+    font-size: 20px;
+    padding: 0 2px;
+    min-width: 28px;
+    min-height: 32px;
+}
+
+.discover-star.on { color: #ffd21f; }
+.discover-stars-static { color: #ffd21f; min-width: 5em; display: inline-block; }
+
+@media (max-width: 600px) {
+    .discover-table thead { display: none; }
+    .discover-table tr { display: block; padding: 8px 0; border-bottom: 1px solid #30363d; }
+    .discover-table td { display: block; border: none; padding: 2px 0; }
+    .discover-input { width: 100%; }
+}
+
+/* Refresh feedback, the empty Listen state and the "Add all" cost (clarity pass). */
+.discover-help { color: #c9d1d9; font-size: 13px; margin: 8px 0 12px; max-width: 70ch; }
+.discover-report { border: 1px solid #30363d; border-radius: 6px; padding: 8px 12px; margin: 8px 0 12px; background: #161b22; }
+.discover-report p { margin: 2px 0; }
+.discover-report-now { font-size: 13px; }
+.discover-results { list-style: none; margin: 6px 0 0; padding: 0; font-size: 13px; }
+.discover-result { padding: 2px 0; }
+.discover-result.good { color: #7ee787; }
+.discover-result.bad { color: #ff7b72; }
+.discover-empty { margin: 16px 0; }
+.discover-empty p { margin: 6px 0; }
+.discover-empty-why { font-size: 14px; }
+.discover-empty-title { font-size: 15px; margin: 16px 0 4px; }
+.discover-cost { border: 1px solid #d29922; border-radius: 6px; padding: 8px 12px; margin: 6px 0; background: #1c1708; font-size: 13px; }
+.discover-cost p { margin: 4px 0; }
+.discover-ask { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.discover-suggestions-title { font-size: 16px; margin: 28px 0 4px; }
+.discover-section h4 { font-size: 13px; margin: 0 0 6px; color: #c9d1d9; }
