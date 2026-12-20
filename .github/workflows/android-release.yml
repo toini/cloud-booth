@@ -8,6 +8,9 @@ on:
   push:
     branches: [master]
     paths: ["crates/**", "android/**", "Cargo.lock", "scripts/**", ".github/workflows/android-release.yml"]
+  # Pull requests from this repo build and sign (proving WIF and the key) but never upload.
+  pull_request:
+    paths: ["crates/**", "android/**", "Cargo.lock", "scripts/**", ".github/workflows/android-release.yml"]
   workflow_dispatch:
     inputs:
       upload:
@@ -33,6 +36,7 @@ env:
 
 jobs:
   release:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -95,7 +99,7 @@ jobs:
           retention-days: 30
 
       - name: Upload to Play
-        if: github.event_name == 'push' || inputs.upload
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.upload)
         env:
           PLAY_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
         run: |
