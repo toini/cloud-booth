@@ -6,8 +6,9 @@ Every route the server serves, with its guard. The Rust server (`crates/server`)
 **Origin checks:**
 - **strict**: `Origin` must be present and name our host.
 - **loose**: `Origin`, else `Referer`, must name our host or `www.gstatic.com`. A request with neither header passes.
+- **same-site**: like loose, but `www.gstatic.com` is not allowed (`IsSameSiteOrDirect` in `DiscoverEndpoints.cs`).
 
-**Middleware:** forwarded headers (Cloud Run), static files, a 30/min per-IP rate limit on `/api/auth/*`, and fallback to `index.html` with `Cache-Control: no-cache`.
+**Middleware:** forwarded headers (Cloud Run), static files, a 30/min per-IP rate limit (`AuthSession:RateLimitPerMinute`, rightmost `X-Forwarded-For`) on every `/api/auth/*` route except `config`, and fallback to `index.html` with `Cache-Control: no-cache`.
 
 | Method and path | Guard | Does |
 |---|---|---|
@@ -15,10 +16,10 @@ Every route the server serves, with its guard. The Rust server (`crates/server`)
 | `GET\|HEAD /api/proxy/cast/{fileId}?ticket=` | loose; ticket only, cookies ignored | Same relay. Answers `401` with `X-Cast-Ticket: no-token` when the grant holds no live token |
 | `GET /api/auth/config` | none | `{codeFlow: bool}`: true when the client secret and cookie secret are configured |
 | `POST /api/auth/code` | strict, `X-Requested-With: XMLHttpRequest`, rate limit | Exchanges a GIS code (`redirect_uri=postmessage`), applies the allowlist, sets `tgd_session` |
-| `POST /api/auth/token` | strict, `X-Requested-With`, rate limit; *(device sessions)* or `Authorization: Device <d1.…>` | Refreshes through single-flight `SessionTokens`, re-issues the cookie (180 d sliding) and returns the access token and expiry |
-| `POST /api/auth/logout` | strict, `X-Requested-With` | Revokes the grant at Google and clears the cookie |
+| `POST /api/auth/token` | strict, `X-Requested-With`, rate limit; *(device sessions)* or `Authorization: Device <d1.…>` | Refreshes through single-flight `SessionTokens`, re-issues the cookie (180 d sliding) and returns the access token and expiry. *(device sessions)* With `Device`, no cookie: the body also carries a resealed `device_session` |
+| `POST /api/auth/logout` | strict, `X-Requested-With`, rate limit | Revokes the grant at Google and clears the cookie |
 | `POST /api/auth/device/code` *(device sessions)* | rate limit; PKCE | Exchanges a native code and returns `{device_session, access_token, expires_in}` |
-| `POST /api/auth/device/logout` *(device sessions)* | `Authorization: Device` | Revokes that device's refresh token only |
+| `POST /api/auth/device/logout` *(device sessions)* | `Authorization: Device`, rate limit | Revokes that device's refresh token only |
 | `POST /api/cast/tickets` | strict, Bearer Google token | Mints a ticket `c1\|grant\|file\|exp` (4 h) and a renew key |
 | `POST /api/cast/tickets/renew` | strict, Bearer, renew key in the body | Pushes a fresh token behind the grant |
 | `POST /api/cast/tickets/revoke` | strict | Drops the grant |
@@ -29,6 +30,9 @@ Every route the server serves, with its guard. The Rust server (`crates/server`)
 | `GET /api/discover/bandcamp/release?url` | Bearer, identified | One release's tracks |
 | `GET /api/discover/discogs/lookup?artist&title&release` | Bearer, identified | Discogs search and ranking (optional `Discogs token=`) |
 | `GET /api/discover/soundcloud/find?url\|artist&title&uploader` | Bearer, identified | SoundCloud oEmbed |
-| `GET\|HEAD /api/proxy/discover/bandcamp/{trackId}?release&probe` | loose, `drive_token` cookie identified | A 302 to Bandcamp's stream CDN; with `probe=1`, a 200 |
+| `GET\|HEAD /api/proxy/discover/bandcamp/{trackId}?release&probe` | same-site, `drive_token` cookie identified | A 302 to Bandcamp's stream CDN; with `probe=1`, a 200 |
 
 The Discogs and SoundCloud rows are served from `Discover/CrateEndpoints.cs`, the rest of `/api/discover/*` from `DiscoverEndpoints.cs`.
+
+Corrected against the C# on 2026-12-20, while porting: `logout` is rate limited (it was missing here), and the Bandcamp
+audio route does not allow the Cast receiver's origin (it was listed as loose).
