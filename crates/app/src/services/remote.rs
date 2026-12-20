@@ -304,13 +304,27 @@ pub fn disconnect() {
 /// Opens a socket with a fresh ticket and joins the room.
 async fn start() -> Result<(), String> {
     let ticket = fetch_ticket().await.ok_or_else(|| "no ticket".to_owned())?;
+    // Switched off (or idled out) while the ticket was on its way: stay off,
+    // or a socket nobody wants would keep a Cloud Run instance billed (§2.1).
+    stopped()?;
     open(&ticket).await?;
+    stopped()?;
     with(|s| {
         if matches!(s.conn, Conn::Connecting | Conn::Reconnecting) {
             s.conn = Conn::Connected;
         }
     });
-    join().await
+    join().await?;
+    stopped()
+}
+
+/// `Err` (and the socket closed) when a disconnect came in meanwhile.
+fn stopped() -> Result<(), String> {
+    if with(|s| s.conn == Conn::Disconnected) {
+        close_socket();
+        return Err("disconnected meanwhile".to_owned());
+    }
+    Ok(())
 }
 
 fn hub_url(ticket: &str) -> Option<String> {
@@ -407,10 +421,16 @@ async fn keep_alive(generation: u64) {
         }
         if silent {
             browser::log("[Remote] the hub went silent; reconnecting");
-            if let Some(ws) = with(|s| s.socket.as_ref().map(|x| x.ws.clone())) {
+            let ws = with(|s| s.socket.as_ref().map(|x| x.ws.clone()));
+            // The handlers go with the socket in on_closed; the browser must not
+            // call them afterwards.
+            on_closed(generation);
+            if let Some(ws) = ws {
+                ws.set_onopen(None);
+                ws.set_onmessage(None);
+                ws.set_onclose(None);
                 let _ = ws.close();
             }
-            on_closed(generation);
             return;
         }
         if ping_due {

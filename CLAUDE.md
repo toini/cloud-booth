@@ -38,6 +38,8 @@ cd tests/e2e && npx playwright test [--config playwright.auth.config.ts | playwr
 crates/app/build-web.sh [debug]           # web build into target/dx/app/<release|debug>/web/public, JS glue included
                                           # (a bare dx build / dx serve lacks the JS glue: see the script's header)
 cd tests/e2e && E2E_SERVER=rust npx playwright test   # against build-web.sh + cargo run -p server
+                                          # (also with --config playwright.auth.config.ts | playwright.remote.config.ts;
+                                          #  E2E_PORT / AUTH_E2E_PORT / REMOTE_E2E_PORT move the ports)
 ```
 
 `node` is not on `PATH` by default on this machine (nvm is loaded with `--no-use`):
