@@ -61,6 +61,22 @@ Every option still needs a Kotlin `MediaLibraryService` for the car, because tha
      ([distribute](https://developer.android.com/training/cars/distribute)). No public source documents ADB sideloading on a
      production Polestar 2.
 
+## Spike findings (2026-12-20)
+
+On `dioxus-cli` 0.7.12 against an Android 16 (API 36) arm64 emulator: a Dioxus button calls Rust, Rust calls a Kotlin class,
+and the Kotlin class binds a `MediaController` to a Media3 `MediaSessionService` declared by the same module. `dumpsys
+media_session` lists the session. The fallback is not needed. What it takes:
+
+- **The Kotlin module is a manganis FFI plugin**: `#[manganis::ffi("android/media")] extern "Kotlin" { pub type MediaBridge; pub fn
+  ping(this: &MediaBridge, msg: &str) -> String; }`. `dx` copies the folder in as a Gradle submodule. The Kotlin class takes an `Activity`
+  in its constructor, and the functions are instance methods.
+- **Write the path without a leading `/`.** The macro looks up the module's `namespace` with `Path::join`, and a leading
+  slash makes that path absolute. The lookup then fails silently, and the class is looked for in `com.example`.
+- **The `<service>` and its permissions go in the module's own `src/main/AndroidManifest.xml`.** Gradle's manifest merger takes them
+  in from there. `[android.raw] application` in `Dioxus.toml` is parsed, but 0.7.12's template does not emit it.
+- **`Dioxus.toml` needs `compile_sdk = 36` / `target_sdk = 36`**, because Media3 1.8 needs at least 35. The module pins `jvmToolchain(17)` and
+  Java 17 compatibility, because the generated app compiles Java at 1.8 otherwise.
+
 ## Strangler
 
 The .NET projects stay in the repo and in prod until all three Playwright configs (`playwright.config.ts`,
@@ -79,5 +95,4 @@ Spec changes needed only because Blazor was swapped for Dioxus (the Blazor boot 
 - One language for the server, the UI and the domain logic. The domain logic is shared by web, Android and the car.
 - Two build systems remain on Android: `dx` for the UI library and Gradle for the Kotlin media module and the car app.
 - The UI code is ported, not rewritten from scratch, so the DOM classes and ids stay and the CSS in `wwwroot/css` is reused as-is.
-- Risk: if the Gradle project that `dx bundle` generates cannot host the Kotlin module, the fallback is a stock Gradle app that loads the Dioxus
-  native library. That fallback is recorded as an amendment here if it is needed.
+- The spike above settled the Kotlin-hosting risk; the stock-Gradle fallback is not needed.
