@@ -1,0 +1,43 @@
+[package]
+name = "mobile-ffi"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+name = "tgd_mobile_ffi"
+# cdylib for Android (libtgd_mobile_ffi.so) and for uniffi-bindgen's library mode on the host.
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+# Only the host build that generates the Kotlin bindings needs the generator.
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+tgd-core = { path = "../core" }
+serde_json.workspace = true
+thiserror.workspace = true
+uniffi = "0.33"
+# The server's TLS stack (rustls, bundled roots). Blocking: Kotlin calls these off the main thread.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "blocking", "gzip"] }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+form_urlencoded = "1"
+percent-encoding = "2"
+regex = "1"
+unicode-normalization = "0.1"
+url = "2"
+
+# The workspace forbids unsafe code; UniFFI's generated scaffolding needs it, so this crate has its own
+# table (ADR 20261220-17, CLAUDE.md). Clippy settings are the workspace's.
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "warn"
