@@ -13,6 +13,7 @@ suite define what is correct.
 | Path | What it is |
 |---|---|
 | `crates/core` | Pure domain logic: NML parsing, models, set matching, discover logic, remote protocol types, WAV/AIFF peaks. No I/O; builds for wasm32, native and Android |
+| `crates/dj-engine` | The DJ playback engine ([ADR 20261220-83](docs/decisions/20261220-83-rust-dj-engine.md)): decoding, gapless, crossfades, EQ, tempo with key lock and beat-matched transitions. PCM in, PCM out, no I/O; builds for wasm32, native and Android. Not wired into a player yet |
 | `crates/server` | axum server: the Drive and Cast stream proxies, auth (`tgd_session` cookie, device sessions), cast and remote tickets, the remote WebSocket hub, discover and crates endpoints, and static hosting of the web build |
 | `crates/app` | Dioxus UI, one codebase for web (WASM) and Android (phone, tablet, TV). `assets/js/` holds the JS glue that stays (player, prefetch, cast, auth, SoundCloud widget, wavesurfer) |
 | `crates/mobile-ffi` | UniFFI bindings over `core` plus an API client, for Kotlin |
@@ -55,7 +56,8 @@ cd tests/e2e && npx playwright test [--config playwright.auth.config.ts | playwr
   Use `thiserror` for library errors and `anyhow` only in binaries. No `unwrap`/`expect` outside tests and startup config. Use `tracing` for logs.
   Prefer pure functions with table tests next to the code (`#[cfg(test)]`), and inject HTTP clients so tests use fixtures.
 - **JS stays where it is bound by browser APIs** (ADR 20261220-17 §3). Don't port `player.js`, `prefetch.js`, `cast.js` or `auth.js` to Rust,
-  and don't add new JS where `web-sys` will do.
+  and don't add new JS where `web-sys` will do. Audio processing is the exception: it goes in `crates/dj-engine`, and `player.js` hosts it
+  (ADR 20261220-83 §4).
 - **Secrets:** never log or print tokens, cookies, tickets, device sessions or `Authorization` headers. Never put a Google token in a URL;
   stream URLs carry a cast ticket. Never commit keystores, `.github_token` or client secrets. Toni's personal Play Console account is
   not written into the repo.

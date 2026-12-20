@@ -8,6 +8,12 @@ Use these words in code, specs and the UI, with these meanings.
 - **Entry**: one row of a set or playlist, pointing at a track. An **unresolved entry** points at a track with no Drive file.
 - **Cue markers**: Traktor's cue points on a track (`CueMarkers`), drawn on the waveform.
 - **Gig preview**: playing a set's tracks back to back with cue-aware gaps ([ADR 20261018-47](docs/decisions/20261018-47-waveform-cue-markers-gig-preview.md)).
+- **Beatgrid**: a track's tempo (`TEMPO BPM`) and its anchor, the grid cue (`CUE_V2 TYPE="4"`) on a downbeat. Beats fall at equal spacing on
+  both sides of it.
+- **Deck**: one track loaded in the DJ engine, with its own tempo, key lock and EQ. The engine has two ([ADR 20261220-83](docs/decisions/20261220-83-rust-dj-engine.md)).
+- **Transition**: how one track hands over to the next: **gapless** (the next starts on the frame after the last ends), **crossfade**, or
+  **beat-matched** (the incoming track plays at the outgoing tempo and enters on the same beat of the bar, then **glides** back to its own tempo).
+- **Key lock**: a tempo change that keeps the pitch. Without it, tempo changes pitch like a turntable.
 - **Peaks**: the waveform's amplitude buckets, computed from the audio bytes and cached in IndexedDB.
 - **Prefetch**: downloading the next tracks into memory blobs ahead of time, for gapless playback.
 - **Player** and **controller**: in remote control, the one device that plays and the devices that steer it. Devices signed in
