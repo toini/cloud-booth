@@ -507,3 +507,7 @@ tmp/
 
 # Teammate agent worktrees — real git worktrees, never part of the tree
 .claude/worktrees/
+
+# Rust
+/target/
+/crates/app/dist/

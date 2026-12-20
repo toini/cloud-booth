@@ -1,0 +1,70 @@
+# traktor-google-drive
+
+Reads a Traktor `collection.nml` from the signed-in person's Google Drive and plays its tracks and recorded sets: on the web, on an
+Android phone and tablet, on a Google TV and in a Polestar 2 (Android Automotive OS). Domain terms are in [`CONTEXT.md`](CONTEXT.md).
+The direction is [ADR 20261220-17](docs/decisions/20261220-17-rust-rewrite.md): Rust everywhere.
+
+The repo is **mid-migration** from .NET to Rust (the strangler in that ADR). The .NET projects serve prod until the Rust server
+passes all three Playwright configs. Port behaviour; don't redesign it. Where the two disagree, the .NET code and the e2e
+suite define what is correct.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `crates/core` | Pure domain logic: NML parsing, models, set matching, discover logic, remote protocol types, WAV/AIFF peaks. No I/O; builds for wasm32, native and Android |
+| `crates/server` | axum server: the Drive and Cast stream proxies, auth (`tgd_session` cookie, device sessions), cast and remote tickets, the remote WebSocket hub, discover and crates endpoints, and static hosting of the web build |
+| `crates/app` | Dioxus UI, one codebase for web (WASM) and Android (phone, tablet, TV). `assets/js/` holds the JS glue that stays (player, prefetch, cast, auth, SoundCloud widget, wavesurfer) |
+| `crates/mobile-ffi` | UniFFI bindings over `core` plus an API client, for Kotlin |
+| `android/media` | Kotlin Media3 `MediaLibraryService`, shared by the phone, TV and car builds |
+| `android/automotive` | The Polestar 2 media app |
+| `TraktorGoogleDrive/`, `TraktorGoogleDrive.Server/`, `tests/unit`, `tests/server-unit` | The .NET app being replaced. Read it as the reference; change it only to fix prod |
+| `tests/e2e` | Playwright, the behaviour contract, with Google mocked at the network level. Three configs: default, `auth`, `remote` |
+| `tests/fixtures` | Recorded store pages and API answers. No test calls a real store |
+| `docs/decisions/` | ADRs (see `README.md` there for naming and lifecycle) |
+| `docs/specs/` | Living specs: what the code does **now** (API, remote protocol) |
+
+Crates and Android modules are added by the phases of the ADR. This table lists them all ahead of time; a path that doesn't exist yet has not been ported.
+
+## Commands
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo run -p server                       # serves the API and the web build on :8080
+dx serve --package app --platform web     # UI dev server
+dx bundle --package app --platform android
+cd tests/e2e && npx playwright test [--config playwright.auth.config.ts | playwright.remote.config.ts]
+```
+
+`node` is not on `PATH` by default on this machine (nvm is loaded with `--no-use`):
+`export PATH="$HOME/.nvm/versions/node/$(cat ~/.nvm/alias/default)/bin:$PATH"`.
+
+## Conventions
+
+- **ADR before architecture.** A new crate, platform target, data source, store, auth or token change, hosting change or wire
+  protocol needs an ADR in `docs/decisions/`, committed in the same PR as the code. Once merged an ADR is append-only:
+  later changes go in a dated amendment or a new ADR, and only its Status line is edited. Read the ADRs for an area before changing it.
+- **Specs stay true.** A change to routes, data shapes, cookies, tickets or the remote protocol updates `docs/specs/` in the same PR.
+- **Done means every doc.** A PR updates every doc it makes untrue: the ADR's amendment or Status, the spec, README.md, this
+  file's Layout table and `CONTEXT.md` terms. The PR body names the docs it updated, or says why none apply.
+- **The e2e suite is the contract.** Keep the DOM classes, ids and `localStorage`/`sessionStorage` keys the specs use. Change a spec only
+  where it reaches into Blazor internals, and list each such change in the PR.
+- **Rust:** edition 2024. `unsafe_code = "forbid"` except in `mobile-ffi`. Clippy `-D warnings`, with pedantic lints on where they help.
+  Use `thiserror` for library errors and `anyhow` only in binaries. No `unwrap`/`expect` outside tests and startup config. Use `tracing` for logs.
+  Prefer pure functions with table tests next to the code (`#[cfg(test)]`), and inject HTTP clients so tests use fixtures.
+- **JS stays where it is bound by browser APIs** (ADR 20261220-17 §3). Don't port `player.js`, `prefetch.js`, `cast.js` or `auth.js` to Rust,
+  and don't add new JS where `web-sys` will do.
+- **Secrets:** never log or print tokens, cookies, tickets, device sessions or `Authorization` headers. Never put a Google token in a URL;
+  stream URLs carry a cast ticket. Never commit keystores, `.github_token` or client secrets. Toni's personal Play Console account is
+  not written into the repo.
+- **Keep context files true:** if a change adds, removes or renames a crate, module, command or convention, update this file and
+  `CONTEXT.md` in the same PR. They state current rules only; history lives in git and the ADRs.
+
+## Workflow
+
+- Branches `toini/<type>/<short-description>` from `origin/master`, conventional commits, explicit `git add <paths>`.
+- Every change goes through a PR against `master`.
+- Prod is Cloud Run `traktor-google-drive` in GCP `traktor-toni-2025`, europe-north1 ([README-cloudrun.md](README-cloudrun.md)). A change
+  isn't done until it is live there and checked. New Rust revisions start with no traffic and move traffic only after a smoke test on their tagged URL.

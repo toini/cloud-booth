@@ -1,0 +1,34 @@
+# HTTP API
+
+Every route the server serves, with its guard. The Rust server (`crates/server`) must match this before cutover. Rows marked
+*(device sessions)* are new in [ADR 20261220-52](../decisions/20261220-52-device-sessions.md).
+
+**Origin checks:**
+- **strict**: `Origin` must be present and name our host.
+- **loose**: `Origin`, else `Referer`, must name our host or `www.gstatic.com`. A request with neither header passes.
+
+**Middleware:** forwarded headers (Cloud Run), static files, a 30/min per-IP rate limit on `/api/auth/*`, and fallback to `index.html` with `Cache-Control: no-cache`.
+
+| Method and path | Guard | Does |
+|---|---|---|
+| `GET\|HEAD /api/proxy/drive/{fileId}` | loose; token from `tgd_session` (server token cache), else the `drive_token` cookie | Relays `drive/v3/files/{id}?alt=media` with Bearer. Forwards `Range`/`Content-Range`, caps ranges at 8 MiB slices, and streams chunked when there is no range |
+| `GET\|HEAD /api/proxy/cast/{fileId}?ticket=` | loose; ticket only, cookies ignored | Same relay. Answers `401` with `X-Cast-Ticket: no-token` when the grant holds no live token |
+| `GET /api/auth/config` | none | `{codeFlow: bool}`: true when the client secret and cookie secret are configured |
+| `POST /api/auth/code` | strict, `X-Requested-With: XMLHttpRequest`, rate limit | Exchanges a GIS code (`redirect_uri=postmessage`), applies the allowlist, sets `tgd_session` |
+| `POST /api/auth/token` | strict, `X-Requested-With`, rate limit; *(device sessions)* or `Authorization: Device <d1.…>` | Refreshes through single-flight `SessionTokens`, re-issues the cookie (180 d sliding) and returns the access token and expiry |
+| `POST /api/auth/logout` | strict, `X-Requested-With` | Revokes the grant at Google and clears the cookie |
+| `POST /api/auth/device/code` *(device sessions)* | rate limit; PKCE | Exchanges a native code and returns `{device_session, access_token, expires_in}` |
+| `POST /api/auth/device/logout` *(device sessions)* | `Authorization: Device` | Revokes that device's refresh token only |
+| `POST /api/cast/tickets` | strict, Bearer Google token | Mints a ticket `c1\|grant\|file\|exp` (4 h) and a renew key |
+| `POST /api/cast/tickets/renew` | strict, Bearer, renew key in the body | Pushes a fresh token behind the grant |
+| `POST /api/cast/tickets/revoke` | strict | Drops the grant |
+| `POST /api/remote/ticket` | strict, Bearer (tokeninfo `aud`/`azp`, `drive.readonly` scope, expiry, then `about.permissionId`, then the allowlist) | A 60 s HMAC ticket `userKey\|exp` |
+| `GET /api/remote/hub` | strict; ticket in `?access_token=` or Bearer | WebSocket, see [remote-protocol.md](remote-protocol.md) |
+| `GET /api/discover/status` | Bearer, identified | Fetcher budget and state |
+| `GET /api/discover/bandcamp/releases?url&refresh` | Bearer, identified | A label or artist's releases, through the polite fetcher |
+| `GET /api/discover/bandcamp/release?url` | Bearer, identified | One release's tracks |
+| `GET /api/discover/discogs/lookup?artist&title&release` | Bearer, identified | Discogs search and ranking (optional `Discogs token=`) |
+| `GET /api/discover/soundcloud/find?url\|artist&title&uploader` | Bearer, identified | SoundCloud oEmbed |
+| `GET\|HEAD /api/proxy/discover/bandcamp/{trackId}?release&probe` | loose, `drive_token` cookie identified | A 302 to Bandcamp's stream CDN; with `probe=1`, a 200 |
+
+The Discogs and SoundCloud rows are served from `Discover/CrateEndpoints.cs`, the rest of `/api/discover/*` from `DiscoverEndpoints.cs`.
