@@ -174,7 +174,15 @@ async fn relay(
             }
         }
     }
-    let body = if head { Body::empty() } else { upstream.body };
+    let body = if head {
+        Body::empty()
+    } else if ranged {
+        upstream.body
+    } else {
+        // Hide the size hint so hyper streams it chunked, as Kestrel did, instead of declaring
+        // the whole file's length.
+        Body::from_stream(upstream.body.into_data_stream())
+    };
     builder
         .body(body)
         .unwrap_or_else(|_| web::empty(StatusCode::INTERNAL_SERVER_ERROR))
