@@ -90,6 +90,10 @@ button:disabled { opacity: 0.4; cursor: default; }
 }
 .sign-in .status { color: var(--text); min-height: 1.4em; }
 .hint { font-size: 0.85rem; }
+.pairing { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin: 0.5rem 0; }
+.pair-code { font-size: 2.4rem; font-weight: 700; letter-spacing: 0.15em; color: var(--text); }
+.pairing .qr { width: min(18rem, 70vw); height: auto; border-radius: 0.4rem; }
+.tv .pairing .qr { width: 16rem; }
 
 /* --- library: phone column --- */
 

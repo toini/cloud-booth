@@ -1,13 +1,19 @@
 package dev.tgd.automotive
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import dev.tgd.media.PlaybackService
@@ -17,7 +23,9 @@ import java.util.concurrent.Executors
 /**
  * The only screen of the car app besides the system media UI, and only usable while parked.
  *
- * - **Sign in with Google**: not wired until the Android OAuth client exists ([GoogleSignIn]).
+ * - **Sign in**: pairing from a signed-in browser (ADR 20261220-52, amendment 2026-12-21). The screen shows a code
+ *   and a QR code of the approve page; once someone signed in on the website approves it there, the car has its own
+ *   device session. The car cannot get Drive access from Google itself while the OAuth project is unverified.
  * - **Development sign-in** (debug builds only): a server URL and an access token, for a Development server with
  *   `RemoteAuth__FakeUsers` (the token is one of its keys), plus an optional Drive API base for the fake Drive
  *   (`tests/e2e/fake-drive.mjs`). The same values can come as intent extras `server`, `token` and `drive`, so
@@ -26,7 +34,11 @@ import java.util.concurrent.Executors
  */
 class SignInActivity : Activity() {
     private val io = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
     private lateinit var status: TextView
+    private lateinit var code: TextView
+    private lateinit var qr: ImageView
+    @Volatile private var pairing = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,13 +58,13 @@ class SignInActivity : Activity() {
         root.addView(status)
 
         root.addView(Button(this).apply {
-            text = "Sign in with Google"
-            isEnabled = GoogleSignIn.isConfigured
-            setOnClickListener { GoogleSignIn.start(this@SignInActivity) }
+            text = "Sign in"
+            setOnClickListener { startPairing(intent.getStringExtra("server").orEmpty()) }
         })
-        if (!GoogleSignIn.isConfigured) {
-            root.addView(text("Google sign-in is not set up yet: it needs the app's Android OAuth client.", 16f))
-        }
+        code = text("", 34f)
+        root.addView(code)
+        qr = ImageView(this)
+        root.addView(qr)
 
         if (BuildConfig.DEBUG) {
             val server = field("Server URL", intent.getStringExtra("server") ?: "http://10.0.2.2:8080")
@@ -81,6 +93,82 @@ class SignInActivity : Activity() {
             })
         }
         setContentView(root)
+    }
+
+    /** Pairing: show the code and QR code, poll until the browser approves or the code expires. */
+    private fun startPairing(server: String) {
+        status.text = "Getting a code…"
+        pairing = true
+        io.execute {
+            val repo = TgdRepository.get(this)
+            try {
+                val target = if (BuildConfig.DEBUG && server.isNotBlank()) server else TgdRepository.PROD_SERVER
+                val started = repo.startPairing(target, "Cloud Booth in ${Build.MANUFACTURER} ${Build.MODEL} (car)")
+                val bitmap = qrBitmap(started.qrRows())
+                val interval = started.intervalSeconds() * 1000
+                runOnUiThread {
+                    code.text = started.code()
+                    qr.setImageBitmap(bitmap)
+                    status.text = "On your phone, scan the code or open ${started.url().substringBefore("?")} and enter ${started.code()}. " +
+                        "Sign in on the website first if it asks."
+                }
+                poll(interval)
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "Could not get a code: ${e.javaClass.simpleName} ${e.message ?: ""}" }
+            }
+        }
+    }
+
+    private fun poll(intervalMs: Long) {
+        main.postDelayed({
+            if (!pairing || isFinishing) return@postDelayed
+            io.execute {
+                val repo = TgdRepository.get(this)
+                val message = try {
+                    when (repo.pollPairing()) {
+                        TgdRepository.PairingResult.PENDING -> null
+                        TgdRepository.PairingResult.EXPIRED -> "The code expired. Press Sign in for a new one."
+                        TgdRepository.PairingResult.SIGNED_IN -> {
+                            val library = repo.loadLibrary(force = true)
+                            PlaybackService.signInChanged()
+                            "Signed in: ${library.sets.size} sets, ${library.playableTrackCount} playable tracks."
+                        }
+                    }
+                } catch (e: Exception) {
+                    null // A network blip: keep polling until the code expires.
+                }
+                runOnUiThread {
+                    if (message == null) {
+                        poll(intervalMs)
+                    } else {
+                        pairing = false
+                        status.text = message
+                        code.text = ""
+                        qr.setImageDrawable(null)
+                        if (message.startsWith("Signed in")) finish()
+                    }
+                }
+            }
+        }, intervalMs)
+    }
+
+    /** The QR rows (`1` dark) as a bitmap with a four-module quiet zone, big enough to scan off the car's screen. */
+    private fun qrBitmap(rows: List<String>): Bitmap? {
+        if (rows.isEmpty()) return null
+        val modules = rows.size + 8
+        val scale = (480 / modules).coerceAtLeast(4)
+        val bitmap = Bitmap.createBitmap(modules * scale, modules * scale, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.WHITE)
+        rows.forEachIndexed { y, row ->
+            row.forEachIndexed { x, c ->
+                if (c == '1') {
+                    for (dy in 0 until scale) for (dx in 0 until scale) {
+                        bitmap.setPixel((x + 4) * scale + dx, (y + 4) * scale + dy, Color.BLACK)
+                    }
+                }
+            }
+        }
+        return bitmap
     }
 
     private fun field(hint: String, value: String, secret: Boolean = false) = EditText(this).apply {
@@ -119,6 +207,8 @@ class SignInActivity : Activity() {
     }
 
     override fun onDestroy() {
+        pairing = false
+        main.removeCallbacksAndMessages(null)
         io.shutdown()
         super.onDestroy()
     }

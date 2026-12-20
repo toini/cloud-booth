@@ -5,6 +5,8 @@ import android.os.SystemClock
 import dev.tgd.ffi.MediaLibrary
 import dev.tgd.ffi.MediaEntryKind
 import dev.tgd.ffi.MediaTrack
+import dev.tgd.ffi.Pairing
+import dev.tgd.ffi.PairingStatus
 import dev.tgd.ffi.TgdClient
 import dev.tgd.ffi.TgdException
 
@@ -28,6 +30,52 @@ class TgdRepository private constructor(context: Context) {
         private set
 
     private val tickets = HashMap<String, Pair<String, Long>>()
+
+    private var pairing: Pairing? = null
+    private var pairingServer: String? = null
+
+    /** Where a pairing stands after [pollPairing]. */
+    enum class PairingResult { PENDING, SIGNED_IN, EXPIRED }
+
+    /**
+     * Starts pairing this device from a signed-in browser (ADR 20261220-52, amendment 2026-12-21): show the
+     * returned code and a QR code of its url, then [pollPairing]. Replaces a pairing in progress. Blocks.
+     */
+    @Synchronized
+    fun startPairing(server: String, name: String): Pairing {
+        clearPairing()
+        val started = TgdClient(server, null).use { it.startPairing(name) }
+        pairing = started
+        pairingServer = server
+        return started
+    }
+
+    /** One poll of the pairing in progress. On approval this device is signed in with its own device session. Blocks. */
+    fun pollPairing(): PairingResult {
+        val (current, server) = synchronized(this) {
+            val p = pairing ?: return PairingResult.EXPIRED
+            p to (pairingServer ?: return PairingResult.EXPIRED)
+        }
+        return when (val status = TgdClient(server, null).use { it.pollPairing(current) }) {
+            is PairingStatus.Pending -> PairingResult.PENDING
+            is PairingStatus.Expired -> {
+                synchronized(this) { clearPairing() }
+                PairingResult.EXPIRED
+            }
+            is PairingStatus.Approved -> status.signIn.use { signIn ->
+                credentials.signInWithDeviceSession(server, signIn.deviceSession())
+                synchronized(this) { clearPairing() }
+                reset()
+                PairingResult.SIGNED_IN
+            }
+        }
+    }
+
+    private fun clearPairing() {
+        pairing?.close()
+        pairing = null
+        pairingServer = null
+    }
 
     @Synchronized
     private fun client(): TgdClient {
@@ -124,7 +172,7 @@ class TgdRepository private constructor(context: Context) {
         }
     }
 
-    /** Forgets this device's sign-in; the device grant is revoked at Google through the server. */
+    /** Forgets this device's sign-in (the server revokes it at Google unless it shares the browser's grant). */
     fun signOut() {
         val session = credentials.deviceSession
         val c = runCatching { client() }.getOrNull()
@@ -148,6 +196,9 @@ class TgdRepository private constructor(context: Context) {
     }
 
     companion object {
+        /** The production server: where the release builds pair and play. */
+        const val PROD_SERVER = "https://traktor-google-drive-194132977379.europe-north1.run.app"
+
         @Volatile private var instance: TgdRepository? = null
 
         fun get(context: Context): TgdRepository =
