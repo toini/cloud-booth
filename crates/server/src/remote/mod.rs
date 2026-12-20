@@ -33,7 +33,12 @@ pub const HUB_PATH: &str = "/api/remote/hub";
 /// A snapshot is well under 1 KB.
 pub const MAX_MESSAGE_BYTES: usize = 32 * 1024;
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
+/// SignalR's `KeepAliveInterval`: a `Ping` frame this often, so a client can tell a dead server.
 const PING_INTERVAL: Duration = Duration::from_secs(15);
+/// SignalR's `ClientTimeoutInterval`: a client that sent nothing for this long is gone. Clients send
+/// `Ping` every 15 s; a WebSocket pong does not count, as the browser answers those on its own even
+/// when the page has lost its network.
+const CLIENT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// `POST /api/remote/ticket`: a tab trades its Google token (in a header, never a URL) for a ticket.
 pub async fn ticket(State(state): State<Arc<AppState>>, headers: HeaderMap, uri: Uri) -> Response {
@@ -248,6 +253,7 @@ impl Connection {
             frame_type::PUBLISH => self.publish(frame),
             frame_type::SEND => self.send(frame).await,
             frame_type::RESULT => self.result(frame),
+            frame_type::PING => {}
             _ => self.refuse(frame.id, "Unknown frame type"),
         }
         true
@@ -372,7 +378,10 @@ async fn connection(state: Arc<AppState>, user_key: String, socket: WebSocket) {
         loop {
             let message = tokio::select! {
                 m = inbox.recv() => match m { Some(m) => m, None => break },
-                _ = ping.tick() => Message::Ping(bytes::Bytes::new()),
+                _ = ping.tick() => match encode(frame_type::PING, None, &serde_json::json!({})) {
+                    Some(text) => Message::Text(text),
+                    None => continue,
+                },
             };
             let closing = matches!(message, Message::Close(_));
             if sink.send(message).await.is_err() || closing {
@@ -388,9 +397,17 @@ async fn connection(state: Arc<AppState>, user_key: String, socket: WebSocket) {
         outbox,
         joined: false,
     };
-    while let Some(Ok(message)) = stream.next().await {
+    let mut heard = tokio::time::Instant::now();
+    loop {
+        let wait = CLIENT_TIMEOUT.saturating_sub(heard.elapsed());
+        let Ok(Some(Ok(message))) = tokio::time::timeout(wait, stream.next()).await else {
+            break;
+        };
         let keep = match message {
-            Message::Text(text) => conn.handle(text.as_str()).await,
+            Message::Text(text) => {
+                heard = tokio::time::Instant::now();
+                conn.handle(text.as_str()).await
+            }
             Message::Binary(_) => conn.handle("").await,
             Message::Close(_) => false,
             Message::Ping(_) | Message::Pong(_) => true,

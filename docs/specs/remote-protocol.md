@@ -27,5 +27,6 @@ Every frame is `{"type": <string>, "id"?: <string>, "data": <object>}`.
 | server → client | `Command` | `RemoteCommand` | Must be answered with `Result` |
 | both | `Result` | `CommandResult {commandId, ok, reason?}` | |
 | server → client | `Error` | `{message}` | A client frame the hub refused (SignalR's `HubException`), with that frame's `id`; the socket stays open |
+| both | `Ping` | `{}` | Keepalive, every 15 s. The hub closes a connection that sent no text frame for 30 s (a WebSocket pong does not count), and a client treats a hub silent for 30 s as gone and reconnects |
 
 `kind` is one of `play`, `pause`, `seek` (with `seconds`), `next`, `previous` and `requestSnapshot`. `PlayerSnapshot.v` is 1.

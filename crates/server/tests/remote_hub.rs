@@ -129,7 +129,13 @@ async fn two_tabs_publish_and_command_each_other() {
     assert_eq!(heard["data"]["devices"].as_array().unwrap().len(), 2);
     // Only the reply to Join names the receiver's own connection; broadcasts don't.
     let me = room["data"]["connectionId"].as_str().unwrap().to_owned();
-    assert!(room["data"]["devices"].as_array().unwrap().iter().any(|d| d["connectionId"] == me.as_str()));
+    assert!(
+        room["data"]["devices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["connectionId"] == me.as_str())
+    );
     assert!(heard["data"].get("connectionId").is_none());
 
     // Nobody plays yet: a command has no target.
@@ -194,6 +200,12 @@ async fn two_tabs_publish_and_command_each_other() {
     .await;
     let result = next(&mut remote, "Result").await;
     assert_eq!(result["data"]["reason"], "unknown-command");
+    // A keepalive Ping is taken silently: the next Error is the bad Publish's, not the Ping's.
+    send(
+        &mut remote,
+        json!({ "type": "Ping", "id": "k", "data": {} }),
+    )
+    .await;
     send(
         &mut remote,
         json!({ "type": "Publish", "id": "p", "data": { "v": 1, "token": "x" } }),

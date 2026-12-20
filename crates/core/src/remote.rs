@@ -180,6 +180,9 @@ pub mod frame_type {
     pub const COMMAND: &str = "Command";
     pub const RESULT: &str = "Result";
     pub const ERROR: &str = "Error";
+    /// Keepalive, both ways, every 15 s (SignalR's ping message). Browsers cannot see WebSocket
+    /// control frames, so liveness is a text frame: either side drops a peer silent for 30 s.
+    pub const PING: &str = "Ping";
 }
 
 /// Close code when the first frame is not `Join`.

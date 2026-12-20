@@ -736,3 +736,9 @@ rooms, idle rules and the message set stay as decided above. Each frame is JSON 
 `Join`, `Publish` and `Send` from the client, and `Room`, `Snapshot`, `Superseded` and `Command` from the server. `Send`
 and `Command` carry an `id`, and the answer comes back as `{"type": "Result", "id": …, "data": CommandResult}`.
 The full wire format is in `docs/specs/remote-protocol.md`.
+
+Two things SignalR did implicitly are explicit frames now. The reply to `Join` names the joining connection
+(`connectionId`), so a tab can tell whether the active player is itself. And keepalive is a `Ping` text frame
+both ways every 15 s, with either side dropping a peer silent for 30 s (SignalR's defaults): a browser cannot
+see WebSocket ping frames, and it answers them even when the page has lost its network, so a laptop that drops
+off the network would otherwise stay the room's player.
