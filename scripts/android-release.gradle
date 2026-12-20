@@ -22,8 +22,14 @@ def versionName = System.getenv('TGD_VERSION_NAME') ?: "0.${versionCode}.0-${git
 allprojects {
     plugins.withId('com.android.application') {
         def android = project.extensions.getByName('android')
-        android.defaultConfig.versionCode = versionCode
-        android.defaultConfig.versionName = versionName
+        // The build scripts set versionCode themselves after this runs, so override per variant output instead.
+        def components = project.extensions.getByName('androidComponents')
+        components.onVariants(components.selector().all()) { variant ->
+            variant.outputs.each { output ->
+                output.versionCode.set(versionCode)
+                output.versionName.set(versionName)
+            }
+        }
         if (keystore) {
             def password = new File(passwordFile).text.trim()
             android.signingConfigs.create('upload') {
