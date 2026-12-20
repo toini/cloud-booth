@@ -213,7 +213,8 @@ button:disabled { opacity: 0.4; cursor: default; }
     .sidebar-head {
         display: flex;
         align-items: center;
-        height: 3.5rem;
+        /* min-height: a large system font size wraps the brand, and the head grows with it. */
+        min-height: 3.5rem;
         padding: 0 1rem;
         border-bottom: 2px solid var(--accent);
         background: linear-gradient(135deg, #1a1a1a 0%, #2a2a2a 100%);

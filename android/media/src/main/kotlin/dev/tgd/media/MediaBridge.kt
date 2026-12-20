@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
+import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -15,9 +16,17 @@ import androidx.activity.OnBackPressedCallback
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaBrowser
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -27,29 +36,84 @@ import org.json.JSONObject
  * `crates/app/src/android/bridge.rs`, ADR 20261220-17 "Spike findings"). manganis constructs it with the
  * activity; every function is an instance method taking and returning strings (or a `Long`).
  *
- * It drives the same [PlaybackService] the car uses, through a [MediaController], so the phone and TV get
- * the system media controls, the TV remote's media keys and playback with the screen off. The UI browses
- * the same [BrowseTree] and signs in through the same [TgdRepository], so ids and credentials are shared.
+ * It drives the same [PlaybackService] the car uses, through a [MediaBrowser], so the phone and TV get
+ * the system media controls, the TV remote's media keys and playback with the screen off. The service runs
+ * in its own process (`:playback`): this activity's process exits whenever the activity is destroyed (tao's
+ * event loop ends with `process::exit`), and playback outlives it. So nothing here touches the credentials
+ * or the Rust client: the UI browses the service's [BrowseTree] through the library session and signs in
+ * and out with [PlaybackService]'s custom commands.
  *
  * Rules for the Rust side:
  * - Nothing here throws: a JNI call that throws would leave an exception pending in Rust's JNI env.
  *   Failures come back as JSON `{"ok":false,"message":…}`.
- * - [signInForDevelopment], [startupSignIn] and [children] block on the network: call them off the UI thread.
- * - The rest returns at once. A [MediaController] lives on the main thread, so commands are posted there
+ * - [isSignedIn], [signInForDevelopment], [startupSignIn], [signOut], [children] and [restoredUiState] block
+ *   (on the service, and through it on the network): call them off the UI thread.
+ * - The rest returns at once. A [MediaBrowser] lives on the main thread, so commands are posted there
  *   and [state] reads a snapshot a [Player.Listener] keeps current.
  */
 class MediaBridge(private val activity: Activity) {
-    private val repo = TgdRepository.get(activity)
-    private var controller: ListenableFuture<MediaController>? = null
+    private var controller: ListenableFuture<MediaBrowser>? = null
     private var back: OnBackPressedCallback? = null
 
     @Volatile private var snapshot = Snapshot()
 
+    /** The UI's own state (its place in the tree), kept across the system dropping the activity. */
+    @Volatile private var uiState = ""
+    @Volatile private var restored: String? = null
+    private val started = CountDownLatch(1)
+
     init {
         activity.runOnUiThread {
-            connect()
-            keepClearOfSystemBars()
+            try {
+                connect()
+                keepClearOfSystemBars()
+                followFontScale()
+                keepUiState()
+            } finally {
+                started.countDown()
+            }
         }
+    }
+
+    /**
+     * The page's text follows the system font size, as `sp` does in a native app: the WebView's text zoom.
+     * The WebView takes the font size only when it is created, and the activity keeps font-size changes itself
+     * (configChanges), so every change is passed on here.
+     */
+    private fun followFontScale() {
+        applyFontScale(activity.resources.configuration.fontScale)
+        (activity as? ComponentActivity)?.addOnConfigurationChangedListener { applyFontScale(it.fontScale) }
+    }
+
+    private fun applyFontScale(scale: Float) {
+        val zoom = if (scale.isFinite() && scale > 0f) Math.round(scale * 100) else 100
+        findWebView(activity.window.decorView)?.settings?.textZoom = zoom
+    }
+
+    /** Saves [uiState] with the activity's state, and takes the state saved before the system dropped it. */
+    private fun keepUiState() {
+        val registry = (activity as? ComponentActivity)?.savedStateRegistry ?: return
+        runCatching {
+            restored = registry.consumeRestoredStateForKey(UI_STATE)?.getString(UI_STATE)
+            registry.registerSavedStateProvider(UI_STATE) { Bundle().apply { putString(UI_STATE, uiState) } }
+        }
+    }
+
+    /** The UI's state to keep (JSON, the Rust side's business). Returns at once. */
+    fun saveUiState(state: String): String {
+        uiState = state
+        return "ok"
+    }
+
+    /**
+     * The state [saveUiState] kept before the system dropped the activity, once; "" on a fresh start.
+     * Blocks until the bridge has started.
+     */
+    fun restoredUiState(): String = guard {
+        started.await(5, TimeUnit.SECONDS)
+        val state = restored.orEmpty()
+        restored = null
+        state
     }
 
     /**
@@ -79,8 +143,10 @@ class MediaBridge(private val activity: Activity) {
     /** The spike's round trip: proves the module, the service and Media3 are wired. */
     fun ping(msg: String): String = "kotlin got: $msg, media3 ${androidx.media3.common.MediaLibraryInfo.VERSION}"
 
-    /** Whether the media service has a sign-in to play with. */
-    fun isSignedIn(): String = guard { repo.credentials.isSignedIn.toString() }
+    /** Whether the media service has a sign-in to play with. Blocks. */
+    fun isSignedIn(): String = guard {
+        appCommand(PlaybackService.COMMAND_STATUS).getBoolean(PlaybackService.KEY_SIGNED_IN).toString()
+    }
 
     /** "true" when Android runs this as a TV app (Google TV): the UI switches to its 10-foot layout. */
     fun isTelevision(): String = guard {
@@ -99,11 +165,12 @@ class MediaBridge(private val activity: Activity) {
     fun signInForDevelopment(server: String, token: String, drive: String): String = json {
         if (!isDebuggable()) return@json fail("The development sign-in is only in debug builds.")
         if (server.isBlank() || token.isBlank()) return@json fail("Server URL and token are both needed.")
-        repo.credentials.signInForDevelopment(server.trim(), token.trim(), drive.trim().ifEmpty { null })
-        repo.reset()
-        val library = repo.loadLibrary(force = true)
-        PlaybackService.signInChanged()
-        ok().put("message", "Signed in: ${library.sets.size} sets, ${library.playableTrackCount} playable tracks.")
+        val args = Bundle().apply {
+            putString(PlaybackService.KEY_SERVER, server)
+            putString(PlaybackService.KEY_TOKEN, token)
+            putString(PlaybackService.KEY_DRIVE, drive)
+        }
+        reply(appCommand(PlaybackService.COMMAND_SIGN_IN_FOR_DEVELOPMENT, args))
     }
 
     /**
@@ -122,12 +189,7 @@ class MediaBridge(private val activity: Activity) {
     }
 
     /** Forgets this device's sign-in and stops playback. Blocks (the server revokes a device session). */
-    fun signOut(): String = json {
-        onController { it.stop(); it.clearMediaItems() }
-        repo.signOut()
-        PlaybackService.signInChanged()
-        ok()
-    }
+    fun signOut(): String = json { reply(appCommand(PlaybackService.COMMAND_SIGN_OUT)) }
 
     /**
      * A browse node's children as `{"ok":true,"items":[{id,title,subtitle,browsable,playable,durationMs}]}`.
@@ -135,9 +197,15 @@ class MediaBridge(private val activity: Activity) {
      * `{"ok":false,"signedOut":true}` when there is no usable sign-in. Blocks on the first load of the collection.
      */
     fun children(parentId: String): String = json {
-        if (!repo.credentials.isSignedIn) return@json fail("Not signed in.").put("signedOut", true)
-        val items = BrowseTree.children(parentId, repo.loadLibrary(), repo.recent.all())
-            ?: return@json fail("Nothing at $parentId.")
+        val result: LibraryResult<com.google.common.collect.ImmutableList<MediaItem>> =
+            onBrowser(LIBRARY_TIMEOUT_S) { it.getChildren(parentId, 0, Int.MAX_VALUE, null) }
+        if (result.resultCode == SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED) {
+            return@json fail("Not signed in.").put("signedOut", true)
+        }
+        val items = result.value
+        if (result.resultCode != LibraryResult.RESULT_SUCCESS || items == null) {
+            return@json fail(result.sessionError?.message ?: "Nothing at $parentId.")
+        }
         val array = JSONArray()
         for (item in items) {
             val m = item.mediaMetadata
@@ -254,12 +322,21 @@ class MediaBridge(private val activity: Activity) {
     )
 
     /** Main thread only. */
-    private fun connect(): ListenableFuture<MediaController> {
-        controller?.let { return it }
-        val future = MediaController.Builder(
+    private fun connect(): ListenableFuture<MediaBrowser> {
+        controller?.let { current ->
+            // A browser whose service went away (its process died) is useless: connect again.
+            val gone = current.isDone && runCatching { !current.get().isConnected }.getOrDefault(true)
+            if (!gone) return current
+            MediaController.releaseFuture(current)
+        }
+        val future = MediaBrowser.Builder(
             activity,
             SessionToken(activity, ComponentName(activity, PlaybackService::class.java)),
-        ).buildAsync()
+        ).setListener(object : MediaBrowser.Listener {
+            override fun onDisconnected(controller: MediaController) {
+                snapshot = snapshot.copy(connected = false, playing = false)
+            }
+        }).buildAsync()
         controller = future
         future.addListener({
             val c = runCatching { future.get() }.getOrNull() ?: return@addListener
@@ -292,6 +369,48 @@ class MediaBridge(private val activity: Activity) {
         )
     }
 
+    /**
+     * Calls the browser on the main thread, once it is connected, and waits here for the answer. Not on the
+     * main thread: the answer arrives there.
+     */
+    private fun <T> onBrowser(timeoutS: Long, call: (MediaBrowser) -> ListenableFuture<T>): T {
+        val pending = SettableFuture.create<ListenableFuture<T>>()
+        activity.runOnUiThread {
+            try {
+                val future = connect()
+                future.addListener({
+                    try {
+                        pending.set(call(future.get()))
+                    } catch (e: Throwable) {
+                        pending.setException(e)
+                    }
+                }, activity.mainExecutor)
+            } catch (e: Throwable) {
+                pending.setException(e)
+            }
+        }
+        return pending.get(CONNECT_TIMEOUT_S, TimeUnit.SECONDS).get(timeoutS, TimeUnit.SECONDS)
+    }
+
+    /** Sends one of [PlaybackService.APP_COMMANDS] and waits for its reply's extras. */
+    private fun appCommand(action: String, args: Bundle = Bundle.EMPTY): Bundle {
+        val result = onBrowser(LIBRARY_TIMEOUT_S) { it.sendCustomCommand(SessionCommand(action, Bundle.EMPTY), args) }
+        if (result.resultCode != SessionResult.RESULT_SUCCESS) {
+            return Bundle().apply {
+                putBoolean(PlaybackService.KEY_OK, false)
+                putString(PlaybackService.KEY_MESSAGE, result.sessionError?.message ?: "The media service refused ($action).")
+            }
+        }
+        return result.extras
+    }
+
+    /** A command's reply as the JSON the Rust side reads. */
+    private fun reply(extras: Bundle): JSONObject {
+        val ok = extras.getBoolean(PlaybackService.KEY_OK)
+        val message = extras.getString(PlaybackService.KEY_MESSAGE).orEmpty()
+        return JSONObject().put("ok", ok).put("message", message).put("signedOut", !ok && message == "Not signed in.")
+    }
+
     /** Runs [action] on the controller, on the main thread, once it is connected. */
     private fun onController(action: (MediaController) -> Unit) {
         activity.runOnUiThread {
@@ -322,6 +441,13 @@ class MediaBridge(private val activity: Activity) {
     private fun isDebuggable(): Boolean = (activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
     private fun ok() = JSONObject().put("ok", true)
+
+    private companion object {
+        const val UI_STATE = "dev.tgd.media.ui_state"
+        const val CONNECT_TIMEOUT_S = 15L
+        // The first load of the collection reads it from Drive.
+        const val LIBRARY_TIMEOUT_S = 120L
+    }
 
     private fun fail(message: String) = JSONObject().put("ok", false).put("message", message)
 
