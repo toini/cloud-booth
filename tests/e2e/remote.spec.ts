@@ -18,6 +18,60 @@ const OTHER_USER_TOKEN = 'other-user-token';
 
 type Device = { context: BrowserContext; page: Page; frames: string[] };
 
+// The ASP.NET host speaks SignalR on the hub; crates/server speaks plain JSON
+// frames on a WebSocket (docs/specs/remote-protocol.md, ADR 20261220-17 §4).
+// A hand-built client speaks whichever the server under test does.
+const RUST = process.env.E2E_SERVER === 'rust';
+
+type HubClient = {
+  invoke(method: 'Join' | 'Send', arg: unknown): Promise<any>;
+  stop(): Promise<void>;
+};
+
+/** Connects to the hub with `ticket`, sending `origin`; rejects when the hub refuses. */
+async function hubClient(ticket: string, origin: string): Promise<HubClient> {
+  if (!RUST) {
+    const hub = new signalR.HubConnectionBuilder()
+      .withUrl(`${ORIGIN}/api/remote/hub`, {
+        skipNegotiation: true,
+        transport: signalR.HttpTransportType.WebSockets,
+        accessTokenFactory: () => ticket,
+        headers: { Origin: origin },
+      })
+      .configureLogging(signalR.LogLevel.None)
+      .build();
+    await hub.start();
+    return { invoke: (method, arg) => hub.invoke(method, arg), stop: () => hub.stop() };
+  }
+
+  const url = `${ORIGIN.replace(/^http/, 'ws')}/api/remote/hub?access_token=${encodeURIComponent(ticket)}`;
+  // Node's WebSocket (undici) takes extra request headers in its second argument.
+  const ws = new WebSocket(url, { headers: { Origin: origin } } as any);
+  await new Promise<void>((resolve, reject) => {
+    ws.onopen = () => resolve();
+    ws.onerror = () => reject(new Error('refused'));
+    ws.onclose = () => reject(new Error('refused'));
+  });
+  const waiting = new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void }>();
+  ws.onmessage = (e) => {
+    const frame = JSON.parse(String(e.data));
+    const w = frame.id ? waiting.get(frame.id) : undefined;
+    if (!w) return;
+    waiting.delete(frame.id);
+    if (frame.type === 'Error') w.reject(new Error(frame.data?.message ?? 'hub error'));
+    else w.resolve(frame.data);
+  };
+  let next = 0;
+  return {
+    invoke: (method, arg) => new Promise((resolve, reject) => {
+      const id = String(++next);
+      waiting.set(id, { resolve, reject });
+      ws.send(JSON.stringify({ type: method, id, data: arg }));
+    }),
+    stop: async () => ws.close(),
+  };
+}
+
 type DeviceOptions = {
   name: string;
   token?: string;
@@ -174,16 +228,7 @@ test.describe('remote control', () => {
     });
     expect(ticket.ok()).toBe(true);
     const { ticket: t } = await ticket.json();
-    const hub = new signalR.HubConnectionBuilder()
-      .withUrl(`${ORIGIN}/api/remote/hub`, {
-        skipNegotiation: true,
-        transport: signalR.HttpTransportType.WebSockets,
-        accessTokenFactory: () => t,
-        headers: { Origin: ORIGIN },
-      })
-      .configureLogging(signalR.LogLevel.None)
-      .build();
-    await hub.start();
+    const hub = await hubClient(t, ORIGIN);
     const room = await hub.invoke('Join', { deviceId: 'x', tabId: 'y', name: 'crafted' });
     expect(room.snapshot).toBeNull();
     expect(room.devices.map((d) => d.name)).not.toContain('Laptop · Chrome');
@@ -206,16 +251,7 @@ test.describe('remote control', () => {
     })).status()).toBe(403);
 
     const tryHub = async (ticket: string, origin: string) => {
-      const hub = new signalR.HubConnectionBuilder()
-        .withUrl(`${ORIGIN}/api/remote/hub`, {
-          skipNegotiation: true,
-          transport: signalR.HttpTransportType.WebSockets,
-          accessTokenFactory: () => ticket,
-          headers: { Origin: origin },
-        })
-        .configureLogging(signalR.LogLevel.None)
-        .build();
-      try { await hub.start(); await hub.stop(); return 'connected'; } catch { return 'refused'; }
+      try { const hub = await hubClient(ticket, origin); await hub.stop(); return 'connected'; } catch { return 'refused'; }
     };
     const good = (await (await request.post('/api/remote/ticket', {
       headers: { Authorization: `Bearer ${FAKE_TOKEN}`, Origin: ORIGIN },

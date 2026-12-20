@@ -1,4 +1,4 @@
-//! `fetch` with a Bearer token, for the Drive API. The token always goes in the
+//! `fetch` with a Bearer token, for the Drive API and our own endpoints. The token always goes in the
 //! header, never in the URL: a query parameter lands in logs and history.
 
 use wasm_bindgen::JsCast;
@@ -28,8 +28,18 @@ impl Response {
 /// GET `url` with `Authorization: Bearer <token>`. `Err` is a network failure
 /// (no answer at all), carrying the browser's message.
 pub async fn get(url: &str, token: &str) -> Result<Response, String> {
+    send("GET", url, token).await
+}
+
+/// POST `url`, empty body, with `Authorization: Bearer <token>`. Same-origin, so
+/// the browser adds the `Origin` header the server checks.
+pub async fn post(url: &str, token: &str) -> Result<Response, String> {
+    send("POST", url, token).await
+}
+
+async fn send(method: &str, url: &str, token: &str) -> Result<Response, String> {
     let init = web_sys::RequestInit::new();
-    init.set_method("GET");
+    init.set_method(method);
     let headers = web_sys::Headers::new().map_err(|e| browser::js_error_text(&e))?;
     headers
         .set("Authorization", &format!("Bearer {token}"))

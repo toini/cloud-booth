@@ -1,5 +1,5 @@
-//! `Components/PlayerBar.razor`. Wave 1: never remote, never casting, so the
-//! remote strip and the Cast output label are not rendered.
+//! `Components/PlayerBar.razor`: the same buttons drive this browser, its TV, or
+//! (as a remote, ADR 20261018-63 §4.1) another device of the same account.
 
 use dioxus::prelude::*;
 use tgd_core::models::track_time;
@@ -17,6 +17,14 @@ fn buffer_title(b: &BufferStatus) -> String {
             (b.fraction * 100.0) as i32
         ),
         _ => "Streaming (too large to keep on this device)".to_owned(),
+    }
+}
+
+fn source_name(source: &str) -> &str {
+    if source == "bandcamp" {
+        "Bandcamp"
+    } else {
+        source
     }
 }
 
@@ -60,13 +68,44 @@ pub fn PlayerBar() -> Element {
         0.0
     };
     let play_label = if playing { "Pause" } else { "Play" };
+    let is_remote = player::is_remote();
+    let casting = player::is_casting();
+    let remote_problem = if player::remote_needs_sign_in() {
+        Some("it needs you to sign in again there")
+    } else if player::remote_blocked() {
+        Some("it needs a click there before it can play")
+    } else {
+        None
+    };
+    let bar_class = format!(
+        "player-bar {} {}",
+        if preview { "previewing" } else { "" },
+        if is_remote { "remote" } else { "" }
+    );
 
     rsx! {
         div {
-            class: if preview { "player-bar previewing " } else { "player-bar  " },
-            "data-remote": "false",
+            class: "{bar_class}",
+            "data-remote": if is_remote { "true" } else { "false" },
             role: "region",
             aria_label: "Now playing",
+            if is_remote {
+                // The Spotify-style strip: this bar is a remote for another device.
+                div {
+                    class: if remote_problem.is_some() { "player-remote-strip warning" } else { "player-remote-strip " },
+                    "data-remote-strip": "",
+                    role: "status",
+                    span { aria_hidden: "true", "▶" }
+                    " Playing on "
+                    strong { "data-remote-device": "", {player::remote_device_name().unwrap_or_default()} }
+                    if let Some(tv) = player::remote_cast_device_name() {
+                        span { class: "player-remote-cast", " → {tv}" }
+                    }
+                    if let Some(problem) = remote_problem {
+                        span { class: "player-remote-problem", "data-remote-problem": "", " · {problem}" }
+                    }
+                }
+            }
             div { class: "player-transport",
                 button {
                     class: "player-step",
@@ -151,6 +190,22 @@ pub fn PlayerBar() -> Element {
                         }
                     }
                     {player::current_title().unwrap_or_else(|| "…".to_owned())}
+                    if casting {
+                        span { class: "player-output",
+                            "▶ {player::cast_device_name().unwrap_or_else(|| \"TV\".to_owned())}"
+                        }
+                    }
+                    if let Some(ext) = file.as_ref().and_then(|f| f.external.clone()) {
+                        span {
+                            class: "player-output",
+                            "data-player-source": "{ext.source}",
+                            title: "A Discover preview, streamed from {source_name(&ext.source)}",
+                            "{source_name(&ext.source)}"
+                            if let Some(label) = ext.label {
+                                " · {label}"
+                            }
+                        }
+                    }
                     if let Some(range) = range.clone().filter(|_| preview) {
                         span {
                             class: "player-preview-range",
@@ -166,6 +221,7 @@ pub fn PlayerBar() -> Element {
                     Waveform {
                         file: RowRef(file),
                         url: player::current_url(),
+                        casting,
                         range: if preview { range.clone() } else { None },
                     }
                 } else {
@@ -231,11 +287,12 @@ pub fn PlayerBar() -> Element {
                         r#type: "checkbox",
                         checked: player::continuous_play(),
                         "data-continuous-play": "",
+                        disabled: is_remote,
                         onchange: move |e: Event<FormData>| player::set_continuous_play(e.checked()),
                     }
                     "Continuous"
                 }
-                if preview {
+                if preview && !is_remote {
                     button {
                         class: "player-preview-stop",
                         "data-stop-preview": "",

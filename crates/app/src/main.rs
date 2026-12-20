@@ -32,12 +32,16 @@ fn App() -> Element {
     let errors = use_signal(|| 0_u64);
     let player = use_signal(|| 0_u64);
     let collection = use_signal(|| 0_u64);
+    let cast = use_signal(|| 0_u64);
+    let remote = use_signal(|| 0_u64);
     let route = use_signal(router::current);
     use_hook(move || {
         notify::install(notify::Revisions {
             errors,
             player,
             collection,
+            cast,
+            remote,
             route,
         });
         router::install();

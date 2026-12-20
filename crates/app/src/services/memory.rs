@@ -13,7 +13,12 @@ use tgd_core::models::playable_item::is_discover_id;
 
 use crate::browser;
 use crate::js;
-use crate::services::{auth, drive, player};
+use crate::services::{auth, drive, player, remote};
+
+/// The TV's position never reaches the local element, so it is saved from here.
+const CAST_SAVE_INTERVAL_MS: f64 = 5000.0;
+/// How long the restore waits for the remote room's first roster.
+const ROOM_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
 const VERSION: i32 = 1;
 
@@ -36,6 +41,7 @@ pub struct Snapshot {
 struct State {
     remembered_id: Option<String>,
     restore_done: bool,
+    last_cast_save: f64,
 }
 
 thread_local! {
@@ -48,6 +54,10 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
 
 /// The player's `Changed` event.
 pub fn on_player_changed() {
+    // Another device's playback is that device's to remember (ADR 20261018-63 §5.5).
+    if player::is_remote() {
+        return;
+    }
     let id = player::current_file_id();
 
     // A Discover preview's stream URL expires; a reload brings back the last
@@ -58,7 +68,9 @@ pub fn on_player_changed() {
 
     let Some(id) = id else {
         // Stopped: nothing was playing, so a reload should bring nothing back.
-        if with(|s| s.remembered_id.take()).is_some() {
+        // A Cast session without media also reads as none, and must not wipe
+        // the local track's record.
+        if !player::is_casting() && with(|s| s.remembered_id.take()).is_some() {
             let _ = js::remember_forget_playback();
         }
         return;
@@ -77,6 +89,21 @@ pub fn on_player_changed() {
             saved_at: browser::epoch_ms() as i64,
         };
         remember(&snapshot, false);
+        return;
+    }
+
+    if player::is_casting() {
+        let now = browser::epoch_ms();
+        let due = with(|s| {
+            let due = now - s.last_cast_save >= CAST_SAVE_INTERVAL_MS;
+            if due {
+                s.last_cast_save = now;
+            }
+            due
+        });
+        if due {
+            let _ = js::remember_save_position(player::current_time());
+        }
     }
 }
 
@@ -136,6 +163,17 @@ pub async fn restore() {
         }
         // Token rejected: the page's own load handles sign-in. Keep the record.
         Err(_) => return,
+    }
+
+    // While another device is playing, this tab is its remote: cueing this
+    // browser's own last track would turn it into a second player instead.
+    if remote::enabled()
+        && remote::wait_for_room(ROOM_WAIT).await.is_some()
+        && remote::remote_snapshot().is_some()
+    {
+        with(|s| s.restore_done = true);
+        browser::log("[PlaybackMemory] another device is playing; not restoring");
+        return;
     }
 
     with(|s| s.restore_done = true);

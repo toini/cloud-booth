@@ -1,10 +1,11 @@
 //! `Components/Waveform.razor`: the player bar's waveform, drawn by
 //! `waveform.js` (wavesurfer) over the player's own media element.
 //!
-//! Wave 1: no Cast, so the casting branches of the .NET component (peaks from
-//! the cache only, the cursor following the TV) are not here.
+//! While casting there is no media element to follow: only peaks already in
+//! the cache are drawn ("this browser never fetches the audio while casting"),
+//! and the cursor follows the TV's position ticks.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use dioxus::prelude::*;
@@ -14,6 +15,7 @@ use wasm_bindgen::{JsCast, JsValue};
 
 use crate::browser;
 use crate::js::{self, DotNetRef};
+use crate::notify;
 use crate::services::player::{self, RowRef};
 use crate::services::{auth, drive_audio, errors};
 
@@ -52,11 +54,17 @@ fn container() -> Option<JsValue> {
 }
 
 #[component]
-pub fn Waveform(file: RowRef, url: Option<String>, range: Option<PreviewRange>) -> Element {
+pub fn Waveform(
+    file: RowRef,
+    url: Option<String>,
+    #[props(default)] casting: bool,
+    range: Option<PreviewRange>,
+) -> Element {
     let mut view = use_signal(View::default);
     let load_key = format!(
-        "{}|False|{}|{}",
+        "{}|{}|{}|{}",
         file.0.drive_file_id,
+        if casting { "True" } else { "False" },
         range
             .as_ref()
             .map(|r| r.start.to_string())
@@ -82,6 +90,22 @@ pub fn Waveform(file: RowRef, url: Option<String>, range: Option<PreviewRange>) 
         }))
     });
 
+    // While casting, the cursor follows the TV's ~1 s position ticks.
+    let last_cast_second = use_hook(|| Rc::new(Cell::new(i64::MIN)));
+    use_effect(use_reactive!(|casting| {
+        notify::watch_player();
+        if !casting || !view.peek().mounted {
+            return;
+        }
+        let time = player::current_time();
+        #[allow(clippy::cast_possible_truncation)]
+        let second = time as i64;
+        if second != last_cast_second.get() {
+            last_cast_second.set(second);
+            let _ = js::waveform_set_time(time);
+        }
+    }));
+
     use_drop(|| {
         let _ = js::waveform_cancel_sampling();
         let _ = js::waveform_destroy();
@@ -104,6 +128,7 @@ pub fn Waveform(file: RowRef, url: Option<String>, range: Option<PreviewRange>) 
             load(
                 entry,
                 url,
+                casting,
                 range,
                 callbacks,
                 key_for_effect,
@@ -137,9 +162,11 @@ pub fn Waveform(file: RowRef, url: Option<String>, range: Option<PreviewRange>) 
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn load(
     file: Rc<FileEntry>,
     url: String,
+    casting: bool,
     range: Option<PreviewRange>,
     callbacks: Rc<DotNetRef>,
     key: String,
@@ -156,12 +183,23 @@ async fn load(
     // A WAV's peaks can arrive slowly, read by read over the network, so its
     // markers go up at once on a flat line and the picture fills in as the
     // reads land (waveform.js draws them live).
-    let progressive = drive_audio::is_uncompressed(&file);
-    if progressive && !mount(&file, &flat(), duration, range.as_ref(), &callbacks, view).await {
+    let progressive = !casting && drive_audio::is_uncompressed(&file);
+    if progressive
+        && !mount(
+            &file,
+            &flat(),
+            duration,
+            casting,
+            range.as_ref(),
+            &callbacks,
+            view,
+        )
+        .await
+    {
         return;
     }
 
-    let peaks = match peaks(&file, &url, &callbacks, view).await {
+    let peaks = match peaks(&file, &url, casting, &callbacks, view).await {
         Ok(p) => p,
         Err(message) => {
             // The track changed meanwhile, which also aborts its sampling.
@@ -198,7 +236,16 @@ async fn load(
         view.with_mut(|v| v.mounted = true);
     } else {
         let peaks = peaks.unwrap_or_else(flat);
-        let mounted = mount(&file, &peaks, duration, range.as_ref(), &callbacks, view).await;
+        let mounted = mount(
+            &file,
+            &peaks,
+            duration,
+            casting,
+            range.as_ref(),
+            &callbacks,
+            view,
+        )
+        .await;
         view.with_mut(|v| v.mounted = mounted);
     }
 }
@@ -208,13 +255,18 @@ async fn mount(
     file: &FileEntry,
     peaks: &JsValue,
     duration: f64,
+    casting: bool,
     range: Option<&PreviewRange>,
     callbacks: &DotNetRef,
     mut view: Signal<View>,
 ) -> bool {
     let result: Result<(), String> = async {
-        let media = player::media_element();
-        if media.is_null() || media.is_undefined() {
+        let media = if casting {
+            JsValue::NULL
+        } else {
+            player::media_element()
+        };
+        if !casting && (media.is_null() || media.is_undefined()) {
             return Err("no media element to attach to".to_owned());
         }
         let container = container().ok_or_else(|| "no waveform container".to_owned())?;
@@ -237,8 +289,11 @@ async fn mount(
             &file.drive_file_id,
         )
         .await
-        .map(|_| ())
-        .map_err(|e| browser::js_error_text(&e))
+        .map_err(|e| browser::js_error_text(&e))?;
+        if casting {
+            let _ = js::waveform_set_time(player::current_time());
+        }
+        Ok(())
     }
     .await;
     match result {
@@ -257,9 +312,21 @@ async fn mount(
 async fn peaks(
     file: &FileEntry,
     url: &str,
+    casting: bool,
     callbacks: &DotNetRef,
     mut view: Signal<View>,
 ) -> Result<Option<JsValue>, String> {
+    if casting {
+        view.with_mut(|v| v.source = Some("cache"));
+        let cached = js::waveform_cached_peaks(&file.drive_file_id)
+            .await
+            .ok()
+            .filter(|p| !p.is_null() && !p.is_undefined());
+        if cached.is_none() {
+            view.with_mut(|v| v.notice = Some("Markers only while casting".to_owned()));
+        }
+        return Ok(cached);
+    }
     if drive_audio::is_uncompressed(file) {
         view.with_mut(|v| {
             v.source = Some("range");

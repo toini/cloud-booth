@@ -116,6 +116,60 @@ extern "C" {
     pub async fn idb_remove(key: &str) -> Result<JsValue, JsValue>;
 }
 
+#[wasm_bindgen(module = "/src/glue.js")]
+extern "C" {
+    #[wasm_bindgen(catch)]
+    pub fn cast_init(dotnet: &JsValue) -> Result<(), JsValue>;
+    #[wasm_bindgen(catch)]
+    pub async fn cast_connect() -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(catch)]
+    pub fn cast_disconnect() -> Result<(), JsValue>;
+    #[wasm_bindgen(catch)]
+    pub async fn cast_load(
+        file_id: &str,
+        url: &str,
+        content_type: &str,
+        title: &str,
+        artist: &str,
+        start_time: f64,
+    ) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(catch)]
+    pub async fn cast_mint_ticket(
+        file_id: &str,
+        token: &str,
+        token_expires_at: JsValue,
+    ) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(catch)]
+    pub async fn cast_renew_ticket(
+        ticket: &str,
+        renew_key: &str,
+        token: &str,
+        token_expires_at: JsValue,
+    ) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(catch)]
+    pub fn cast_revoke_ticket(ticket: &str, renew_key: &str) -> Result<(), JsValue>;
+    #[wasm_bindgen(catch)]
+    pub fn cast_play_or_pause() -> Result<(), JsValue>;
+    #[wasm_bindgen(catch)]
+    pub fn cast_stop() -> Result<(), JsValue>;
+    #[wasm_bindgen(catch)]
+    pub fn cast_seek(seconds: f64) -> Result<(), JsValue>;
+}
+
+#[wasm_bindgen(module = "/src/glue.js")]
+extern "C" {
+    #[wasm_bindgen(catch)]
+    pub fn remote_is_enabled() -> Result<bool, JsValue>;
+    #[wasm_bindgen(catch)]
+    pub fn remote_set_enabled(on: bool) -> Result<(), JsValue>;
+    #[wasm_bindgen(catch)]
+    pub fn remote_identity() -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(catch)]
+    pub fn remote_watch_visibility(dotnet: &JsValue) -> Result<bool, JsValue>;
+    #[wasm_bindgen(catch)]
+    pub fn remote_idle_timeouts() -> Result<JsValue, JsValue>;
+}
+
 /// Why calling a `window` function failed.
 #[derive(Debug)]
 pub enum CallError {
@@ -220,4 +274,10 @@ pub fn object(pairs: &[(&str, JsValue)]) -> JsValue {
 #[must_use]
 pub fn opt_f64(v: Option<f64>) -> JsValue {
     v.map_or(JsValue::NULL, JsValue::from_f64)
+}
+
+/// A JS value as a serde type, through JSON.
+pub fn from_js<T: serde::de::DeserializeOwned>(value: &JsValue) -> Option<T> {
+    let text = js_sys::JSON::stringify(value).ok()?.as_string()?;
+    serde_json::from_str(&text).ok()
 }

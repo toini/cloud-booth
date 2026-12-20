@@ -12,6 +12,8 @@ pub struct Revisions {
     pub errors: Signal<u64>,
     pub player: Signal<u64>,
     pub collection: Signal<u64>,
+    pub cast: Signal<u64>,
+    pub remote: Signal<u64>,
     pub route: Signal<String>,
 }
 
@@ -49,6 +51,28 @@ pub fn player_changed() {
 
 pub fn collection_changed() {
     bump(|r| r.collection);
+}
+
+pub fn cast_changed() {
+    bump(|r| r.cast);
+}
+
+pub fn remote_changed() {
+    bump(|r| r.remote);
+}
+
+/// Subscribes the calling component to the Cast session.
+pub fn watch_cast() {
+    if let Some(r) = revisions() {
+        let _ = (r.cast)();
+    }
+}
+
+/// Subscribes the calling component to the remote-control room.
+pub fn watch_remote() {
+    if let Some(r) = revisions() {
+        let _ = (r.remote)();
+    }
 }
 
 /// Subscribes the calling component (or memo) to the error list.

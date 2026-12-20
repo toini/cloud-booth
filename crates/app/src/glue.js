@@ -11,6 +11,8 @@ const urls = {
     waveform: '/waveform.js',
     remember: '/remember.js',
     idb: '/idb-cache.js',
+    cast: '/cast.js',
+    remote: '/remote.js',
 };
 const m = {};
 
@@ -63,3 +65,22 @@ export const remember_save_position = (s) => mod('remember').savePlaybackPositio
 export const idb_get = (key) => mod('idb').get(key);
 export const idb_set = (key, bytes) => mod('idb').set(key, bytes);
 export const idb_remove = (key) => mod('idb').remove(key);
+
+export const cast_init = (d) => mod('cast').init(d);
+export const cast_connect = () => mod('cast').connect();
+export const cast_disconnect = () => mod('cast').disconnect();
+export const cast_load = (id, url, contentType, title, artist, start) =>
+    mod('cast').load(id, url, contentType, title, artist, start);
+export const cast_mint_ticket = (id, token, expiresAt) => mod('cast').mintTicket(id, token, expiresAt);
+export const cast_renew_ticket = (ticket, renewKey, token, expiresAt) =>
+    mod('cast').renewTicket(ticket, renewKey, token, expiresAt);
+export const cast_revoke_ticket = (ticket, renewKey) => mod('cast').revokeTicket(ticket, renewKey);
+export const cast_play_or_pause = () => mod('cast').playOrPause();
+export const cast_stop = () => mod('cast').stop();
+export const cast_seek = (s) => mod('cast').seek(s);
+
+export const remote_is_enabled = () => mod('remote').isEnabled();
+export const remote_set_enabled = (on) => mod('remote').setEnabled(on);
+export const remote_identity = () => mod('remote').identity();
+export const remote_watch_visibility = (d) => mod('remote').watchVisibility(d);
+export const remote_idle_timeouts = () => mod('remote').idleTimeouts();
