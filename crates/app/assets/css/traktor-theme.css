@@ -432,7 +432,9 @@ h1, h2, h3, h4, h5, h6 {
     cursor: pointer;
 }
 
-.player-toggle:hover { background: var(--cb-accent); border-color: var(--cb-accent); color: var(--cb-bg); }
+@media (hover: hover) {
+    .player-toggle:hover { background: var(--cb-accent); border-color: var(--cb-accent); color: var(--cb-bg); }
+}
 .player-toggle.playing { background: var(--cb-playing); border-color: var(--cb-accent-soft); color: var(--cb-bg); }
 
 .player-toggle .spinner {
@@ -626,4 +628,51 @@ h1, h2, h3, h4, h5, h6 {
     .error-banner { margin: 0.5rem 0.75rem 0; }
     .content { padding-top: 0.6rem; }
     .player-bar { padding: 0.5rem 0.75rem; gap: 0.7rem; }
+}
+
+/* A touch tablet in landscape (Tab S11, 1280px): three panes. The sidebar, the list, and the player as a
+   now-playing panel on the right in place of the bottom bar (docs/specs/ux-devices.md, "Tablet").
+   Desktop browsers (a fine pointer) keep the bottom bar. ---------------- */
+@media (min-width: 1100px) and (orientation: landscape) and (pointer: coarse) {
+    .page[b-layout] .sidebar[b-layout] { width: 210px; }
+
+    main[b-layout]:has(> .player-bar) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 19rem;
+        grid-auto-rows: min-content;
+        align-content: start;
+    }
+    main[b-layout]:has(> .player-bar) > * { grid-column: 1; }
+    main[b-layout]:has(> .player-bar) > .player-bar { grid-column: 2; grid-row: 1 / span 20; }
+
+    .player-bar {
+        position: sticky;
+        top: 0;
+        height: 100vh;
+        height: 100dvh;
+        margin-top: 0;
+        padding: 1.5rem 1.25rem;
+        flex-direction: column;
+        align-items: stretch;
+        justify-content: center;
+        gap: 1.25rem;
+        overflow-y: auto;
+        border-top: none;
+        border-left: 2px solid var(--cb-accent);
+        box-shadow: -6px 0 20px rgba(0, 0, 0, 0.4);
+    }
+    .player-bar > * { order: 3; }
+    .player-bar > .player-remote-strip { order: 0; }
+    .player-bar > .player-body { order: 1; flex: 0 0 auto; }
+    .player-bar > .player-time { order: 1; text-align: center; }
+    .player-bar > .player-transport { order: 2; justify-content: center; gap: 1rem; }
+
+    .player-title { font-size: 17px; white-space: normal; margin-bottom: 0.75rem; }
+    .player-time { font-size: 14px; }
+    .player-seek { height: 28px; }
+    .waveform, .waveform-canvas { height: 72px; }
+    .player-toggle { width: 64px; height: 64px; font-size: 20px; }
+    .player-step { width: 48px; height: 48px; font-size: 15px; }
+    .player-modes { align-items: center; font-size: 13px; }
+    .content { padding-bottom: 1.5rem; }
 }

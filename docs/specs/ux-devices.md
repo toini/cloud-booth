@@ -62,15 +62,18 @@ Cost: a new view and a `uiIdle` timer in `src/android/mod.rs`, and `PlayerState`
 
 Built: 48px hit targets; the sidebar plus list layout from 720px, both ways up.
 
-**Proposed: three panes in landscape, two in portrait.**
+**Built in the web layout: three panes in landscape.** A touch tablet at least 1100px wide in landscape
+(`pointer: coarse`, so desktop browsers keep the bottom bar) shows the sidebar at 210px, the list in the middle,
+and the player as a **now-playing panel** on the right, 19rem wide, in place of the bottom bar: the title in full,
+the waveform, a large seek bar and time, then 64px play and 48px previous and next. The panel is the same
+`.player-bar` element, laid out by CSS only, so its classes and ids are unchanged. It is in the web layout because the
+Android app is moving onto the shared web pages.
 
-- **Landscape (1280px).** The categories rail (Sets, Playlists, Recent) narrows to icons and labels at 12rem. The list
-  in the middle shows the level's children. A **now-playing panel** on the right, 22rem wide, takes the bottom player
-  bar's place: title, set, a large progress bar, transport and the up-next list.
-- **Portrait (800px).** The sidebar becomes a top tab row (Sets · Playlists · Recent), so the list gets the full width.
-  The player bar stays at the bottom.
+**Portrait (800px)** keeps two panes, the list at full width with the player bar at the bottom, and the sidebar as a
+drawer. The web sidebar holds the whole playlist tree, so the tab row first proposed for the Android app's three
+categories does not fit it.
 
-Cost: CSS plus a now-playing panel component, which can be the TV's Now Playing view in a narrower frame.
+The TV and the tablet show more at once than the phone; their layouts are not the phone's scaled up.
 
 ## Phone (S26)
 
@@ -96,7 +99,7 @@ Cost: a new view and a seekable progress bar (`bridge::seek` exists) in `src/and
 
 ## Colour schemes
 
-A scheme is one attribute: `<html data-theme="…">`. No attribute means `booth`. The saved choice is the
+A scheme is one attribute: `<html data-theme="…">`. No attribute means `traktor`, the default. The saved choice is the
 `localStorage` key `color-scheme:v1` on the web (there is no switcher in the UI yet), read before the first paint by
 `index.html`. The Android app has no saved choice: dx's WebView does not keep `localStorage` across an app restart, so
 it shows the default scheme; a per-device choice there needs storage on the Kotlin side (`MediaBridge`). Tokens are in [`crates/app/assets/css/schemes.css`](../../crates/app/assets/css/schemes.css), shared by both
@@ -115,18 +118,20 @@ surfaces:
 
 | Scheme | Character | Accent / playing |
 |---|---|---|
-| `booth` (default) | today's look: charcoal, GitHub-dark sidebar | orange `#ff6600` / orange |
-| `traktor` | Traktor-inspired: graphite greys, deck-A blue accent, deck-B orange for what plays. Colours only, no Native Instruments marks or assets | blue `#4ea6ea` / orange `#f39a2c` |
+| `booth` | the original look: charcoal, GitHub-dark sidebar | orange `#ff6600` / orange |
+| `traktor` (default) | Traktor-inspired: graphite greys, deck-A blue accent, deck-B orange for what plays. Colours only, no Native Instruments marks or assets | blue `#4ea6ea` / orange `#f39a2c` |
 | `neon` | club: near-black violet | magenta `#ff3d9a` / cyan `#22d3ee` |
 | `night` | true black for OLED and the car at night, low blue light | amber `#ffb000` / amber |
 | `daylight` | light, for a bright booth or a terrace | burnt orange `#c2410c` / same |
 
-`booth`'s token values are the literals the CSS had, so the default renders as before and the e2e colour assertions hold.
+`booth`'s token values are the literals the CSS had before schemes. Rating stars stay Traktor's orange `#ff6600` in every
+scheme, as the status colours stay fixed.
 The web CSS still has some greys of its own (`#1c2128`, `#2c3138` and a few more), so `daylight` is not complete on the web yet.
 
 ## Launcher icon
 
 An adaptive icon, `android/media/src/main/res/mipmap-anydpi-v26/cb_launcher.xml` (also the round icon Google TV shows
-under "Your apps"): an orange cloud holding a record on `#141414`, drawn on the 108dp grid inside the 66dp safe zone,
+under "Your apps"): a graphite record with a Traktor-blue label, a small cloud cut into the label and an orange tonearm, on `#151515`
+(the `traktor` scheme's colours; no cloud silhouette, which reads as SoundCloud's mark), drawn on the 108dp grid inside the 66dp safe zone,
 with a monochrome layer for themed icons. It has its own name because the generated app's `ic_launcher` would win over a library's.
 The TV banner (`tv_banner.png`) is unchanged.

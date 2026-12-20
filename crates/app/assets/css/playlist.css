@@ -319,10 +319,14 @@
     transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.play-button:hover:not(:disabled) {
-    background: var(--cb-accent);
-    border-color: var(--cb-accent);
-    color: var(--cb-bg);
+/* Only where a pointer can really hover: a touch screen keeps :hover on the last button tapped, which would
+   paint the playing button in the accent instead of --cb-playing. */
+@media (hover: hover) {
+    .play-button:hover:not(:disabled) {
+        background: var(--cb-accent);
+        border-color: var(--cb-accent);
+        color: var(--cb-bg);
+    }
 }
 
 .play-button.playing {
