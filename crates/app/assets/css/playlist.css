@@ -297,7 +297,7 @@
 }
 
 #playlist-table tbody tr.currently-playing td:first-child {
-    box-shadow: inset 3px 0 0 var(--cb-accent);
+    box-shadow: inset 3px 0 0 var(--cb-playing);
 }
 
 /* Play button ---------------------------------------------------------- */
@@ -326,7 +326,7 @@
 }
 
 .play-button.playing {
-    background: var(--cb-accent);
+    background: var(--cb-playing);
     border-color: var(--cb-accent-soft);
     color: var(--cb-bg);
 }

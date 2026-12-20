@@ -433,7 +433,7 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .player-toggle:hover { background: var(--cb-accent); border-color: var(--cb-accent); color: var(--cb-bg); }
-.player-toggle.playing { background: var(--cb-accent); border-color: var(--cb-accent-soft); color: var(--cb-bg); }
+.player-toggle.playing { background: var(--cb-playing); border-color: var(--cb-accent-soft); color: var(--cb-bg); }
 
 .player-toggle .spinner {
     width: 14px;
