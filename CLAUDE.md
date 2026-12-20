@@ -16,10 +16,11 @@ what is correct.
 | `crates/server` | axum server: the Drive and Cast stream proxies, auth (`tgd_session` cookie, device sessions), cast and remote tickets, the remote WebSocket hub, discover and crates endpoints, and static hosting of the web build |
 | `crates/app` | Dioxus UI, one codebase for web (WASM) and Android (phone, tablet, TV). `assets/` is its `public_dir` (the old wwwroot CSS and images, served at the root); `js/` holds the JS glue that stays (player, prefetch, cast, auth, SoundCloud widget, wavesurfer, remember, idb-cache, table-resize), copied unprocessed by `build-web.sh` to the URLs the e2e suite imports. `src/android/` is the Android app (Cloud Booth, `io.github.toini.cloudbooth`): its own small UI over `android/media`'s `MediaBridge`, because the web modules are bound to wasm-bindgen; `android/AndroidManifest.xml` replaces dx's template |
 | `crates/mobile-ffi` | UniFFI bindings over `core` plus an API client (device sign-in, the collection from Drive, cast-ticket stream URLs), for Kotlin. The one crate allowed `unsafe` (UniFFI's scaffolding). `scripts/build-mobile-ffi.sh` builds its `.so` for arm64-v8a, armeabi-v7a and x86_64 and its Kotlin bindings into `android/media/generated/` (gitignored) |
-| `android/media` | Kotlin Media3 `MediaLibraryService` (browse tree, ExoPlayer over cast tickets, search), shared by the phone, TV and car builds. Also the manganis FFI plugin `MediaBridge` for the Dioxus app (sign-in, browse, playback commands and state, Back), and the TV launcher entry and banner. Its `preBuild` runs `scripts/build-mobile-ffi.sh` |
+| `android/media` | Kotlin Media3 `MediaLibraryService` (browse tree, ExoPlayer over cast tickets, search), shared by the phone, TV and car builds. Also the manganis FFI plugin `MediaBridge` for the Dioxus app (sign-in, browse, playback commands and state, Back), and the TV launcher entry and banner. In that app the service runs in its own `:playback` process, because the UI's process exits with its activity; the UI reaches it only through a `MediaBrowser` and custom session commands. Its `preBuild` runs `scripts/build-mobile-ffi.sh` |
 | `patches/manganis` | manganis 0.7.10 with its 64-bit-only `compile_error!` removed, for 32-bit TVs (`[patch.crates-io]`, see its `PATCHED.md`) |
 | `android/automotive` | The Polestar 2 (AAOS) media app: no launcher activity, only a sign-in screen. `android/` is one Gradle project (wrapper committed) holding both modules |
 | `tests/e2e` | Playwright (plus `fake-google.mjs` and `fake-drive.mjs`, dev-only stand-ins for Google's OAuth and Drive APIs), the behaviour contract, with Google mocked at the network level. Three configs: default, `auth`, `remote` |
+| `.github/workflows/rust.yml` | CI on every pull request and on pushes to `master`: fmt, clippy (host, wasm32 and aarch64-linux-android for `crates/app`), tests, the web build with all three Playwright configs under `E2E_SERVER=rust`, the Android Gradle build and `build-android.sh`. Pins the Rust toolchain, dx and cargo-ndk versions; the .NET app has no CI |
 | `tests/fixtures` | Recorded store pages and API answers. No test calls a real store |
 | `docs/decisions/` | ADRs (see `README.md` there for naming and lifecycle) |
 | `docs/specs/` | Living specs: what the code does **now** (API, remote protocol) |
@@ -31,6 +32,8 @@ Crates and Android modules are added by the phases of the ADR. This table lists 
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy -p app --target wasm32-unknown-unknown -- -D warnings
+cargo clippy -p app --target aarch64-linux-android --no-default-features --features mobile -- -D warnings
 cargo test --workspace
 cargo run -p server                       # serves the API and the web build on :8080 (STATIC_DIR=target/dx/app/release/web/public)
 crates/app/build-android.sh [debug|release] [abi …]   # universal APK -> target/android/cloud-booth-<profile>.apk
@@ -89,7 +92,8 @@ adb, which drops them: set them again after a build), install the APK, then
 ## Workflow
 
 - Branches `toini/<type>/<short-description>` from `origin/master`, conventional commits, explicit `git add <paths>`.
-- Every change goes through a PR against `master`.
+- Every change goes through a PR against `master`. CI (`.github/workflows/rust.yml`) must be green; it runs the same commands as above, so a new
+  check or tool version goes into both.
 - Prod is Cloud Run `traktor-google-drive` in GCP `traktor-toni-2025`, europe-north1 ([README-cloudrun.md](README-cloudrun.md)). A change
   isn't done until it is live there and checked. New revisions start with no traffic (`--no-traffic --tag rust`, image only, never
   `--set-env-vars`) and move traffic only after a smoke test on their tagged URL.

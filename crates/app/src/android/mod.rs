@@ -16,12 +16,17 @@
 //! - **Layouts**: a phone column; from 720 CSS px (a tablet either way up) the sidebar and the list side by side;
 //!   on a TV (Android's UI mode) the same wide layout at 10-foot size, with a focus ring and D-pad
 //!   navigation (`nav.js`). Back goes up one level, then leaves the app.
+//! - **Lifecycle**: this process exits whenever the activity is destroyed (tao ends with `process::exit`); the
+//!   media service runs in a process of its own and plays on. When the system drops the activity and starts it
+//!   again, the place in the tree comes back from the activity's saved state (`bridge::restored_ui_state`).
+//! - **Text size** follows the system font size, live too (the WebView's text zoom, set by `MediaBridge`).
 
 mod bridge;
 
 use std::time::Duration;
 
 use dioxus::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use bridge::{Item, PlayerState};
 
@@ -33,7 +38,7 @@ pub fn launch() {
 }
 
 /// One level of the browse tree the user went into.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Crumb {
     id: String,
     title: String,
@@ -81,7 +86,17 @@ fn App() -> Element {
             if !startup.ok && !startup.message.is_empty() {
                 fatal.set(Some(startup.message));
             }
-            session.set(if bridge::is_signed_in() {
+            let signed_in = bridge::is_signed_in().await;
+            if signed_in {
+                // Back where the user was, if the system dropped the activity (and with it this process).
+                let restored = bridge::restored_ui_state().await;
+                if let Ok(saved) = serde_json::from_str::<Vec<Crumb>>(&restored)
+                    && saved.first().is_some_and(|c| c.id == "root")
+                {
+                    stack.set(saved);
+                }
+            }
+            session.set(if signed_in {
                 Session::SignedIn
             } else {
                 Session::SignedOut
@@ -110,6 +125,12 @@ fn App() -> Element {
 
     // Back belongs to the UI below the top level, and closes the app at it.
     use_effect(move || bridge::set_back_enabled(stack.read().len() > 1));
+    // The place in the tree, kept with the activity's saved state.
+    use_effect(move || {
+        if let Ok(json) = serde_json::to_string(&*stack.read()) {
+            bridge::save_ui_state(&json);
+        }
+    });
 
     let root_class = if tv() { "cb-app tv" } else { "cb-app" };
     let body = match (fatal(), session()) {

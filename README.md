@@ -89,7 +89,10 @@ including the billing/cold-start failure modes this service has actually hit.
 ## Tests
 
 End-to-end tests drive the real app in Chromium with the Google Drive API
-mocked, so they need no Google account and no network:
+mocked, so they need no Google account and no network. CI
+(`.github/workflows/rust.yml`) runs all three configs against the Rust server
+(`E2E_SERVER=rust`) on every pull request, next to the Rust checks and the
+Android builds:
 
 ```bash
 cd tests/e2e
