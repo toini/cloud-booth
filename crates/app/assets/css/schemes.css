@@ -1,53 +1,55 @@
 /* Colour schemes (docs/specs/ux-devices.md, "Colour schemes"). Every themed colour in the web CSS and in
    src/android/android.css is one of these custom properties, so a scheme is one attribute on <html>:
-   data-theme="traktor" | "neon" | "night" | "daylight". No attribute is "booth", today's look, and its
-   values are the literals the CSS had before, so the e2e colour assertions hold.
+   data-theme="booth" | "neon" | "night" | "daylight". No attribute is "traktor", the default. "booth" is the
+   original orange look.
    Status colours (preview yellow, error red, success green) are not themed: they mean the same in every scheme. */
 
-:root {
-    --cb-bg: #1a1a1a;            /* page */
-    --cb-surface: #2a2a2a;       /* content panes */
-    --cb-deep: #0d1117;          /* player bar, inputs, deepest panels */
-    --cb-deep-2: #161b22;        /* sidebar gradient middle */
-    --cb-deep-3: #21262d;        /* sidebar gradient end, raised chips */
-    --cb-line: #30363d;          /* borders and rules */
-    --cb-line-strong: #444c56;
-    --cb-text: #ffffff;
-    --cb-text-soft: #e6e6e6;
-    --cb-text-2: #c9d1d9;        /* secondary body text */
-    --cb-muted: #8b949e;
-    --cb-accent: #ff6600;        /* brand, active, progress */
-    --cb-accent-rgb: 255, 102, 0;
-    --cb-accent-hover: #ffaa44;
-    --cb-accent-soft: #ff8833;
-    --cb-on-accent: #000000;     /* text on an accent fill */
-    --cb-playing: #ff6600;       /* the now-playing row and the waveform's played part */
-    --cb-focus: #ffffff;         /* the Android app's D-pad focus ring: never the accent, which marks what plays */
-    --cb-wave: #4a5058;          /* the waveform's unplayed part */
-}
-
-/* Traktor-inspired: Traktor Pro's graphite greys, deck-A blue as the accent and deck-B orange for what is
-   playing. Colours only: no Native Instruments marks or assets. */
+/* Traktor-inspired, the default: Traktor Pro's graphite greys, deck-A blue as the accent and deck-B orange for
+   what is playing. Colours only: no Native Instruments marks or assets. */
+:root,
 [data-theme="traktor"] {
-    --cb-bg: #151515;
-    --cb-surface: #202020;
-    --cb-deep: #0e0e0e;
-    --cb-deep-2: #181818;
-    --cb-deep-3: #262626;
-    --cb-line: #353535;
+    --cb-bg: #151515;            /* page */
+    --cb-surface: #202020;       /* content panes */
+    --cb-deep: #0e0e0e;          /* player bar, inputs, deepest panels */
+    --cb-deep-2: #181818;        /* sidebar gradient middle */
+    --cb-deep-3: #262626;        /* sidebar gradient end, raised chips */
+    --cb-line: #353535;          /* borders and rules */
     --cb-line-strong: #4a4a4a;
     --cb-text: #ececec;
     --cb-text-soft: #d8d8d8;
-    --cb-text-2: #bcbcbc;
+    --cb-text-2: #bcbcbc;        /* secondary body text */
     --cb-muted: #8c8c8c;
-    --cb-accent: #4ea6ea;
+    --cb-accent: #4ea6ea;        /* brand, active, progress */
     --cb-accent-rgb: 78, 166, 234;
     --cb-accent-hover: #8cc8f5;
     --cb-accent-soft: #6bb6ef;
-    --cb-on-accent: #06121c;
-    --cb-playing: #f39a2c;
+    --cb-on-accent: #06121c;     /* text on an accent fill */
+    --cb-playing: #f39a2c;       /* the now-playing row and the waveform's played part */
+    --cb-focus: #ffffff;         /* the Android app's D-pad focus ring: never the accent, which marks what plays */
+    --cb-wave: #3b4f63;          /* the waveform's unplayed part */
+}
+
+/* Booth: the original look, orange on GitHub-dark greys. */
+[data-theme="booth"] {
+    --cb-bg: #1a1a1a;
+    --cb-surface: #2a2a2a;
+    --cb-deep: #0d1117;
+    --cb-deep-2: #161b22;
+    --cb-deep-3: #21262d;
+    --cb-line: #30363d;
+    --cb-line-strong: #444c56;
+    --cb-text: #ffffff;
+    --cb-text-soft: #e6e6e6;
+    --cb-text-2: #c9d1d9;
+    --cb-muted: #8b949e;
+    --cb-accent: #ff6600;
+    --cb-accent-rgb: 255, 102, 0;
+    --cb-accent-hover: #ffaa44;
+    --cb-accent-soft: #ff8833;
+    --cb-on-accent: #000000;
+    --cb-playing: #ff6600;
     --cb-focus: #ffffff;
-    --cb-wave: #3b4f63;
+    --cb-wave: #4a5058;
 }
 
 /* Club neon: near-black violet, magenta accent, cyan for what is playing. Loud on purpose: a booth at night. */

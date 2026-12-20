@@ -644,7 +644,7 @@
 }
 
 .rating-filled {
-    color: var(--cb-accent);
+    color: #ff6600; /* Traktor's rating orange in every scheme, like the status colours */
 }
 
 .rating-empty {
