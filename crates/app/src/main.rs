@@ -33,12 +33,16 @@ fn App() -> Element {
     let player = use_signal(|| 0_u64);
     let collection = use_signal(|| 0_u64);
     let route = use_signal(router::current);
+    let discover = use_signal(|| 0_u64);
+    let crates = use_signal(|| 0_u64);
     use_hook(move || {
         notify::install(notify::Revisions {
             errors,
             player,
             collection,
             route,
+            discover,
+            crates,
         });
         router::install();
     });
@@ -91,8 +95,15 @@ fn App() -> Element {
         Page::Playlist(uuid) => rsx! {
             pages::playlist::Playlist { uuid }
         },
-        Page::Discover(rest) => rsx! {
-            pages::discover::Discover { rest }
+        Page::Discover { genre, tab } => rsx! {
+            pages::discover::Discover { genre, tab }
+        },
+        Page::Crate {
+            genre,
+            crate_id,
+            tab,
+        } => rsx! {
+            pages::crate_page::CratePage { genre, crate_id, tab }
         },
         Page::NotFound => rsx! {
             p { class: "state-message", "Sorry, nothing found." }
