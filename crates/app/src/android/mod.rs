@@ -30,6 +30,8 @@ use serde::{Deserialize, Serialize};
 
 use bridge::{Item, PlayerState};
 
+/// The colour scheme tokens, shared with the web app (docs/specs/ux-devices.md); android.css uses them.
+const SCHEMES: Asset = asset!("/assets/css/schemes.css");
 const CSS: Asset = asset!("/src/android/android.css");
 const NAV_JS: &str = include_str!("nav.js");
 
@@ -163,6 +165,7 @@ fn App() -> Element {
         },
     };
     rsx! {
+        document::Stylesheet { href: SCHEMES }
         document::Stylesheet { href: CSS }
         div { class: root_class, {body} }
     }

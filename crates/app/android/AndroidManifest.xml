@@ -3,12 +3,15 @@
      the template names the app after the crate ("App") and allows plain HTTP only to 127.0.0.1. The rest is
      the template's own. android/media's manifest adds the Media3 service, the Google TV launcher entry and
      its banner, and Gradle merges both; here the service gets a process of its own, because this app's process
-     exits whenever the activity is destroyed (see PlaybackService). -->
+     exits whenever the activity is destroyed (see PlaybackService). The launcher icon is android/media's
+     cb_launcher (docs/specs/ux-devices.md): a name of its own, because the generated app's ic_launcher would win
+     over a library's. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <application android:hasCode="true" android:icon="@mipmap/ic_launcher"
+    <application android:hasCode="true" android:icon="@mipmap/cb_launcher"
+        android:roundIcon="@mipmap/cb_launcher_round"
         android:extractNativeLibs="true"
         android:allowNativeHeapPointerTagging="false"
         android:label="Cloud Booth"

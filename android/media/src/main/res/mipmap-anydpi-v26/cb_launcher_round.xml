@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cloud Booth's launcher icon, also used as the round icon Google TV shows under "Your apps". -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/cb_icon_background" />
+    <foreground android:drawable="@drawable/cb_launcher_foreground" />
+    <monochrome android:drawable="@drawable/cb_launcher_monochrome" />
+</adaptive-icon>

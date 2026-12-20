@@ -6,9 +6,9 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    background-color: #1a1a1a;
+    background-color: var(--cb-bg);
     min-height: 100vh;
-    color: #ffffff;
+    color: var(--cb-text);
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
 }
 
@@ -18,7 +18,7 @@ main[b-layout] {
        table pushed main past the window and the whole page scrolled sideways.
        With this, the table scrolls inside its own container instead. */
     min-width: 0;
-    background-color: #2a2a2a;
+    background-color: var(--cb-surface);
     /* A column, so a short playlist still has the player bar at the bottom of
        a tall (portrait tablet) window rather than right under the table. */
     display: flex;
@@ -30,8 +30,8 @@ main > article[b-layout] {
 }
 
 .sidebar[b-layout] {
-    background: linear-gradient(180deg, #0d1117 0%, #161b22 50%, #21262d 100%);
-    border-right: 1px solid #30363d;
+    background: linear-gradient(180deg, var(--cb-deep) 0%, var(--cb-deep-2) 50%, var(--cb-deep-3) 100%);
+    border-right: 1px solid var(--cb-line);
 }
 
 .sidebar:focus[b-layout] {
@@ -44,8 +44,8 @@ main > article[b-layout] {
     display: flex;
     align-items: stretch;
     height: 3.5rem;
-    border-bottom: 2px solid #ff6600;
-    background: linear-gradient(135deg, #1a1a1a 0%, #2a2a2a 100%);
+    border-bottom: 2px solid var(--cb-accent);
+    background: linear-gradient(135deg, var(--cb-bg) 0%, var(--cb-surface) 100%);
 }
 
 /* An <a> so the wordmark links home; needs block layout or the two lines
@@ -63,12 +63,12 @@ main > article[b-layout] {
 }
 
 .traktor-logo:hover h4[b-layout] {
-    color: #ffaa44;
+    color: var(--cb-accent-hover);
 }
 
 .traktor-logo h4[b-layout] {
     margin: 0;
-    color: #ff6600;
+    color: var(--cb-accent);
     font-weight: 700;
     font-size: 17px;
     letter-spacing: 2px;
@@ -76,7 +76,7 @@ main > article[b-layout] {
 }
 
 .traktor-logo small[b-layout] {
-    color: #e6e6e6;
+    color: var(--cb-text-soft);
     font-size: 10px;
     text-transform: uppercase;
     letter-spacing: 1px;
@@ -90,7 +90,7 @@ main > article[b-layout] {
     background: none;
     border: 1px solid transparent;
     border-radius: 5px;
-    color: #8b949e;
+    color: var(--cb-muted);
     cursor: pointer;
     transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
 }
@@ -106,17 +106,17 @@ main > article[b-layout] {
     height: 36px;
     margin-right: 0.6rem;
     font-size: 18px;
-    color: #e6e6e6;
-    border-color: #30363d;
+    color: var(--cb-text-soft);
+    border-color: var(--cb-line);
 }
 
 .sidebar-close:hover[b-layout], .sidebar-toggle:hover[b-layout] {
-    color: #ff6600;
-    border-color: #ff6600;
+    color: var(--cb-accent);
+    border-color: var(--cb-accent);
 }
 
 .sidebar-close:focus-visible[b-layout], .sidebar-toggle:focus-visible[b-layout] {
-    outline: 2px solid #ff6600;
+    outline: 2px solid var(--cb-accent);
     outline-offset: 1px;
 }
 
@@ -124,7 +124,7 @@ main > article[b-layout] {
     background: none;
     border: none;
     padding: 0;
-    color: #ff6600;
+    color: var(--cb-accent);
     font-weight: 500;
     font-size: 14px;
     cursor: pointer;
@@ -132,12 +132,12 @@ main > article[b-layout] {
 }
 
 .link-button:hover[b-layout] {
-    color: #ffaa44;
+    color: var(--cb-accent-hover);
 }
 
 .top-row[b-layout] {
-    background: linear-gradient(90deg, #1a1a1a 0%, #2a2a2a 100%);
-    border-bottom: 2px solid #ff6600;
+    background: linear-gradient(90deg, var(--cb-bg) 0%, var(--cb-surface) 100%);
+    border-bottom: 2px solid var(--cb-accent);
     justify-content: space-between;
     height: 3.5rem;
     display: flex;
@@ -159,7 +159,7 @@ main > article[b-layout] {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    color: #e6e6e6;
+    color: var(--cb-text-soft);
     font-size: 16px;
     font-weight: 500;
     text-transform: uppercase;
@@ -170,7 +170,7 @@ main > article[b-layout] {
 .top-row-brand .top-brand-logo[b-layout] {
     display: none;
     margin: 0;
-    color: #ff6600;
+    color: var(--cb-accent);
     font-size: 15px;
     font-weight: 700;
     letter-spacing: 2px;
@@ -178,21 +178,21 @@ main > article[b-layout] {
 }
 
 .top-row-brand .top-brand-logo:hover[b-layout] {
-    color: #ffaa44;
+    color: var(--cb-accent-hover);
 }
 
     .top-row[b-layout] a, .top-row[b-layout] .btn-link {
         white-space: nowrap;
         margin-left: 1.5rem;
         text-decoration: none;
-        color: #ff6600;
+        color: var(--cb-accent);
         font-weight: 500;
     }
 
     .top-row[b-layout] a:hover, .top-row[b-layout] .btn-link:hover {
         text-decoration: none;
-        color: #ffaa44;
-        text-shadow: 0 0 10px rgba(255, 102, 0, 0.5);
+        color: var(--cb-accent-hover);
+        text-shadow: 0 0 10px rgba(var(--cb-accent-rgb), 0.5);
     }
 
     .top-row[b-layout] a:first-child {
@@ -207,6 +207,11 @@ main > article[b-layout] {
 
     .top-row[b-layout] a, .top-row[b-layout] .btn-link {
         margin-left: 0;
+    }
+
+    /* A phone: the wordmark alone, so "TRAKTOR" is not cut to "TRAK…" next to the remote and cast buttons. */
+    .brand-text[b-layout] {
+        display: none;
     }
 }
 
@@ -305,7 +310,7 @@ main > article[b-layout] {
 
     .brand-text[b-layout] {
         font-size: 12px;
-        color: #8b949e;
+        color: var(--cb-muted);
     }
 
     .top-row[b-layout], article[b-layout] {

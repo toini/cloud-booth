@@ -49,7 +49,12 @@
     const el = firstVisible('.main-pane .nav-item.now-playing')
       || firstVisible('.main-pane .rows .nav-item')
       || firstVisible('.nav-item');
-    if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest' }); }
+    if (el) {
+      window.__tgdFocusing = true;
+      el.focus({ preventScroll: true });
+      window.__tgdFocusing = false;
+      el.scrollIntoView({ block: 'nearest' });
+    }
   };
 
   document.addEventListener('keydown', (e) => {
@@ -69,6 +74,26 @@
       next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
     e.preventDefault();
+  });
+
+  // Focus that moves with no key press or tap (on the Bravia, the WebView takes focus back after the media
+  // session starts and lands on the player's first button) goes back to where the user left it.
+  let intentAt = 0;
+  let remembered = null;
+  const intent = () => { intentAt = Date.now(); };
+  document.addEventListener('keydown', intent, true);
+  document.addEventListener('pointerdown', intent, true);
+  document.addEventListener('focusin', (e) => {
+    if (!document.querySelector('.tv')) return;
+    const el = e.target;
+    const meant = Date.now() - intentAt < 600 || window.__tgdFocusing;
+    if (meant) {
+      if (el.classList && el.classList.contains('nav-item')) remembered = el;
+      return;
+    }
+    if (el === remembered) return;
+    if (remembered && remembered.isConnected && visible(remembered)) remembered.focus({ preventScroll: true });
+    else window.tgdFocusFirst(true);
   });
 
   window.addEventListener('tgd-back', () => dioxus.send('back'));

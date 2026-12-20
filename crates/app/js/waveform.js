@@ -564,14 +564,17 @@ export async function mount(container, mediaElement, peaks, duration, markers, r
     destroy();
     regions = RegionsPlugin.create();
 
+    // The colour scheme's tokens (css/schemes.css); the literals are the default scheme's.
+    const token = (name, fallback) =>
+        getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
     const options = {
         container,
         peaks: [peaks],
         duration,
         height: 56,
-        waveColor: '#4a5058',
-        progressColor: '#ff6600',
-        cursorColor: '#ffaa44',
+        waveColor: token('--cb-wave', '#4a5058'),
+        progressColor: token('--cb-playing', '#ff6600'),
+        cursorColor: token('--cb-accent-hover', '#ffaa44'),
         cursorWidth: 1,
         barWidth: 2,
         barGap: 1,
