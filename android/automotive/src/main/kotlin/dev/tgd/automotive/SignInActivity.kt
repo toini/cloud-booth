@@ -59,7 +59,9 @@ class SignInActivity : Activity() {
 
         root.addView(Button(this).apply {
             text = "Sign in"
-            setOnClickListener { startPairing(intent.getStringExtra("server").orEmpty()) }
+            setOnClickListener {
+                startPairing(intent.getStringExtra("server").orEmpty(), intent.getStringExtra("drive").orEmpty())
+            }
         })
         code = text("", 34f)
         root.addView(code)
@@ -77,6 +79,9 @@ class SignInActivity : Activity() {
             })
             if (intent.hasExtra("server") && intent.hasExtra("token")) {
                 signInForDevelopment(server.value(), token.value(), drive.value())
+            } else if (intent.getBooleanExtra("pair", false)) {
+                // `--ez pair true` (with `--es server`, `--es drive`): start pairing at once, for a scripted run.
+                startPairing(intent.getStringExtra("server").orEmpty(), intent.getStringExtra("drive").orEmpty())
             }
         }
 
@@ -96,14 +101,19 @@ class SignInActivity : Activity() {
     }
 
     /** Pairing: show the code and QR code, poll until the browser approves or the code expires. */
-    private fun startPairing(server: String) {
+    /** [server] and [drive] (fake Drive) count in debug builds only; release builds pair with production. */
+    private fun startPairing(server: String, drive: String) {
         status.text = "Getting a code…"
         pairing = true
         io.execute {
             val repo = TgdRepository.get(this)
             try {
-                val target = if (BuildConfig.DEBUG && server.isNotBlank()) server else TgdRepository.PROD_SERVER
-                val started = repo.startPairing(target, "Cloud Booth in ${Build.MANUFACTURER} ${Build.MODEL} (car)")
+                val debugServer = BuildConfig.DEBUG && server.isNotBlank()
+                val started = repo.startPairing(
+                    if (debugServer) server else TgdRepository.PROD_SERVER,
+                    "Cloud Booth in ${Build.MANUFACTURER} ${Build.MODEL} (car)",
+                    if (debugServer) drive.ifBlank { null } else null,
+                )
                 val bitmap = qrBitmap(started.qrRows())
                 val interval = started.intervalSeconds() * 1000
                 runOnUiThread {

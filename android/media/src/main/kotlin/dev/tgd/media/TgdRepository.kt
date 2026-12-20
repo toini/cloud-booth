@@ -33,6 +33,7 @@ class TgdRepository private constructor(context: Context) {
 
     private var pairing: Pairing? = null
     private var pairingServer: String? = null
+    private var pairingDrive: String? = null
 
     /** Where a pairing stands after [pollPairing]. */
     enum class PairingResult { PENDING, SIGNED_IN, EXPIRED }
@@ -42,19 +43,20 @@ class TgdRepository private constructor(context: Context) {
      * returned code and a QR code of its url, then [pollPairing]. Replaces a pairing in progress. Blocks.
      */
     @Synchronized
-    fun startPairing(server: String, name: String): Pairing {
+    fun startPairing(server: String, name: String, driveApiBase: String? = null): Pairing {
         clearPairing()
         val started = TgdClient(server, null).use { it.startPairing(name) }
         pairing = started
         pairingServer = server
+        pairingDrive = driveApiBase
         return started
     }
 
     /** One poll of the pairing in progress. On approval this device is signed in with its own device session. Blocks. */
     fun pollPairing(): PairingResult {
-        val (current, server) = synchronized(this) {
+        val (current, server, drive) = synchronized(this) {
             val p = pairing ?: return PairingResult.EXPIRED
-            p to (pairingServer ?: return PairingResult.EXPIRED)
+            Triple(p, pairingServer ?: return PairingResult.EXPIRED, pairingDrive)
         }
         return when (val status = TgdClient(server, null).use { it.pollPairing(current) }) {
             is PairingStatus.Pending -> PairingResult.PENDING
@@ -63,7 +65,7 @@ class TgdRepository private constructor(context: Context) {
                 PairingResult.EXPIRED
             }
             is PairingStatus.Approved -> status.signIn.use { signIn ->
-                credentials.signInWithDeviceSession(server, signIn.deviceSession())
+                credentials.signInWithDeviceSession(server, signIn.deviceSession(), drive)
                 synchronized(this) { clearPairing() }
                 reset()
                 PairingResult.SIGNED_IN
@@ -75,6 +77,7 @@ class TgdRepository private constructor(context: Context) {
         pairing?.close()
         pairing = null
         pairingServer = null
+        pairingDrive = null
     }
 
     @Synchronized
