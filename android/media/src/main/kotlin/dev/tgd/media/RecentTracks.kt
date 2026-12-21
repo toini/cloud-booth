@@ -34,6 +34,9 @@ class RecentTracks(context: Context) {
         put("genre", t.genre)
         put("mimeType", t.mimeType)
         t.durationMs?.let { put("durationMs", it.toLong()) }
+        // The beatgrid, so a queue played from Recent still beat-matches (ADR 20261220-83 §5).
+        t.bpm?.let { put("bpm", it.toDouble()) }
+        t.gridMs?.let { put("gridMs", it) }
     }
 
     private fun fromJson(o: JSONObject) = MediaTrack(
@@ -44,7 +47,8 @@ class RecentTracks(context: Context) {
         genre = o.optStringOrNull("genre"),
         mimeType = o.optString("mimeType"),
         durationMs = if (o.has("durationMs")) o.getLong("durationMs").toULong() else null,
-        bpm = null,
+        bpm = if (o.has("bpm")) o.getDouble("bpm").toFloat() else null,
+        gridMs = if (o.has("gridMs")) o.getDouble("gridMs") else null,
         musicalKey = null,
     )
 

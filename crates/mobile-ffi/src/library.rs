@@ -2,7 +2,7 @@
 //! recorded sets, the playlist folders, and every playlist's entries with their Drive files.
 
 use tgd_core::models::EntryKind;
-use tgd_core::nml::{Collection, Playlist as NmlPlaylist, Track};
+use tgd_core::nml::{Collection, CuePointType, Playlist as NmlPlaylist, Track};
 
 use crate::drive::DriveIndex;
 
@@ -17,6 +17,8 @@ pub struct MediaTrack {
     pub mime_type: String,
     pub duration_ms: Option<u64>,
     pub bpm: Option<f32>,
+    /// Where the beatgrid starts (`CUE_V2 TYPE="4"`), in ms: with `bpm`, what the DJ engine beat-matches on.
+    pub grid_ms: Option<f64>,
     pub musical_key: Option<String>,
 }
 
@@ -109,6 +111,11 @@ fn media_track(collection: &Collection, track: &Track, index: &DriveIndex) -> Op
         mime_type: file.mime_type.clone(),
         duration_ms,
         bpm: track.bpm.filter(|b| *b > 0.0),
+        grid_ms: track
+            .cue_points
+            .iter()
+            .find(|c| c.kind == CuePointType::AutoGrid)
+            .map(|c| c.start),
         musical_key: non_empty(track.key.as_deref()),
     })
 }
@@ -331,6 +338,18 @@ pub(crate) mod tests {
                 (10, Playable, Some("drive-gig-three")),
             ]
         );
+    }
+
+    #[test]
+    fn tracks_carry_the_beatgrid_the_dj_engine_matches_on() {
+        let lib = library();
+        let gig = find(&lib, "Gig Night");
+        let one = gig.entries[0].track.as_ref().unwrap();
+        assert_eq!(one.file_id, "drive-gig-one");
+        assert_eq!(one.grid_ms, Some(10.0));
+        assert!(one.bpm.is_some());
+        let cafe = gig.entries[4].track.as_ref().unwrap();
+        assert_eq!(cafe.grid_ms, None, "no AutoGrid cue");
     }
 
     #[test]

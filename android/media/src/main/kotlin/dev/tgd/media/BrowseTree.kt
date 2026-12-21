@@ -1,5 +1,6 @@
 package dev.tgd.media
 
+import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import dev.tgd.ffi.MediaLibrary
@@ -25,6 +26,10 @@ object BrowseTree {
     const val SETS = "sets"
     const val PLAYLISTS = "playlists"
     const val RECENT = "recent"
+
+    /** A playable item's beatgrid in its metadata extras, for [EnginePlayer]. */
+    const val EXTRA_BPM = "dev.tgd.bpm"
+    const val EXTRA_GRID_MS = "dev.tgd.grid_ms"
 
     fun root(): MediaItem = folder(ROOT, "Traktor", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
 
@@ -103,10 +108,17 @@ object BrowseTree {
             .setIsBrowsable(false)
             .setIsPlayable(true)
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+            .setExtras(
+                Bundle().apply {
+                    track.bpm?.let { putDouble(EXTRA_BPM, it.toDouble()) }
+                    track.gridMs?.let { putDouble(EXTRA_GRID_MS, it) }
+                },
+            )
             .build()
         return MediaItem.Builder()
             .setMediaId(mediaId)
             .setUri(TicketDataSource.uriFor(track.fileId))
+            .setMimeType(track.mimeType)
             .setMediaMetadata(metadata)
             .build()
     }
