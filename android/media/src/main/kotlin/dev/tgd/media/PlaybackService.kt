@@ -290,6 +290,26 @@ class PlaybackService : MediaLibraryService() {
                     signInChanged()
                     reply.putString(KEY_MESSAGE, "Signed in: ${library.sets.size} sets, ${library.playableTrackCount} playable tracks.")
                 }
+                COMMAND_PAIR_START -> {
+                    val server = args.getString(KEY_SERVER).orEmpty().trim().ifEmpty { TgdRepository.PROD_SERVER }
+                    if (server != TgdRepository.PROD_SERVER && !isDebuggable()) {
+                        return reply.fail("Release builds pair with the production server only.")
+                    }
+                    val pairing = repo.startPairing(server, args.getString(KEY_NAME).orEmpty())
+                    reply.putString(KEY_CODE, pairing.code())
+                    reply.putString(KEY_URL, pairing.url())
+                    reply.putStringArrayList(KEY_QR, ArrayList(pairing.qrRows()))
+                    reply.putLong(KEY_INTERVAL, pairing.intervalSeconds())
+                }
+                COMMAND_PAIR_POLL -> {
+                    val result = repo.pollPairing()
+                    reply.putString(KEY_STATUS, result.name.lowercase())
+                    if (result == TgdRepository.PairingResult.SIGNED_IN) {
+                        val library = repo.loadLibrary(force = true)
+                        signInChanged()
+                        reply.putString(KEY_MESSAGE, "Signed in: ${library.sets.size} sets, ${library.playableTrackCount} playable tracks.")
+                    }
+                }
                 COMMAND_SIGN_OUT -> {
                     mainExecutor.execute {
                         session?.player?.run {
@@ -332,13 +352,23 @@ class PlaybackService : MediaLibraryService() {
         const val COMMAND_STATUS = "dev.tgd.media.STATUS"
         const val COMMAND_SIGN_IN_FOR_DEVELOPMENT = "dev.tgd.media.SIGN_IN_FOR_DEVELOPMENT"
         const val COMMAND_SIGN_OUT = "dev.tgd.media.SIGN_OUT"
-        val APP_COMMANDS = setOf(COMMAND_STATUS, COMMAND_SIGN_IN_FOR_DEVELOPMENT, COMMAND_SIGN_OUT)
+        const val COMMAND_PAIR_START = "dev.tgd.media.PAIR_START"
+        const val COMMAND_PAIR_POLL = "dev.tgd.media.PAIR_POLL"
+        val APP_COMMANDS = setOf(
+            COMMAND_STATUS, COMMAND_SIGN_IN_FOR_DEVELOPMENT, COMMAND_SIGN_OUT, COMMAND_PAIR_START, COMMAND_PAIR_POLL,
+        )
         const val KEY_OK = "ok"
         const val KEY_MESSAGE = "message"
         const val KEY_SIGNED_IN = "signedIn"
         const val KEY_SERVER = "server"
         const val KEY_TOKEN = "token"
         const val KEY_DRIVE = "drive"
+        const val KEY_NAME = "name"
+        const val KEY_CODE = "code"
+        const val KEY_URL = "url"
+        const val KEY_QR = "qr"
+        const val KEY_INTERVAL = "interval"
+        const val KEY_STATUS = "status"
 
         /**
          * Whether the service plays on once its app's task is gone: only while it is playing or about to

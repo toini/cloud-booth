@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug builds only: plain HTTP to a Development server and fake Drive on the host (10.0.2.2 from the
-     emulator), and a sign-in activity `adb shell am start` can open with the development extras. -->
+<!-- Debug builds only: adb may start the sign-in screen with the extras CLAUDE.md documents (server, token, drive, pair). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <application android:usesCleartextTraffic="true" tools:ignore="UnusedAttribute">
+    <application>
         <activity
-            android:name=".SignInActivity"
+            android:name="dev.tgd.automotive.SignInActivity"
             android:exported="true"
             tools:replace="android:exported" />
     </application>
