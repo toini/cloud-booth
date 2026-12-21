@@ -127,6 +127,10 @@ test.describe('remembers the player', () => {
 
     await page.locator('.player-toggle').click();
     await expect(page.locator('.player-toggle.playing')).toBeVisible();
+    // When the track's download lands around now, the player moves onto the downloaded copy and currentTime
+    // reads 0 until that copy's metadata, before it seeks back. So take the first reading after that: a
+    // restart from the top would show a small one.
+    await expect.poll(async () => (await audioState(page))?.current ?? 0).toBeGreaterThan(0);
     expect((await audioState(page))?.current ?? 0).toBeGreaterThanOrEqual(saved.position - 0.1);
   });
 
