@@ -25,6 +25,8 @@ mod ffi {
             drive: &str,
         ) -> String;
         pub fn startupSignIn(this: &MediaBridge) -> String;
+        pub fn startPairing(this: &MediaBridge, server: &str) -> String;
+        pub fn pollPairing(this: &MediaBridge) -> String;
         pub fn signOut(this: &MediaBridge) -> String;
         pub fn children(this: &MediaBridge, parent_id: &str) -> String;
         pub fn play(this: &MediaBridge, media_id: &str) -> String;
@@ -200,6 +202,54 @@ pub async fn startup_sign_in() -> Reply {
     blocking(|| with(ffi::startupSignIn))
         .await
         .map_or_else(|e| reply(&e), |j| reply(&j))
+}
+
+/// A pairing in progress (`MediaBridge.startPairing`): the code to show and its QR code.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct Pairing {
+    #[serde(default)]
+    pub ok: bool,
+    #[serde(default)]
+    pub message: String,
+    #[serde(default)]
+    pub code: String,
+    #[serde(default)]
+    pub url: String,
+    /// One string per row, `1` dark.
+    #[serde(default)]
+    pub qr: Vec<String>,
+    #[serde(default)]
+    pub interval: u64,
+}
+
+/// Starts pairing with production (an empty `server`) or, in debug builds, another server.
+pub async fn start_pairing(server: String) -> Pairing {
+    let json = blocking(move || with(|b| ffi::startPairing(b, &server))).await;
+    json.ok()
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .unwrap_or_else(|| Pairing {
+            message: "The media service did not answer.".to_owned(),
+            ..Pairing::default()
+        })
+}
+
+/// One poll: `"pending"`, `"signed_in"` or `"expired"` in `status`; an error leaves it empty.
+pub async fn poll_pairing() -> PairingPoll {
+    blocking(|| with(ffi::pollPairing))
+        .await
+        .ok()
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .unwrap_or_default()
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct PairingPoll {
+    #[serde(default)]
+    pub ok: bool,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub message: String,
 }
 
 pub async fn sign_out() -> Reply {

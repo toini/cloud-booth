@@ -17,6 +17,8 @@ const env = {
   AuthSession__CookieSecret: 'e2e-cookie-secret-that-is-at-least-32-characters',
   RemoteAuth__FakeUsers: 'fixture-access-token=toni;renewed-access-token=toni;other-user-token=mallory',
   RemoteAuth__AllowedUsers: 'toni',
+  // Every request here comes from one address; the server's unit tests cover the limit itself.
+  AuthSession__RateLimitPerMinute: '600',
 };
 
 

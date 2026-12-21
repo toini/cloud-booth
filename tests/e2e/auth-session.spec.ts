@@ -255,3 +255,42 @@ test('a user off the allowlist gets no session', async ({ page, context }) => {
   expect(await sessionCookie(context)).toBeUndefined();
   expect((await google()).revokes).toBe(1);
 });
+
+test('a signed-in browser pairs a device from its code (ADR 20261220-52, pairing)', async ({ page, request }) => {
+  await mockDrive(page);
+  await fakeGis(page);
+  await signIn(page);
+
+  // The device: no cookie, no Origin.
+  const started = await (await request.post('/api/auth/pair/start', { data: { name: 'Bravia' } })).json();
+  expect(started.code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  const poll = async () => (await request.post('/api/auth/pair/poll', { data: { poll_secret: started.poll_secret } })).json();
+  expect(await poll()).toEqual({ status: 'pending' });
+
+  // What the QR code opens: the code is filled in, one press approves.
+  await page.goto(started.path);
+  await expect(page.locator('input[name=code]')).toHaveValue(started.code);
+  await page.getByRole('button', { name: 'Pair' }).click();
+  await expect(page.getByRole('heading', { name: 'Paired' })).toBeVisible();
+  await expect(page.getByText('Bravia signs in')).toBeVisible();
+
+  const approved = await poll();
+  expect(approved.status).toBe('approved');
+  expect(approved.access_token).toBe('fixture-access-token');
+  expect(approved.device_session).toMatch(/^d1\./);
+  // The device session works on its own, and signing the device out leaves the browser signed in.
+  const token = await request.post('/api/auth/token', { headers: { authorization: `Device ${approved.device_session}` }, data: {} });
+  expect(token.status()).toBe(200);
+  const out = await request.post('/api/auth/device/logout', { headers: { authorization: `Device ${approved.device_session}` } });
+  expect(out.status()).toBe(204);
+  expect((await google()).revokes).toBe(0);
+});
+
+test('the approve page asks a signed-out browser to sign in first', async ({ page, request }) => {
+  const started = await (await request.post('/api/auth/pair/start', { data: {} })).json();
+  await page.goto(started.path);
+  await page.getByRole('button', { name: 'Pair' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in first' })).toBeVisible();
+  expect(await (await request.post('/api/auth/pair/poll', { data: { poll_secret: started.poll_secret } })).json())
+    .toEqual({ status: 'pending' });
+});

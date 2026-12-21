@@ -821,3 +821,179 @@ async fn device_code_is_rate_limited() {
         StatusCode::TOO_MANY_REQUESTS
     );
 }
+
+// Device pairing (ADR 20261220-52, amendment 2026-12-21).
+
+fn json_post(path: &str, body: serde_json::Value) -> Request<Body> {
+    post(path)
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+fn approve_form(code: &str, session: Option<&str>, origin: Option<&str>) -> Request<Body> {
+    let mut b =
+        post("/api/auth/pair/approve").header("content-type", "application/x-www-form-urlencoded");
+    if let Some(o) = origin {
+        b = b.header("origin", o);
+    }
+    if let Some(s) = session {
+        b = b.header("cookie", format!("tgd_session={s}"));
+    }
+    b.body(Body::from(format!("code={code}"))).unwrap()
+}
+
+async fn pair_start(host: &Host) -> (String, String) {
+    let r = host
+        .send(json_post(
+            "/api/auth/pair/start",
+            serde_json::json!({ "name": "Bravia" }),
+        ))
+        .await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    let j = body_json(r).await;
+    let code = j["code"].as_str().unwrap().to_owned();
+    assert_eq!(j["path"], format!("/pair?code={code}"));
+    assert_eq!(j["expires_in"], 600);
+    assert_eq!(j["interval"], 3);
+    (code, j["poll_secret"].as_str().unwrap().to_owned())
+}
+
+async fn poll(host: &Host, secret: &str) -> (StatusCode, serde_json::Value) {
+    let r = host
+        .send(json_post(
+            "/api/auth/pair/poll",
+            serde_json::json!({ "poll_secret": secret }),
+        ))
+        .await;
+    (r.status(), body_json(r).await)
+}
+
+#[tokio::test]
+async fn a_signed_in_browser_pairs_a_device_that_then_signs_out_without_signing_the_browser_out() {
+    let host = host(&on(1000));
+    let cookie = sign_in(&host, "code-toni").await;
+    let (code, secret) = pair_start(&host).await;
+    assert_eq!(
+        poll(&host, &secret).await,
+        (StatusCode::OK, serde_json::json!({ "status": "pending" }))
+    );
+
+    let page = host
+        .send(
+            get(&format!("/pair?code={}", code.to_lowercase()))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(page.status(), StatusCode::OK);
+    assert!(
+        page.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("frame-ancestors 'none'")
+    );
+    assert!(
+        body_string(page)
+            .await
+            .contains(&format!("value=\"{code}\""))
+    );
+
+    let approved = host
+        .send(approve_form(&code, Some(&cookie), Some("http://localhost")))
+        .await;
+    assert_eq!(approved.status(), StatusCode::OK);
+    assert!(body_string(approved).await.contains("Bravia signs in"));
+
+    let (status, j) = poll(&host, &secret).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(j["status"], "approved");
+    assert_eq!(j["access_token"], "fixture-access-token");
+    let device = j["device_session"].as_str().unwrap().to_owned();
+    assert!(device.starts_with("d1.") && !device.contains("rt-toni"));
+    // Collected once.
+    assert_eq!(poll(&host, &secret).await.0, StatusCode::BAD_REQUEST);
+
+    let token = host
+        .send(device_post(
+            "/api/auth/token",
+            &device,
+            serde_json::json!({}),
+        ))
+        .await;
+    assert_eq!(token.status(), StatusCode::OK);
+
+    let logout = host
+        .send(device_post(
+            "/api/auth/device/logout",
+            &device,
+            serde_json::json!({}),
+        ))
+        .await;
+    assert_eq!(logout.status(), StatusCode::NO_CONTENT);
+    assert!(host.google.revoke_calls().is_empty());
+    let web = host
+        .send(trusted(
+            "/api/auth/token",
+            serde_json::json!({}),
+            Some(&cookie),
+        ))
+        .await;
+    assert_eq!(web.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn approval_needs_the_session_cookie_and_our_own_origin() {
+    let host = host(&on(1000));
+    let cookie = sign_in(&host, "code-toni").await;
+    let (code, secret) = pair_start(&host).await;
+
+    let foreign = host
+        .send(approve_form(
+            &code,
+            Some(&cookie),
+            Some("https://evil.example"),
+        ))
+        .await;
+    assert_eq!(foreign.status(), StatusCode::FORBIDDEN);
+    let no_origin = host.send(approve_form(&code, Some(&cookie), None)).await;
+    assert_eq!(no_origin.status(), StatusCode::FORBIDDEN);
+    let signed_out = host
+        .send(approve_form(&code, None, Some("http://localhost")))
+        .await;
+    assert_eq!(signed_out.status(), StatusCode::UNAUTHORIZED);
+    let wrong = host
+        .send(approve_form(
+            "BCDF-GHJK",
+            Some(&cookie),
+            Some("http://localhost"),
+        ))
+        .await;
+    assert_eq!(wrong.status(), StatusCode::BAD_REQUEST);
+
+    assert_eq!(poll(&host, &secret).await.1["status"], "pending");
+}
+
+#[tokio::test]
+async fn poll_refuses_unknown_secrets_and_bad_bodies() {
+    let host = host(&on(1000));
+    let (status, j) = poll(&host, "nope").await;
+    assert_eq!(
+        (status, j["error"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("expired"))
+    );
+    let empty = host
+        .send(post("/api/auth/pair/poll").body(Body::empty()).unwrap())
+        .await;
+    assert_eq!(empty.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn pairing_is_unavailable_without_the_secrets() {
+    let host = host(&[]);
+    let r = host
+        .send(json_post("/api/auth/pair/start", serde_json::json!({})))
+        .await;
+    assert_eq!(r.status(), StatusCode::SERVICE_UNAVAILABLE);
+}

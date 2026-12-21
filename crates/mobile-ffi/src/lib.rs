@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use tgd_core::nml::Collection;
 
-pub use api::{AccessGrant, DeviceSignIn, StreamTicket};
+pub use api::{AccessGrant, DeviceSignIn, Pairing, PairingStatus, StreamTicket};
 pub use library::{
     MediaEntry, MediaEntryKind, MediaFolder, MediaLibrary, MediaPlaylist, MediaTrack,
 };
@@ -103,6 +103,17 @@ impl TgdClient {
         self.api()
             .device_sign_in(code, code_verifier, redirect_uri, client_id)
             .map(Arc::new)
+    }
+
+    /// Starts pairing this device from a signed-in browser (`POST /api/auth/pair/start`). `name` is
+    /// what the approve page calls the device.
+    pub fn start_pairing(&self, name: &str) -> Result<Arc<Pairing>, TgdError> {
+        self.api().pair_start(name).map(Arc::new)
+    }
+
+    /// Whether the pairing has been approved yet (`POST /api/auth/pair/poll`).
+    pub fn poll_pairing(&self, pairing: Arc<Pairing>) -> Result<PairingStatus, TgdError> {
+        self.api().pair_poll(&pairing)
     }
 
     /// A fresh access token for a device session (`POST /api/auth/token`, `Authorization: Device`).
@@ -249,6 +260,55 @@ mod tests {
 
     fn json(v: serde_json::Value) -> (u16, Vec<u8>) {
         (200, v.to_string().into_bytes())
+    }
+
+    #[test]
+    fn pairing_starts_polls_and_hands_out_a_device_session() {
+        let polls = std::sync::atomic::AtomicUsize::new(0);
+        let fake = Fake::new(move |r| match r.url.as_str() {
+            "http://10.0.2.2:8080/api/auth/pair/start" => json(serde_json::json!({
+                "code": "BCDF-GHJK", "poll_secret": "ps", "path": "/pair?code=BCDF-GHJK",
+                "expires_in": 600, "interval": 3
+            })),
+            "http://10.0.2.2:8080/api/auth/pair/poll" => {
+                match polls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                    0 => json(serde_json::json!({ "status": "pending" })),
+                    1 => json(serde_json::json!({
+                        "status": "approved", "device_session": "d1.paired",
+                        "access_token": "at-1", "expires_in": 3599
+                    })),
+                    _ => (400, br#"{"error":"expired"}"#.to_vec()),
+                }
+            }
+            _ => (404, vec![]),
+        });
+        let c = client(&fake);
+        let pairing = c.start_pairing("Bravia").unwrap();
+        assert_eq!(pairing.code(), "BCDF-GHJK");
+        assert_eq!(pairing.url(), "http://10.0.2.2:8080/pair?code=BCDF-GHJK");
+        let rows = pairing.qr_rows();
+        assert!(rows.len() >= 21 && rows.iter().all(|r| r.len() == rows.len()));
+        assert!(matches!(
+            c.poll_pairing(pairing.clone()).unwrap(),
+            PairingStatus::Pending
+        ));
+        match c.poll_pairing(pairing.clone()).unwrap() {
+            PairingStatus::Approved { sign_in } => assert_eq!(sign_in.device_session, "d1.paired"),
+            _ => panic!("not approved"),
+        }
+        assert!(matches!(
+            c.poll_pairing(pairing).unwrap(),
+            PairingStatus::Expired
+        ));
+        let seen = fake.seen.lock().unwrap();
+        assert!(seen[0].3.as_deref().unwrap().contains("Bravia"));
+        assert!(
+            seen[1]
+                .3
+                .as_deref()
+                .unwrap()
+                .contains("\"poll_secret\":\"ps\"")
+        );
     }
 
     #[test]
