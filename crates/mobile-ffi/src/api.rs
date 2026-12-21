@@ -71,6 +71,71 @@ impl StreamTicket {
     }
 }
 
+/// A pairing in progress (`POST /api/auth/pair/start`, ADR 20261220-52 amendment 2026-12-21): show
+/// [`Pairing::code`] and a QR code of [`Pairing::url`], then poll with this object. The poll secret
+/// stays inside it.
+#[derive(uniffi::Object)]
+pub struct Pairing {
+    pub(crate) code: String,
+    pub(crate) poll_secret: String,
+    pub(crate) url: String,
+    pub(crate) expires_in_seconds: i64,
+    pub(crate) interval_seconds: i64,
+}
+
+#[uniffi::export]
+impl Pairing {
+    /// `XXXX-XXXX`, to show.
+    pub fn code(&self) -> String {
+        self.code.clone()
+    }
+    /// The approve page, `<server>/pair?code=…`, for the QR code and to show.
+    pub fn url(&self) -> String {
+        self.url.clone()
+    }
+    pub fn expires_in_seconds(&self) -> i64 {
+        self.expires_in_seconds
+    }
+    pub fn interval_seconds(&self) -> i64 {
+        self.interval_seconds.max(1)
+    }
+    /// The QR code of [`Pairing::url`], one string per row, `1` dark and `0` light, without the quiet
+    /// zone (leave four modules of margin when drawing it).
+    pub fn qr_rows(&self) -> Vec<String> {
+        qr_rows(&self.url)
+    }
+}
+
+/// `text` as QR rows of `1` (dark) and `0`; empty when it does not fit a QR code.
+#[must_use]
+pub fn qr_rows(text: &str) -> Vec<String> {
+    let Ok(code) = qrcode::QrCode::new(text.as_bytes()) else {
+        return Vec::new();
+    };
+    let width = code.width();
+    code.to_colors()
+        .chunks(width)
+        .map(|row| {
+            row.iter()
+                .map(|c| if *c == qrcode::Color::Dark { '1' } else { '0' })
+                .collect()
+        })
+        .collect()
+}
+
+/// Where a pairing stands.
+#[derive(uniffi::Enum)]
+pub enum PairingStatus {
+    /// Not approved yet: poll again after [`Pairing::interval_seconds`].
+    Pending,
+    /// Approved: store the device session as after any sign-in.
+    Approved {
+        sign_in: std::sync::Arc<DeviceSignIn>,
+    },
+    /// Expired, unknown or already collected: start again.
+    Expired,
+}
+
 pub struct Api<'a> {
     pub http: &'a dyn Http,
     pub base: &'a str,
@@ -139,6 +204,48 @@ impl Api<'_> {
             device_session: str_field(&v, "device_session")?,
             access_token: str_field(&v, "access_token")?,
             expires_in_seconds: v.get("expires_in").and_then(Value::as_i64).unwrap_or(0),
+        })
+    }
+
+    pub fn pair_start(&self, name: &str) -> Result<Pairing, TgdError> {
+        let response = self.send(HttpRequest::post_json(
+            self.url("/api/auth/pair/start"),
+            &json!({ "name": name }),
+        ))?;
+        if !response.is_success() {
+            return Err(server_error(&response));
+        }
+        let v = response.json().unwrap_or_default();
+        Ok(Pairing {
+            code: str_field(&v, "code")?,
+            poll_secret: str_field(&v, "poll_secret")?,
+            url: self.url(&str_field(&v, "path")?),
+            expires_in_seconds: v.get("expires_in").and_then(Value::as_i64).unwrap_or(600),
+            interval_seconds: v.get("interval").and_then(Value::as_i64).unwrap_or(3),
+        })
+    }
+
+    pub fn pair_poll(&self, pairing: &Pairing) -> Result<PairingStatus, TgdError> {
+        let response = self.send(HttpRequest::post_json(
+            self.url("/api/auth/pair/poll"),
+            &json!({ "poll_secret": pairing.poll_secret }),
+        ))?;
+        if response.status == 400 && error_code(&response) == "expired" {
+            return Ok(PairingStatus::Expired);
+        }
+        if !response.is_success() {
+            return Err(server_error(&response));
+        }
+        let v = response.json().unwrap_or_default();
+        if v.get("status").and_then(Value::as_str) != Some("approved") {
+            return Ok(PairingStatus::Pending);
+        }
+        Ok(PairingStatus::Approved {
+            sign_in: std::sync::Arc::new(DeviceSignIn {
+                device_session: str_field(&v, "device_session")?,
+                access_token: str_field(&v, "access_token")?,
+                expires_in_seconds: v.get("expires_in").and_then(Value::as_i64).unwrap_or(0),
+            }),
         })
     }
 

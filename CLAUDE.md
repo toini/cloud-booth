@@ -14,10 +14,12 @@ what is correct.
 | `crates/core` | Pure domain logic: NML parsing, models, set matching, discover logic, remote protocol types, WAV/AIFF peaks. No I/O; builds for wasm32, native and Android |
 | `crates/dj-engine` | The DJ playback engine ([ADR 20261220-83](docs/decisions/20261220-83-rust-dj-engine.md)): decoding, gapless, crossfades, EQ, tempo with key lock and beat-matched transitions. PCM in, PCM out, no I/O; builds for wasm32, native and Android. The web player plays through it on the engine path (`crates/dj-web`) |
 | `crates/dj-web` | The DJ engine on the web, through wasm-bindgen: `WebDecoder` (symphonia over synchronous range requests to the stream proxy, or the prefetched Blob) for the decode worker, and `WebEngine` for the `AudioWorkletProcessor`. One WASM module for both; `build-web.sh` builds it (always release) with the `wasm-bindgen` CLI into `public/dj/`, next to `js/dj/` (the worker, the worklet and `engine.js`, the page's side). Behind `localStorage` `player:engine` = `on` ([ADR 20261220-83](docs/decisions/20261220-83-rust-dj-engine.md) §4 and its 2026-12-21 amendment) |
-| `crates/server` | axum server: the Drive and Cast stream proxies, auth (`tgd_session` cookie, device sessions), cast and remote tickets, the remote WebSocket hub, discover and crates endpoints, and static hosting of the web build |
+| `crates/server` | axum server: the Drive and Cast stream proxies, auth (`tgd_session` cookie, device sessions, device pairing), cast and remote tickets, the remote WebSocket hub, discover and crates endpoints, and static hosting of the web build |
 | `crates/app` | Dioxus UI, one codebase for web (WASM) and Android (phone, tablet, TV). `assets/` is its `public_dir` (the old wwwroot CSS and images, served at the root); `js/` holds the JS glue that stays (player, prefetch, cast, auth, SoundCloud widget, wavesurfer, remember, idb-cache, table-resize, and `dj/` for the DJ engine's worker and worklet), copied unprocessed by `build-web.sh` to the URLs the e2e suite imports. `src/android/` is the Android app (Cloud Booth, `io.github.toini.cloudbooth`): its own small UI over `android/media`'s `MediaBridge`, because the web modules are bound to wasm-bindgen; `android/AndroidManifest.xml` replaces dx's template |
-| `crates/mobile-ffi` | UniFFI bindings over `core` plus an API client (device sign-in, the collection from Drive, cast-ticket stream URLs), for Kotlin. The one crate allowed `unsafe` (UniFFI's scaffolding). `scripts/build-mobile-ffi.sh` builds its `.so` for arm64-v8a, armeabi-v7a and x86_64 and its Kotlin bindings into `android/media/generated/` (gitignored) |
+| `crates/mobile-ffi` | UniFFI bindings over `core` plus an API client (device sign-in and pairing, the collection from Drive, cast-ticket stream URLs), for Kotlin. The one crate allowed `unsafe` (UniFFI's scaffolding). `scripts/build-mobile-ffi.sh` builds its `.so` for arm64-v8a, armeabi-v7a and x86_64 and its Kotlin bindings into `android/media/generated/` (gitignored) |
 | `android/media` | Kotlin Media3 `MediaLibraryService` (browse tree, ExoPlayer over cast tickets, search), shared by the phone, TV and car builds. Also the manganis FFI plugin `MediaBridge` for the Dioxus app (sign-in, browse, playback commands and state, Back), and the TV launcher entry and banner. In that app the service runs in its own `:playback` process, because the UI's process exits with its activity; the UI reaches it only through a `MediaBrowser` and custom session commands. Its `preBuild` runs `scripts/build-mobile-ffi.sh` |
+| `scripts/android-release.gradle`, `scripts/fetch-upload-key.sh`, `scripts/play-upload.sh` | Release signing with the Play upload key (from Secret Manager, never in the repo), versionCode from `git rev-list --count HEAD`, and the Play Developer API upload ([ADR 20261220-91](docs/decisions/20261220-91-ota-updates.md)) |
+| `.github/workflows/android-release.yml` | Every merge to `master` that touches the apps builds, signs and (once the repository variable `PLAY_UPLOAD` is `true`) uploads both AABs to their Play internal tracks; GCP through Workload Identity Federation |
 | `patches/manganis` | manganis 0.7.10 with its 64-bit-only `compile_error!` removed, for 32-bit TVs (`[patch.crates-io]`, see its `PATCHED.md`) |
 | `android/automotive` | The Polestar 2 (AAOS) media app: no launcher activity, only a sign-in screen. `android/` is one Gradle project (wrapper committed) holding both modules |
 | `tests/e2e` | Playwright (plus `fake-google.mjs` and `fake-drive.mjs`, dev-only stand-ins for Google's OAuth and Drive APIs), the behaviour contract, with Google mocked at the network level. Three configs: default, `auth`, `remote` |
@@ -48,6 +50,9 @@ cd tests/e2e && npx playwright test       # builds the web app, starts cargo run
                                           # (also with --config playwright.auth.config.ts | playwright.remote.config.ts;
                                           #  E2E_PORT / AUTH_E2E_PORT / REMOTE_E2E_PORT move the ports)
 scripts/build-mobile-ffi.sh [--release]   # mobile-ffi .so for 3 ABIs + Kotlin bindings (Gradle runs it too)
+eval "$(GCLOUD_ACCOUNT=<gmail account> scripts/fetch-upload-key.sh "$(mktemp -d)")"   # upload key, for the two below
+crates/app/build-android.sh release       # with the key: signed target/android/cloud-booth-release.{apk,aab}
+cd android && ./gradlew -I ../scripts/android-release.gradle :automotive:bundleRelease   # signed car AAB
 cd android && ./gradlew :automotive:assembleDebug [-Ptgd.rustProfile=debug]
 cd android && ./gradlew :media:testDebugUnitTest
 ```
@@ -57,6 +62,7 @@ app against a local server: `node tests/e2e/fake-drive.mjs` (port 5390), then `c
 `RemoteAuth__FakeUsers=fixture-access-token=toni`, `RemoteAuth__TicketSecret=<32+ chars>` and
 `Drive__FilesEndpoint=http://127.0.0.1:5390/drive/v3/files`. On an AAOS emulator (it runs the UI as user 10):
 `adb shell am start --user current -n io.github.toini.cloudbooth.car/dev.tgd.automotive.SignInActivity --es server http://10.0.2.2:8080 --es token fixture-access-token --es drive http://10.0.2.2:5390`,
+or pair with `--ez pair true --es server http://10.0.2.2:8080 --es drive http://10.0.2.2:5390` (debug builds export the sign-in screen for this),
 then `adb shell am start --user current -a android.car.intent.action.MEDIA_TEMPLATE --es android.car.intent.extra.MEDIA_COMPONENT io.github.toini.cloudbooth.car/dev.tgd.media.PlaybackService`.
 
 To run the phone/TV app against the same local server: `adb reverse tcp:8080 tcp:8080` and `adb reverse tcp:5390 tcp:5390` (dx restarts
@@ -86,6 +92,10 @@ adb, which drops them: set them again after a build), install the APK, then
 - **Web modules are cfg'd out on Android.** Every web `mod` in `crates/app/src/main.rs` carries
   `#[cfg(not(target_os = "android"))]`; a new one without it passes the web build and CI but breaks the Android build
   (`crates/app/build-android.sh`). Android code lives in `src/android/` only.
+- **Sign-in on Android is pairing** ([ADR 20261220-52](docs/decisions/20261220-52-device-sessions.md), amendment 2026-12-21): the
+  device shows a code and a QR code of `/pair?code=…`, a browser signed in on the website approves it, and the device gets a device
+  session around that browser's grant. Google refuses `drive.readonly` to new Android OAuth clients while the project is unverified,
+  so don't put Google sign-in back on the devices without reading that amendment.
 - **Secrets:** never log or print tokens, cookies, tickets, device sessions or `Authorization` headers. Never put a Google token in a URL;
   stream URLs carry a cast ticket. Never commit keystores, `.github_token` or client secrets. Toni's personal Play Console account is
   not written into the repo.

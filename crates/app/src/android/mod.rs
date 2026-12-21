@@ -9,10 +9,9 @@
 //! - **Playback** goes through the Media3 `PlaybackService` (ExoPlayer over cast tickets), never an
 //!   `<audio>` element: so the lock screen and notification controls, playback with the screen off and the
 //!   TV remote's media keys all work.
-//! - **Sign-in**: the development sign-in only (debug builds), as in the car app.
-//!   TODO(real sign-in): Google sign-in waits on an OAuth client of type Android for
-//!   `io.github.toini.cloudbooth` (ADR 20261220-52 §1-2); see `GoogleSignIn.kt` in `android/automotive` for
-//!   the steps. The credential store and everything after the code are shared and already work.
+//! - **Sign-in**: pairing from a signed-in browser, as in the car app (ADR 20261220-52, amendment
+//!   2026-12-21): the screen shows a code and a QR code of the website's approve page, and polls until it is
+//!   approved. Debug builds also have the development sign-in.
 //! - **Layouts**: a phone column; from 720 CSS px (a tablet either way up) the sidebar and the list side by side;
 //!   on a TV (Android's UI mode) the same wide layout at 10-foot size, with a focus ring and D-pad
 //!   navigation (`nav.js`). Back goes up one level, then leaves the app.
@@ -180,6 +179,52 @@ fn SignIn(on_signed_in: EventHandler<()>) -> Element {
     let mut drive = use_signal(|| "http://127.0.0.1:5390".to_owned());
     let mut status = use_signal(String::new);
     let mut busy = use_signal(|| false);
+    let mut pairing = use_signal(|| None::<bridge::Pairing>);
+    // Bumped by every new pairing, so the poll loop of an older one stops.
+    let mut generation = use_signal(|| 0u64);
+
+    let mut pair = move |target: String| {
+        if busy() {
+            return;
+        }
+        busy.set(true);
+        status.set("Getting a code…".to_owned());
+        let this = generation() + 1;
+        generation.set(this);
+        spawn(async move {
+            let started = bridge::start_pairing(target).await;
+            busy.set(false);
+            if !started.ok {
+                status.set(format!("Could not get a code. {}", started.message));
+                return;
+            }
+            let every = Duration::from_secs(started.interval.max(1));
+            status.set("Waiting for the website…".to_owned());
+            pairing.set(Some(started));
+            loop {
+                tokio::time::sleep(every).await;
+                if generation() != this {
+                    return;
+                }
+                let polled = bridge::poll_pairing().await;
+                match polled.status.as_str() {
+                    "signed_in" => {
+                        pairing.set(None);
+                        status.set(polled.message);
+                        on_signed_in.call(());
+                        return;
+                    }
+                    "expired" => {
+                        pairing.set(None);
+                        status.set("The code expired. Press Sign in for a new one.".to_owned());
+                        return;
+                    }
+                    // Pending, or a network blip: keep polling until the code expires.
+                    _ => {}
+                }
+            }
+        });
+    };
 
     let submit = move |_| {
         if busy() {
@@ -203,11 +248,19 @@ fn SignIn(on_signed_in: EventHandler<()>) -> Element {
             p { "Plays your Traktor collection from Google Drive." }
             button {
                 class: "nav-item primary",
-                disabled: true,
-                "Sign in with Google"
+                disabled: busy(),
+                onclick: move |_| pair(String::new()),
+                "Sign in"
             }
-            p { class: "hint",
-                "Google sign-in is not set up yet: it needs the app's Android OAuth client."
+            if let Some(p) = pairing() {
+                div { class: "pairing",
+                    div { class: "pair-code", "{p.code}" }
+                    QrCode { rows: p.qr.clone() }
+                    p { class: "hint",
+                        "On your phone or computer, scan the code or open {page(&p.url)} and enter the code. "
+                        "Sign in on the website first if it asks."
+                    }
+                }
             }
             if debug {
                 h2 { "Development sign-in" }
@@ -236,8 +289,42 @@ fn SignIn(on_signed_in: EventHandler<()>) -> Element {
                     }
                 }
                 button { class: "nav-item primary", disabled: busy(), onclick: submit, "Sign in" }
+                button {
+                    class: "nav-item",
+                    disabled: busy(),
+                    onclick: move |_| pair(server()),
+                    "Pair with this server"
+                }
             }
             p { class: "status", "{status}" }
+        }
+    }
+}
+
+/// The approve page without its query: what a person types.
+fn page(url: &str) -> &str {
+    url.split('?').next().unwrap_or(url)
+}
+
+/// QR rows (`1` dark) as an SVG with a four-module quiet zone.
+#[component]
+fn QrCode(rows: Vec<String>) -> Element {
+    let size = rows.len() + 8;
+    let mut path = String::new();
+    for (y, row) in rows.iter().enumerate() {
+        for (x, c) in row.chars().enumerate() {
+            if c == '1' {
+                path.push_str(&format!("M{} {}h1v1h-1z", x + 4, y + 4));
+            }
+        }
+    }
+    rsx! {
+        svg {
+            class: "qr",
+            view_box: "0 0 {size} {size}",
+            "shape-rendering": "crispEdges",
+            rect { width: "{size}", height: "{size}", fill: "#fff" }
+            path { d: "{path}", fill: "#000" }
         }
     }
 }

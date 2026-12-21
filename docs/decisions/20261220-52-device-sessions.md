@@ -88,3 +88,31 @@ OAuth clients no longer get by default. This changes §2, §4 and §7.
 - **The car (§7)** uses the same API; there is no WebView or browser step.
 - **`GET /privacy`** serves a static privacy policy page from the server binary, for the Play listings and the
   OAuth consent screen.
+
+## Amendment 2026-12-21: pairing from a signed-in browser
+
+The Authorization API path above does not work for this project. With the four Android OAuth clients in place
+(both packages, the debug and upload keys), Google answers the authorization with `400 invalid_request`: "This OAuth
+client is not permitted to request the following scopes: drive.readonly". The consent screen is published but not
+verified, and `drive.readonly` is a restricted scope; the long-standing web client still gets it behind the
+"unverified app" warning, new clients do not. Declaring the scope on the Data Access page did not help (Play services
+then failed with status 7). Verification of a restricted scope needs a paid third-party security assessment.
+
+So the apps borrow the browser's grant instead of asking Google for one:
+
+- **`POST /api/auth/pair/start`** gives the device a code (`XXXX-XXXX`, 10 minutes) and a poll secret. The device shows
+  the code and a QR code of `<server>/pair?code=…`.
+- **`GET /pair`** is a small server-rendered page; its form posts the code to **`POST /api/auth/pair/approve`**, which
+  needs the `tgd_session` cookie, an `Origin` naming this host and the allowlist, like the other browser POSTs (a form
+  cannot add `X-Requested-With`; the strict cookie and the `Origin` check are the CSRF guard).
+- **`POST /api/auth/pair/poll`** with the secret returns `pending` until then, and once approved a `d1.` device session
+  around the browser session's refresh token with `cid` = the web client. The code alone collects nothing.
+- **Logout** follows the web-client rule above: the device forgets its session, nothing is revoked. Signing out on the
+  website revokes the grant, which signs out every paired device too.
+- **State.** Pending pairings live in the server's memory. The service runs with `max-instances=1` (as the remote hub
+  needs); a restart drops pairings in progress, nothing else.
+- The apps drop the Authorization API button and `play-services-auth`. `/api/auth/device/code` stays, unused by the
+  apps, for a future verified client. The four Android OAuth clients in `gdrive-toni-268419` are unused.
+
+Risk accepted: someone who gets a signed-in user to approve their code gets that user's Drive access on their device.
+The approve page names the device, the code lives ten minutes, and only allowlisted users can approve.

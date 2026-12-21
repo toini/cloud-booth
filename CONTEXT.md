@@ -26,6 +26,7 @@ Use these words in code, specs and the UI, with these meanings.
   with no cookie (a Chromecast receiver, Media3 on Android) can stream ([ADR 20261025-71](docs/decisions/20261025-71-cast-media-tickets.md)).
 - **Server session**: the `tgd_session` cookie, the sealed Google refresh token for the web page ([ADR 20261101-38](docs/decisions/20261101-38-server-refresh-token.md)).
 - **Device session**: the same sealed refresh token, given to a native app as an opaque Bearer value ([ADR 20261220-52](docs/decisions/20261220-52-device-sessions.md)).
+- **Pairing**: how a device signs in: it shows a **pairing code** (`XXXX-XXXX`, ten minutes), a browser signed in on the website approves it at `/pair`, and the device gets a device session around that browser's grant.
 - **Discover**: finding new tracks from **seeds** (tracks in the collection) on Bandcamp, Discogs and SoundCloud. Found tracks sit in the
   **queue**, and the ones kept go to the **shortlist** ([ADR 20261025-54](docs/decisions/20261025-54-track-discovery.md)).
 - **Crate**: a named list inside a genre, built from store releases and judged with **verdict badges** ([ADR 20261025-54](docs/decisions/20261025-54-track-discovery.md) §13).
@@ -33,3 +34,6 @@ Use these words in code, specs and the UI, with these meanings.
 - **Allowlist**: the Google accounts (by Drive `permissionId`) the server serves. Outside Development, an empty list refuses everyone.
 - **Colour scheme**: a set of colour tokens (`crates/app/assets/css/schemes.css`) chosen by one `data-theme` attribute on `<html>`:
   `traktor` (the default), `booth`, `neon`, `night`, `daylight`. Shared by the web and Android apps ([docs/specs/ux-devices.md](docs/specs/ux-devices.md)).
+- **Upload key** and **app-signing key**: Play App Signing. We sign uploads with the upload key (Secret Manager); Google re-signs
+  what it delivers with its app-signing key ([ADR 20261220-91](docs/decisions/20261220-91-ota-updates.md)).
+- **Internal track**: the Play internal testing track both Android apps are released to on every merge to `master`.

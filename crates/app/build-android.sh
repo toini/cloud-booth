@@ -10,9 +10,13 @@
 # 2. One `dx build --platform android --target <triple>` per ABI. Each puts its libmain.so into
 #    jniLibs/<abi> of the same Gradle project and runs Gradle, so the last run packs all of them.
 #
-# "release" builds the Rust optimised; the APK is still Gradle's debug variant (dx 0.7 builds a release APK
-# only with a signing config, and the keystore stays out of the repo), so it is debuggable and offers the
-# development sign-in. Needs JAVA_HOME (JDK 17), ANDROID_HOME with NDK 28.2.13676358, cargo-ndk, dx 0.7.12.
+# 3. "release" with TGD_UPLOAD_KEYSTORE set (scripts/fetch-upload-key.sh): Gradle builds the release variant of
+#    the same project, signed with the Play upload key through scripts/android-release.gradle, as an APK and an
+#    AAB (target/android/cloud-booth-release.{apk,aab}). versionCode is `git rev-list --count HEAD`.
+#
+# "release" without the key builds the Rust optimised, but the APK is still Gradle's debug variant (dx 0.7 builds
+# a release APK only with a signing config), so it is debuggable and offers the development sign-in.
+# Needs JAVA_HOME (JDK 17), ANDROID_HOME with NDK 28.2.13676358, cargo-ndk, dx 0.7.12.
 set -eu
 cd "$(dirname "$0")/../.."
 profile="${1:-debug}"
@@ -44,7 +48,14 @@ for abi in $abis; do
     dx build --package app --platform android --target "$triple" $dx_flag
 done
 
-apk="target/dx/app/$profile/android/app/app/build/outputs/apk/debug/app-debug.apk"
+project="target/dx/app/$profile/android/app"
 mkdir -p target/android
-cp "$apk" "target/android/cloud-booth-$profile.apk"
+if [ "$profile" = release ] && [ -n "${TGD_UPLOAD_KEYSTORE:-}" ]; then
+    (cd "$project" && ./gradlew -q -I "$OLDPWD/scripts/android-release.gradle" :app:assembleRelease :app:bundleRelease)
+    cp "$project/app/build/outputs/apk/release/app-release.apk" target/android/cloud-booth-release.apk
+    cp "$project/app/build/outputs/bundle/release/app-release.aab" target/android/cloud-booth-release.aab
+    echo "Cloud Booth ($abis, signed release): target/android/cloud-booth-release.apk and .aab"
+    exit 0
+fi
+cp "$project/app/build/outputs/apk/debug/app-debug.apk" "target/android/cloud-booth-$profile.apk"
 echo "Cloud Booth ($abis, $profile): target/android/cloud-booth-$profile.apk"

@@ -35,11 +35,13 @@ class CredentialStore(context: Context) {
     val isSignedIn: Boolean
         get() = serverUrl != null && (deviceSession != null || developmentToken != null)
 
-    fun signInWithDeviceSession(serverUrl: String, deviceSession: String) {
+    /** [driveApiBase]: the fake Drive of a debug run; null for Google's. */
+    fun signInWithDeviceSession(serverUrl: String, deviceSession: String, driveApiBase: String? = null) {
         prefs.edit()
             .clear()
             .putString(KEY_SERVER, serverUrl)
             .putString(KEY_DEVICE_SESSION, deviceSession)
+            .putString(KEY_DRIVE, driveApiBase?.takeIf { it.isNotBlank() })
             .apply()
     }
 

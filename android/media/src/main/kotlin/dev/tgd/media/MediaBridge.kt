@@ -46,7 +46,7 @@ import org.json.JSONObject
  * Rules for the Rust side:
  * - Nothing here throws: a JNI call that throws would leave an exception pending in Rust's JNI env.
  *   Failures come back as JSON `{"ok":false,"message":…}`.
- * - [isSignedIn], [signInForDevelopment], [startupSignIn], [signOut], [children] and [restoredUiState] block
+ * - [isSignedIn], [signInForDevelopment], [startupSignIn], [startPairing], [pollPairing], [signOut], [children] and [restoredUiState] block
  *   (on the service, and through it on the network): call them off the UI thread.
  * - The rest returns at once. A [MediaBrowser] lives on the main thread, so commands are posted there
  *   and [state] reads a snapshot a [Player.Listener] keeps current.
@@ -158,8 +158,7 @@ class MediaBridge(private val activity: Activity) {
     fun isDebugBuild(): String = isDebuggable().toString()
 
     /**
-     * The development sign-in (ADR 20261220-52 is not wired for the phone/TV yet, see `GoogleSignIn` in
-     * the car app): a Development server with `RemoteAuth__FakeUsers`, the token is one of its keys, and an
+     * The development sign-in, beside pairing: a Development server with `RemoteAuth__FakeUsers`, the token is one of its keys, and an
      * optional Drive API base for `tests/e2e/fake-drive.mjs`. Debug builds only. Blocks.
      */
     fun signInForDevelopment(server: String, token: String, drive: String): String = json {
@@ -186,6 +185,40 @@ class MediaBridge(private val activity: Activity) {
         // Only once: a configuration change re-creates nothing here, but a second call must not sign in again.
         intent.removeExtra("token")
         return signInForDevelopment(server, token, intent.getStringExtra("drive") ?: "")
+    }
+
+    /**
+     * Starts pairing this device from a signed-in browser (ADR 20261220-52, amendment 2026-12-21):
+     * `{"ok":true,"code","url","qr":[rows of 0/1],"interval"}`. [server] empty means production; another
+     * server is for debug builds. The poll secret stays in the media service. Blocks.
+     */
+    fun startPairing(server: String): String = json {
+        val args = Bundle().apply {
+            putString(PlaybackService.KEY_SERVER, server)
+            putString(PlaybackService.KEY_NAME, deviceName())
+        }
+        val r = appCommand(PlaybackService.COMMAND_PAIR_START, args)
+        val out = reply(r)
+        if (out.getBoolean("ok")) {
+            out.put("code", r.getString(PlaybackService.KEY_CODE))
+                .put("url", r.getString(PlaybackService.KEY_URL))
+                .put("qr", JSONArray(r.getStringArrayList(PlaybackService.KEY_QR) ?: arrayListOf<String>()))
+                .put("interval", r.getLong(PlaybackService.KEY_INTERVAL, 3))
+        }
+        out
+    }
+
+    /** One poll of the pairing: `{"ok":true,"status":"pending"|"signed_in"|"expired","message"}`. Blocks. */
+    fun pollPairing(): String = json {
+        val r = appCommand(PlaybackService.COMMAND_PAIR_POLL)
+        reply(r).put("status", r.getString(PlaybackService.KEY_STATUS).orEmpty())
+    }
+
+    /** What the approve page calls this device. */
+    private fun deviceName(): String {
+        val ui = activity.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager
+        val kind = if (ui.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) "TV" else "phone"
+        return "Cloud Booth on ${android.os.Build.MODEL} ($kind)"
     }
 
     /** Forgets this device's sign-in and stops playback. Blocks (the server revokes a device session). */
