@@ -26,6 +26,7 @@ class DjEngineProcessor extends AudioWorkletProcessor {
         this.feeds = new Map(); // id -> { gen, got }
         this.gen = 0;
         this.quanta = 0;
+        this.idle = false;
         this.port.onmessage = (e) => this.command(e.data);
         this.port.postMessage({ type: 'ready' });
     }
@@ -149,6 +150,13 @@ class DjEngineProcessor extends AudioWorkletProcessor {
         }
         const positions = [];
         for (const id of e.loaded()) positions.push([id, e.position(id) ?? 0]);
+        // Nothing loaded and nothing new: the page has heard that already.
+        if (!events.length && !positions.length) {
+            if (this.idle) return;
+            this.idle = true;
+        } else {
+            this.idle = false;
+        }
         this.port.postMessage({ type: 'tick', clock: e.clock(), current: e.current() ?? null, positions, events });
     }
 }
