@@ -1,8 +1,8 @@
 # Google Cloud Run Deployment
 
-> **Status: live on the Rust server** since 2026-12-20, revision `traktor-google-drive-00058-zoj`, image
-> `gcr.io/traktor-toni-2025/traktor-google-drive:rust-5070f0c` ([ADR 20261220-17](docs/decisions/20261220-17-rust-rewrite.md),
-> "Strangler"). The last .NET revision, `traktor-google-drive-00056-4h2`, still exists in Cloud Run as a rollback target; its code is in git
+> **Status: live on the Rust server** since 2026-12-20. Serving: revision `traktor-google-drive-00060-qem`, image
+> `gcr.io/traktor-toni-2025/traktor-google-drive:rust-93cc275` (2026-12-21); the one before it, `traktor-google-drive-00058-zoj`,
+> is the rollback target ([ADR 20261220-17](docs/decisions/20261220-17-rust-rewrite.md), "Strangler"). The last .NET revision, `traktor-google-drive-00056-4h2`, still exists in Cloud Run as a rollback target; its code is in git
 > history (the .NET projects were deleted after the cutover).
 >
 > Billing history: the service was down from ~2026-07-26 to 2026-08-16 with `500 The request failed because billing is
