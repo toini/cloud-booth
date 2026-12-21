@@ -17,6 +17,8 @@ what is correct.
 | `crates/app` | Dioxus UI, one codebase for web (WASM) and Android (phone, tablet, TV). `assets/` is its `public_dir` (the old wwwroot CSS and images, served at the root); `js/` holds the JS glue that stays (player, prefetch, cast, auth, SoundCloud widget, wavesurfer, remember, idb-cache, table-resize), copied unprocessed by `build-web.sh` to the URLs the e2e suite imports. `src/android/` is the Android app (Cloud Booth, `io.github.toini.cloudbooth`): its own small UI over `android/media`'s `MediaBridge`, because the web modules are bound to wasm-bindgen; `android/AndroidManifest.xml` replaces dx's template |
 | `crates/mobile-ffi` | UniFFI bindings over `core` plus an API client (device sign-in, the collection from Drive, cast-ticket stream URLs), and `DjPlayer`: the DJ engine with ranged reads from the cast relay and one decode thread per item, for Kotlin. The one crate allowed `unsafe` (UniFFI's scaffolding). `scripts/build-mobile-ffi.sh` builds its `.so` for arm64-v8a, armeabi-v7a and x86_64 and its Kotlin bindings into `android/media/generated/` (gitignored) |
 | `android/media` | Kotlin Media3 `MediaLibraryService` (browse tree, search, and `EnginePlayer`: a `SimpleBasePlayer` that plays through the DJ engine into an `AudioTrack`, ADR 20261220-83 §5), shared by the phone, TV and car builds. Also the manganis FFI plugin `MediaBridge` for the Dioxus app (sign-in, browse, playback commands and state, Back), and the TV launcher entry and banner. In that app the service runs in its own `:playback` process, because the UI's process exits with its activity; the UI reaches it only through a `MediaBrowser` and custom session commands. Its `preBuild` runs `scripts/build-mobile-ffi.sh` |
+| `scripts/android-release.gradle`, `scripts/fetch-upload-key.sh`, `scripts/play-upload.sh` | Release signing with the Play upload key (from Secret Manager, never in the repo), versionCode from `git rev-list --count HEAD`, and the Play Developer API upload ([ADR 20261220-91](docs/decisions/20261220-91-ota-updates.md)) |
+| `.github/workflows/android-release.yml` | Every merge to `master` that touches the apps builds, signs and (once the repository variable `PLAY_UPLOAD` is `true`) uploads both AABs to their Play internal tracks; GCP through Workload Identity Federation |
 | `patches/manganis` | manganis 0.7.10 with its 64-bit-only `compile_error!` removed, for 32-bit TVs (`[patch.crates-io]`, see its `PATCHED.md`) |
 | `android/automotive` | The Polestar 2 (AAOS) media app: no launcher activity, only a sign-in screen. `android/` is one Gradle project (wrapper committed) holding both modules |
 | `tests/e2e` | Playwright (plus `fake-google.mjs` and `fake-drive.mjs`, dev-only stand-ins for Google's OAuth and Drive APIs), the behaviour contract, with Google mocked at the network level. Three configs: default, `auth`, `remote` |
@@ -45,6 +47,9 @@ cd tests/e2e && npx playwright test       # builds the web app, starts cargo run
                                           # (also with --config playwright.auth.config.ts | playwright.remote.config.ts;
                                           #  E2E_PORT / AUTH_E2E_PORT / REMOTE_E2E_PORT move the ports)
 scripts/build-mobile-ffi.sh [--release]   # mobile-ffi .so for 3 ABIs + Kotlin bindings (Gradle runs it too)
+eval "$(GCLOUD_ACCOUNT=<gmail account> scripts/fetch-upload-key.sh "$(mktemp -d)")"   # upload key, for the two below
+crates/app/build-android.sh release       # with the key: signed target/android/cloud-booth-release.{apk,aab}
+cd android && ./gradlew -I ../scripts/android-release.gradle :automotive:bundleRelease   # signed car AAB
 cd android && ./gradlew :automotive:assembleDebug [-Ptgd.rustProfile=debug]
 cd android && ./gradlew :media:testDebugUnitTest
 ```
@@ -83,6 +88,9 @@ adb, which drops them: set them again after a build), install the APK, then
 - **Web modules are cfg'd out on Android.** Every web `mod` in `crates/app/src/main.rs` carries
   `#[cfg(not(target_os = "android"))]`; a new one without it passes the web build and CI but breaks the Android build
   (`crates/app/build-android.sh`). Android code lives in `src/android/` only.
+- **Google sign-in on Android** is Play services' Authorization API (`android/media` `GoogleAuth.kt`): a server auth code for the
+  web client, traded at `/api/auth/device/code`. Google matches the app to an Android OAuth client by package and signing SHA-1;
+  those clients live in GCP `gdrive-toni-268419` (the web client's project), one per package and key (debug, upload, Play app signing).
 - **Secrets:** never log or print tokens, cookies, tickets, device sessions or `Authorization` headers. Never put a Google token in a URL;
   stream URLs carry a cast ticket. Never commit keystores, `.github_token` or client secrets. Toni's personal Play Console account is
   not written into the repo.
