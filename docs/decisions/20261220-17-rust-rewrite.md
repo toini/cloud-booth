@@ -176,3 +176,9 @@ build taught us, beyond the spike:
 [ADR 20261220-83](20261220-83-rust-dj-engine.md) amends §3 for the web player. `player.js` stays JS and stays the one player API, but
 after the Dioxus cutover it plays Drive tracks through `crates/dj-engine` (a WASM worker that decodes and an `AudioWorklet` that mixes)
 instead of always through `<audio>`. Cast, Discover store streams and browsers where the engine fails to start keep `<audio>`.
+
+## Amendment 2026-12-20: distribution through Google Play
+
+Decision 7's sideloading of the phone, tablet and TV build is replaced by the Play internal testing track
+([20261220-91](20261220-91-ota-updates.md)). Both packages are built, signed with the upload key and uploaded on every merge
+to `master`. `adb install` stays for debug builds.
