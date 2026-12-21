@@ -15,7 +15,9 @@ const audioState = (page: Page) =>
   page.evaluate(async () => {
     const player = await import('/player.js');
     const el = player.element() as HTMLAudioElement | null;
-    return el ? { current: el.currentTime, paused: el.paused, src: el.currentSrc } : null;
+    return el
+      ? { current: el.currentTime, paused: el.paused, src: el.currentSrc, ready: el.readyState >= 2 && !el.seeking }
+      : null;
   });
 
 /** Seeds a record for Beta Pulse at 1 s and opens its playlist, so it is cued. */
@@ -127,6 +129,10 @@ test.describe('remembers the player', () => {
 
     await page.locator('.player-toggle').click();
     await expect(page.locator('.player-toggle.playing')).toBeVisible();
+    // The whole-file download can finish about now, and player.js then moves the
+    // track onto it at the same position: until the new source has its metadata,
+    // currentTime reads 0. Compare once the element has data again.
+    await expect.poll(async () => (await audioState(page))?.ready).toBe(true);
     expect((await audioState(page))?.current ?? 0).toBeGreaterThanOrEqual(saved.position - 0.1);
   });
 
