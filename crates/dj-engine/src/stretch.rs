@@ -243,7 +243,8 @@ impl Wsola {
             self.prev
                 .map_or(i64::MAX, |p| p + HOP as i64 - TOLERANCE as i64 - 1),
         );
-        let drop = lowest - self.base;
+        // Past the end of the input the analysis point can run beyond what was pushed.
+        let drop = (lowest - self.base).min((self.input.len() / CHANNELS) as i64);
         if drop >= 8192 {
             self.input.drain(..drop as usize * CHANNELS);
             self.base += drop;
@@ -291,6 +292,23 @@ pub(crate) mod tests {
             out.extend_from_slice(&buf[..n * CHANNELS]);
         }
         out
+    }
+
+    #[test]
+    fn any_input_length_plays_out_to_its_end() {
+        // The last hop moves the analysis point past the end of the input; compacting then must not drop more
+        // frames than there are (found as a panic at the end of a crossfade on the TV emulator).
+        for tempo in [0.9, 1.0, 1.06, 1.17] {
+            for frames in (8_000..12_000).step_by(61) {
+                let out = run(&sine(frames, 440.0, 8_000.0), tempo, 4_096);
+                let expected = frames as f64 / tempo;
+                let got = (out.len() / CHANNELS) as f64;
+                assert!(
+                    (got - expected).abs() <= 2.0,
+                    "tempo {tempo}, {frames} frames: {got} out"
+                );
+            }
+        }
     }
 
     #[test]

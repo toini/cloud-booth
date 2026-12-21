@@ -373,6 +373,14 @@ class EnginePlayer(
         return done
     }
 
+    private fun onRenderFailed(e: Exception) {
+        error = playbackError(e)
+        loaded = false
+        onWorker { dj.stop() }
+        updateOutput()
+        invalidateState()
+    }
+
     private fun playbackError(e: Throwable) =
         PlaybackException(e.message ?: "playback failed", e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
 
@@ -498,7 +506,15 @@ class EnginePlayer(
                         track.setVolume(trackVolume)
                     }
                     val started = SystemClock.elapsedRealtimeNanos()
-                    val pcm = dj.render(frames.toUInt())
+                    val pcm = try {
+                        dj.render(frames.toUInt())
+                    } catch (e: Exception) {
+                        // A bug in the engine: stop with an error rather than take the playback process down.
+                        Log.e(TAG, "render failed", e)
+                        synchronized(lock) { playing = false }
+                        main.post { onRenderFailed(e) }
+                        continue
+                    }
                     val took = SystemClock.elapsedRealtimeNanos() - started
                     renders++
                     renderNanos += took

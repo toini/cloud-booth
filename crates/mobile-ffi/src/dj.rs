@@ -618,6 +618,65 @@ mod tests {
         assert_eq!(p.current(), None);
     }
 
+    /// A mono 8 kHz WAV of `seconds` alternating tones, as tests/e2e/fake-drive.mjs serves.
+    fn tone_wav(seconds: u32) -> Vec<u8> {
+        let rate = 8000u32;
+        let samples = seconds * rate;
+        let mut w = Vec::new();
+        w.extend_from_slice(b"RIFF");
+        w.extend_from_slice(&(36 + samples * 2).to_le_bytes());
+        w.extend_from_slice(b"WAVEfmt ");
+        w.extend_from_slice(&16u32.to_le_bytes());
+        w.extend_from_slice(&1u16.to_le_bytes());
+        w.extend_from_slice(&1u16.to_le_bytes());
+        w.extend_from_slice(&rate.to_le_bytes());
+        w.extend_from_slice(&(rate * 2).to_le_bytes());
+        w.extend_from_slice(&2u16.to_le_bytes());
+        w.extend_from_slice(&16u16.to_le_bytes());
+        w.extend_from_slice(b"data");
+        w.extend_from_slice(&(samples * 2).to_le_bytes());
+        for i in 0..samples {
+            let f = if (i / rate).is_multiple_of(2) {
+                440.0
+            } else {
+                660.0
+            };
+            let v = (f64::from(i) * f * std::f64::consts::TAU / f64::from(rate)).sin() * 6000.0;
+            w.extend_from_slice(&(v as i16).to_le_bytes());
+        }
+        w
+    }
+
+    #[test]
+    fn a_crossfade_between_files_at_a_low_rate_plays_out_without_a_panic() {
+        // Found on the TV emulator: Gig Exit (120 BPM, no grid) crossfading into Gas Chamber (140 BPM, grid), both
+        // 40 s mono 8 kHz WAVs from the fake Drive, panicked in render when the fade ended.
+        let p = DjPlayer::with_http(OUT_RATE, Arc::new(Urls), relay_over(tone_wav(40)));
+        let wav = |id: u64,
+                   start_ms: u64,
+                   end_ms: Option<u64>,
+                   bpm: Option<f64>,
+                   grid_ms: Option<f64>| DjItem {
+            id,
+            file_id: format!("file-{id}"),
+            mime_type: "audio/wav".into(),
+            start_ms,
+            end_ms,
+            bpm,
+            grid_ms,
+            mix: true,
+        };
+        p.play(wav(5, 0, None, Some(120.0), None)).unwrap();
+        assert_eq!(
+            p.enqueue(wav(6, 0, None, Some(140.0), Some(500.0)))
+                .unwrap(),
+            DjTransitionKind::Crossfade
+        );
+        settle();
+        let (events, _) = render_until(&p, 70.0, &DjEvent::Ended { id: 6 });
+        assert!(events.contains(&DjEvent::Started { id: 6 }), "{events:?}");
+    }
+
     #[test]
     fn mime_types_map_to_decoder_hints() {
         assert_eq!(extension("audio/mpeg"), Some("mp3"));
