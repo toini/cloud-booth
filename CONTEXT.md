@@ -13,6 +13,9 @@ Use these words in code, specs and the UI, with these meanings.
 - **Deck**: one track loaded in the DJ engine, with its own tempo, key lock and EQ. The engine has two ([ADR 20261220-83](docs/decisions/20261220-83-rust-dj-engine.md)).
 - **Transition**: how one track hands over to the next: **gapless** (the next starts on the frame after the last ends), **crossfade**, or
   **beat-matched** (the incoming track plays at the outgoing tempo and enters on the same beat of the bar, then **glides** back to its own tempo).
+- **Engine path**: the web player playing a Drive track through the DJ engine (a decode worker and an `AudioWorklet`, `crates/dj-web`)
+  instead of an `<audio>` element. On with `localStorage` `player:engine` = `on`; Cast, Discover's store streams and files the engine
+  cannot open stay on the **`<audio>` path** ([ADR 20261220-83](docs/decisions/20261220-83-rust-dj-engine.md) §4).
 - **Key lock**: a tempo change that keeps the pitch. Without it, tempo changes pitch like a turntable.
 - **Peaks**: the waveform's amplitude buckets, computed from the audio bytes and cached in IndexedDB.
 - **Prefetch**: downloading the next tracks into memory blobs ahead of time, for gapless playback.

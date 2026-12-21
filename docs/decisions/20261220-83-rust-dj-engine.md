@@ -13,6 +13,8 @@ Date: 2026-12-20
 
 The engine is implemented on `toini/feat/dj-engine`, stacked on `toini/rustify`. §4 and §5 are the plan for the wiring, not yet built.
 
+**Web wiring (§4) built on 2026-12-21, behind a switch:** see the amendment of that date.
+
 ## Context
 
 - **Playback today.** `player.js` plays on two `HTMLAudioElement`s. The next track waits primed in the hidden one, which makes an advance
@@ -157,3 +159,55 @@ Toni picked the full set (gapless, crossfade, EQ, tempo with key lock, beat-matc
   - the worklet's WASM module transfer on Safari;
   - Android audio focus done by hand.
 - Nothing changes in prod until the Dioxus cutover is done or `android/media` is ported, and the engine is wired.
+
+## Amendment 2026-12-21: the web wiring, behind a switch first
+
+§4 is built as decided, with these choices and departures:
+
+- **A crate of its own, `crates/dj-web`,** wraps the engine for wasm-bindgen: `WebDecoder` for the worker and `WebEngine` for the
+  worklet. It builds **one WASM module** for both. The page compiles it once and hands the compiled `WebAssembly.Module` to the worker
+  (`postMessage`) and to the worklet (`processorOptions`). `build-web.sh` always builds it in release, because unoptimised WSOLA on the
+  audio thread glitches.
+- **The worker and the worklet talk over a `MessageChannel`,** so decoded frames never pass through the page. The worklet asks for
+  frames every 16 quanta, with the frames it has received. The worker decodes what is asked for, minus what is already on its way. A
+  generation number on every feed drops frames decoded before a seek.
+- **The sync-XHR reader works:**
+  - It reads 512 KB aligned blocks and keeps the last 4, because probing and seeking jump between the start, the end and the middle
+    of a file.
+  - Locally a track opens in 1-11 ms with one request.
+  - A failed or short answer is an error other than `UnexpectedEof`. The worker reconnects on its own with backoff, from where
+    decoding stopped. A 401 goes to `player.js`, which renews the session as it does for `<audio>`.
+  - The async fetch-ahead fallback was not needed.
+- **The AudioWorkletGlobalScope has no `TextDecoder`,** which the wasm-bindgen glue creates when it loads. `js/dj/text-polyfill.js`
+  supplies one.
+- **On with `localStorage` `player:engine` = `on` first, off by default.** Making it the default for Drive tracks is a later
+  change, once it has played in prod. With the switch off, `player.js` behaves exactly as before, and the existing e2e contract
+  covers that.
+- **The app owns the advance, as before.**
+  - When the engine hands over, `player.js` reports `ended`, or `previewEnd` in gig preview, for the outgoing track.
+  - The app's next `play()` takes the deck that already plays instead of loading the file again.
+  - `plan()` now carries each track's tempo, grid cue, preview end, and whether the player moves on to it by itself.
+  - The next track is queued in the engine only when it does: continuous play or gig preview. The Next button's target is not
+    queued.
+- **Transitions mix only in gig preview.** That means a beat-matched fade, or a crossfade on the beat, per §2. Continuous play stays
+  gapless, as today, and is now sample-exact.
+- **`Engine::set_end`** is new. It moves the playing track's end point when gig preview is turned on or off for it, and plans the
+  queued track again.
+- **No element on the engine path:**
+  - `element()` returns `null`. The waveform draws without one, as it does while casting. Its cursor follows `player:time`
+    events, and a click seeks through the player.
+  - `gaps()` reports the engine's own gap: 0 ms for gapless, 0 for fades. `engineState()` is a new test hook.
+- **Falls back to `<audio>`, with no error shown:**
+  - a store stream (no CORS);
+  - Cast, which plays on the receiver (§6);
+  - a file the engine cannot open, other than with a 401;
+  - a browser where the worklet or WASM fails to start.
+- **Not built yet, still open:**
+  - Media Session on the engine path;
+  - the mobile Safari hand-over to `<audio>` when the page is hidden;
+  - moving a streaming track onto its prefetched Blob mid-play (the engine uses the Blob only when the download finished before
+    the track opened);
+  - EQ and tempo controls in the UI.
+
+  These come before the engine path becomes the default.
+

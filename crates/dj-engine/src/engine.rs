@@ -201,6 +201,22 @@ impl Engine {
         }
     }
 
+    /// Moves the playing track's end point, as when gig preview is turned on or off for it. The queued track is
+    /// planned again; its new transition is returned, and the host feeds it from the new start.
+    pub fn set_end(&mut self, end: Option<f64>) -> Result<Option<Transition>, EngineError> {
+        if self.fade.is_some() {
+            return Err(EngineError::Fading);
+        }
+        let current = self.current.as_mut().ok_or(EngineError::NothingPlaying)?;
+        current.plan.end = end;
+        current.transition = None;
+        current.deck.set_end(end);
+        match self.next.take() {
+            Some(next) => self.enqueue(next.plan).map(Some),
+            None => Ok(None),
+        }
+    }
+
     fn slot(&self, plan: TrackPlan, start: Option<f64>) -> Slot {
         let mut deck = Deck::new(
             self.out_rate,
@@ -837,6 +853,19 @@ mod tests {
         assert!((e.position(1).unwrap() - 30.0).abs() < 1e-9);
         assert!((t.fade_start - 52.0).abs() < 1e-9);
         assert_eq!(e.loaded(), vec![1, 2]);
+    }
+
+    #[test]
+    fn set_end_moves_the_end_and_replans() {
+        let mut e = Engine::new(RATE, TransitionOptions::default());
+        e.play(plan(1, 0.0, Some(60.0), Some(120.0)));
+        e.enqueue(plan(2, 0.0, None, Some(120.0))).unwrap();
+        let t = e.set_end(Some(40.0)).unwrap().unwrap();
+        // 16 beats at 120 BPM end on the last beat at or before 40 s.
+        assert!((t.fade_start - 32.0).abs() < 1e-9, "{t:?}");
+        assert_eq!(t.out_end, Some(40.0));
+        e.clear_next().unwrap();
+        assert_eq!(e.set_end(None).unwrap(), None);
     }
 
     #[test]

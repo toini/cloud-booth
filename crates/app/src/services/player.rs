@@ -650,22 +650,55 @@ fn url_for(file: &FileEntry) -> String {
     )
 }
 
-fn prefetch_item(
-    id: &str,
+/// What the DJ engine needs of a track to mix into or out of it (ADR 20261220-83 §3): its tempo and the start of
+/// its beatgrid cue (`CUE_V2 TYPE="4"`), in ms.
+fn grid_of(track: Option<&tgd_core::nml::Track>) -> (Option<f64>, Option<f64>) {
+    let Some(t) = track else {
+        return (None, None);
+    };
+    let grid_ms = t
+        .cue_points
+        .iter()
+        .find(|c| c.kind == tgd_core::nml::CuePointType::AutoGrid)
+        .map(|c| c.start);
+    (t.bpm.map(f64::from), grid_ms)
+}
+
+/// One track for `player.js`'s `plan`. `end` is the gig preview's end. `auto` says the player moves on to this
+/// track by itself (continuous play or gig preview), so the DJ engine queues it; `mix` (gig preview) has the engine
+/// beat-match or crossfade into it rather than follow gaplessly.
+struct PlanItem<'a> {
+    id: &'a str,
     bytes: Option<i64>,
     url: Option<String>,
     start: Option<f64>,
+    end: Option<f64>,
     stream: bool,
-) -> JsValue {
+    track: Option<&'a tgd_core::nml::Track>,
+    auto: bool,
+    mix: bool,
+}
+
+fn prefetch_item(item: &PlanItem<'_>) -> JsValue {
+    let (bpm, grid_ms) = grid_of(item.track);
     js::object(&[
-        ("id", JsValue::from_str(id)),
+        ("id", JsValue::from_str(item.id)),
         (
             "bytes",
-            bytes.map_or(JsValue::NULL, |b| JsValue::from_f64(b as f64)),
+            item.bytes
+                .map_or(JsValue::NULL, |b| JsValue::from_f64(b as f64)),
         ),
-        ("url", url.map_or(JsValue::NULL, |u| JsValue::from_str(&u))),
-        ("start", js::opt_f64(start)),
-        ("stream", JsValue::from_bool(stream)),
+        (
+            "url",
+            item.url.as_deref().map_or(JsValue::NULL, JsValue::from_str),
+        ),
+        ("start", js::opt_f64(item.start)),
+        ("end", js::opt_f64(item.end)),
+        ("stream", JsValue::from_bool(item.stream)),
+        ("bpm", js::opt_f64(bpm)),
+        ("gridMs", js::opt_f64(grid_ms)),
+        ("auto", JsValue::from_bool(item.auto)),
+        ("mix", JsValue::from_bool(item.mix)),
     ])
 }
 
@@ -686,26 +719,33 @@ fn plan_prefetch() {
             .as_ref()
             .filter(|f| f.drive_file_id == local)
             .cloned();
-        let current = prefetch_item(
-            &local,
-            loaded.as_deref().and_then(drive_audio::estimated_bytes),
-            None,
-            None,
-            loaded.as_ref().is_some_and(|f| !f.can_cache()),
-        );
+        let current = prefetch_item(&PlanItem {
+            id: &local,
+            bytes: loaded.as_deref().and_then(drive_audio::estimated_bytes),
+            url: None,
+            start: None,
+            end: None,
+            stream: loaded.as_ref().is_some_and(|f| !f.can_cache()),
+            track: loaded.as_ref().and_then(|f| f.track.as_ref()),
+            auto: false,
+            mix: false,
+        });
+        let auto = s.preview || s.continuous;
         let next = next_entry(s).map_or(JsValue::NULL, |n| {
-            let start = if s.preview {
-                preview_range(n.track.as_ref(), n.playtime_float().unwrap_or(0.0)).start
-            } else {
-                0.0
-            };
-            prefetch_item(
-                &n.drive_file_id,
-                drive_audio::estimated_bytes(&n),
-                Some(url_for(&n)),
-                Some(start),
-                !n.can_cache(),
-            )
+            let range = s
+                .preview
+                .then(|| preview_range(n.track.as_ref(), n.playtime_float().unwrap_or(0.0)));
+            prefetch_item(&PlanItem {
+                id: &n.drive_file_id,
+                bytes: drive_audio::estimated_bytes(&n),
+                url: Some(url_for(&n)),
+                start: Some(range.as_ref().map_or(0.0, |r| r.start)),
+                end: range.as_ref().and_then(|r| r.end),
+                stream: !n.can_cache(),
+                track: n.track.as_ref(),
+                auto,
+                mix: s.preview,
+            })
         });
         Some((current, next))
     });
