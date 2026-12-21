@@ -11,9 +11,7 @@ Date: 2026-12-20
   users, and the .NET app keeps playing through `player.js` as today.
 - **The full feature set in the first slice:** gapless, crossfades, EQ, tempo with key lock, and beat-matched transitions.
 
-The engine is implemented on `toini/feat/dj-engine`, stacked on `toini/rustify`. §4 and §5 are the plan for the wiring, not yet built.
-
-**Web wiring (§4) built on 2026-12-21, behind a switch:** see the amendment of that date.
+The engine is implemented on `toini/feat/dj-engine`, stacked on `toini/rustify`. §5 (Android) is built on `toini/feat/android-dj-engine`; §4 (web) is built behind a switch, see the amendment of 2026-12-21.
 
 ## Context
 
