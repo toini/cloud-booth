@@ -17,7 +17,7 @@ Use these words in code, specs and the UI, with these meanings.
   instead of an `<audio>` element. On with `localStorage` `player:engine` = `on`; Cast, Discover's store streams and files the engine
   cannot open stay on the **`<audio>` path** ([ADR 20261220-83](docs/decisions/20261220-83-rust-dj-engine.md) §4).
 - **Key lock**: a tempo change that keeps the pitch. Without it, tempo changes pitch like a turntable.
-- **Peaks**: the waveform's amplitude buckets, computed from the audio bytes and cached in IndexedDB.
+- **Peaks**: the waveform's amplitude buckets, computed from the audio bytes and cached (IndexedDB on the web, the seam's file cache on Android).
 - **Prefetch**: downloading the next tracks into memory blobs ahead of time, for gapless playback.
 - **Player** and **controller**: in remote control, the one device that plays and the devices that steer it. Devices signed in
   to the same Google account share a **room** ([ADR 20261018-63](docs/decisions/20261018-63-remote-control.md)).
