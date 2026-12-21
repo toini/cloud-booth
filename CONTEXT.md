@@ -30,3 +30,6 @@ Use these words in code, specs and the UI, with these meanings.
 - **Allowlist**: the Google accounts (by Drive `permissionId`) the server serves. Outside Development, an empty list refuses everyone.
 - **Colour scheme**: a set of colour tokens (`crates/app/assets/css/schemes.css`) chosen by one `data-theme` attribute on `<html>`:
   `traktor` (the default), `booth`, `neon`, `night`, `daylight`. Shared by the web and Android apps ([docs/specs/ux-devices.md](docs/specs/ux-devices.md)).
+- **Upload key** and **app-signing key**: Play App Signing. We sign uploads with the upload key (Secret Manager); Google re-signs
+  what it delivers with its app-signing key ([ADR 20261220-91](docs/decisions/20261220-91-ota-updates.md)).
+- **Internal track**: the Play internal testing track both Android apps are released to on every merge to `master`.
