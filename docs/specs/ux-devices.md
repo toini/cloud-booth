@@ -97,10 +97,13 @@ Cost: a new view and a seekable progress bar.
 ## Web app on these devices
 
 - **Phone (below 641px).** The top bar shows the wordmark alone, so "TRAKTOR" is not cut to "TRAK…".
+- **Playlist table.** The title gets about 2.5 times the width of each other text column, and the table's minimum width
+  follows the columns shown (`table_style` in `playlist.rs`), so hiding columns makes it fit a narrow screen; below that
+  width it scrolls sideways inside its box. A dragged width wins. The expand column is there only when a row can expand.
 - **Spec-pinned.** At 800×1280, `sidebar-layout.spec.ts` pins the drawer below 1000px, the Preview and Columns
   buttons under 34px and the notice under 48px. Larger hit targets there need a spec change, so they are not made.
 - **Proposed.** Below 641px, the playlist table becomes two-line rows (title over artist, with length and play button).
-  At 384px only "C4 202…" of a title fits today. This changes the table's DOM, which a dozen specs read.
+  At 384px only the title fits beside the play button today. This changes the table's DOM, which a dozen specs read.
 
 ## Colour schemes
 
