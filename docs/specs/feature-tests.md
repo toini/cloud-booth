@@ -41,15 +41,15 @@ How the tests run:
 |---|---|---|---|---|---|
 | Folders and playlists from the NML | `app` | `android/smoke` | `android/smoke` | `android/smoke` | `android/car` |
 | Choosing among several `collection.nml` files | `app` | none | none | none | none |
-| Readable errors when Drive fails | `app` | none | none | none | none |
+| Readable errors when Drive fails | `app` | `android/library` | `android/library` | `android/library` | none |
 | Collection and file index cached and refreshed | `perf`, `app` | none | none | none | none |
 | First start with a large library within its time budget | `perf` | `android/large-library` | `android/large-library` | `android/large-library` | none |
 | Playlist table: every entry, unresolved ones marked | `app`, `unresolved-entries`, `duplicate-rows` | `android/smoke` (rows only) | `android/smoke` (rows only) | `android/smoke` (rows only) | – |
 | Columns: Rating, Release, BPM, colour, Comment 2, added | `app`, `rating-release`, `bpm` | none | none | none | – |
-| Column picker, widths and headers | `columns`, `resize`, `header-layout` | none | none | none | – |
-| Sorting, remembered per playlist | `sort` | none | none | none | – |
-| A recording expands to its set's playlist | `app`, `set-detail-entries` | none | none | none | – |
-| Sidebar: docked or drawer, folders remembered | `sidebar-layout`, `remember` | none | none | none | – |
+| Column picker, widths and headers | `columns`, `resize`, `header-layout` | `android/library` (picker) | `android/library` (picker) | `android/library` (picker) | – |
+| Sorting, remembered per playlist | `sort` | `android/library` | `android/library` | `android/library` | – |
+| A recording expands to its set's playlist | `app`, `set-detail-entries` | `android/library` | `android/library` | `android/library` | – |
+| Sidebar: docked or drawer, folders remembered | `sidebar-layout`, `remember` | `android/library` | `android/library` | `android/library` | – |
 | Browse tree: Sets, Playlists, Recent | – | – | – | – | `android/car` |
 | Search, typed and by voice | – | – | – | – | `android/car` (typed) |
 
@@ -68,9 +68,9 @@ How the tests run:
 | Waveform of an uncompressed file | `player`, `waveform-sampling` | `android/playback` | `android/playback` | `android/playback` | – |
 | Waveform of a compressed file | `gig-preview` | `android/playback` | `android/playback` | `android/playback` | – |
 | Cue markers and preview range on the waveform | `gig-preview` | none | none | none | – |
-| Prefetch: plays on through a network drop | `prefetch` | none | none | none | none |
-| The last track comes back after a restart | `remember` | none | none | none | – |
-| The player bar stays while browsing | `player` | none | none | none | – |
+| Prefetch: plays on through a network drop | `prefetch` | `android/library` | `android/library` | none | none |
+| The last track comes back after a restart | `remember` | `android/library` | `android/library` | `android/library` | – |
+| The player bar stays while browsing | `player` | `android/library` | `android/library` | `android/library` | – |
 
 ## The device's own
 

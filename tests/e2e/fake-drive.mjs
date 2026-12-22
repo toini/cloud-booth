@@ -11,6 +11,7 @@
 //   GET  requests     what was asked since the last reset: [{ id, range, bytes }] per media request
 //   POST reset        forgets the requests, the delay and what the app saved
 //   POST nml-delay?ms=  every collection.nml download waits this long, as a real one of 20 MB does
+//   POST fail?status=   every Drive answer is this error
 //   POST discover-collection  collection.nml is discover-collection.nml, the web's Discover fixture
 //   POST large-library  6,054 audio files and 6,238 folders, and answers as slow as Drive's for a library that size
 import { readFileSync } from 'node:fs';
@@ -108,6 +109,7 @@ function audioFor(id) {
 let requests = [];
 let nmlDelayMs = 0;
 let large = false;
+let failStatus = 0;
 let nml = NML;
 
 /** Files no playlist holds, dated evenly from 2010 to 2026: the app lists in parts by date. */
@@ -182,12 +184,17 @@ createServer((req, res) => {
     requests = [];
     nmlDelayMs = 0;
     large = false;
+    failStatus = 0;
     nml = NML;
     appData.clear();
     return json(res, 200, {});
   }
   if (path === '/__control/nml-delay') {
     nmlDelayMs = Number(url.searchParams.get('ms'));
+    return json(res, 200, {});
+  }
+  if (path === '/__control/fail') {
+    failStatus = Number(url.searchParams.get('status'));
     return json(res, 200, {});
   }
   if (path === '/__control/discover-collection') {
@@ -209,6 +216,7 @@ function answer(req, res, url, path) {
   if (!TOKENS.some((t) => req.headers.authorization === `Bearer ${t}`)) {
     return json(res, 401, { error: { code: 401, message: 'Invalid Credentials' } });
   }
+  if (failStatus) return json(res, failStatus, { error: { code: failStatus, message: 'Backend Error' } });
   if (path === '/drive/v3/about') {
     return json(res, 200, { user: { permissionId: 'toni', emailAddress: 'toni@example.com' } });
   }
