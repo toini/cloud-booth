@@ -1,0 +1,49 @@
+import { defineConfig } from '@playwright/test';
+
+// The Android app itself, on an emulator (docs/specs/feature-tests.md). Playwright drives its WebView over the
+// DevTools socket, and adb covers what the page cannot see: the media session, the audio output, keys and windows.
+//
+//   ANDROID_SERIAL=emulator-5580 npx playwright test --config playwright.android.config.ts
+//
+// ANDROID_APK is the build under test: a debuggable one (the WebView's socket and the development sign-in need it).
+// One run drives one emulator. To test two at once, start two runs with different ANDROID_E2E_PORTs.
+const PORT = Number(process.env.ANDROID_E2E_PORT ?? 5401);
+const DRIVE_PORT = PORT + 1;
+// The specs run in a worker process, which inherits these.
+process.env.ANDROID_E2E_SERVER_PORT = String(PORT);
+process.env.ANDROID_E2E_DRIVE_PORT = String(DRIVE_PORT);
+
+export default defineConfig({
+  testDir: './android',
+  globalSetup: './android/global-setup.ts',
+  outputDir: `test-results/android-${process.env.ANDROID_SERIAL}`,
+  timeout: 120_000,
+  expect: { timeout: 20_000 },
+  // One device, one app: nothing to run side by side.
+  fullyParallel: false,
+  workers: 1,
+  reporter: process.env.CI ? [['github'], ['list']] : [['list']],
+  webServer: [
+    {
+      command: 'node fake-drive.mjs',
+      port: DRIVE_PORT,
+      reuseExistingServer: false,
+      env: { FAKE_DRIVE_PORT: String(DRIVE_PORT) },
+    },
+    {
+      command: 'cd ../.. && cargo run --release --locked -p server',
+      port: PORT,
+      reuseExistingServer: false,
+      timeout: 900_000,
+      env: {
+        PORT: String(PORT),
+        // The app brings its own pages; the server only has to start.
+        STATIC_DIR: 'crates/app/assets',
+        ASPNETCORE_ENVIRONMENT: 'Development',
+        RemoteAuth__FakeUsers: 'fixture-access-token=toni',
+        RemoteAuth__TicketSecret: 'e2e-only-ticket-secret-0123456789abcdef',
+        Drive__FilesEndpoint: `http://127.0.0.1:${DRIVE_PORT}/drive/v3/files`,
+      },
+    },
+  ],
+});
