@@ -25,7 +25,8 @@ let queued = null;          // { id, info } waiting for the engine to take it (e
 let ops = Promise.resolve();
 
 let listener = () => {};
-const last = { clock: 0, current: null, positions: new Map() };
+const last = { clock: 0, current: null, tempo: 1, positions: new Map() };
+let mixer = null;           // the last setMixer(), for an engine that starts after it
 const stats = { opens: [], transitions: [] };
 
 /** Starts the engine once. Resolves true when it can play, false when the page should use <audio>. */
@@ -60,6 +61,7 @@ async function boot() {
     await ready;
     node.port.onmessage = (e) => fromWorklet(e.data);
     node.connect(ctx.destination);
+    if (mixer) send({ type: 'mixer', ...mixer });
     ctx.onstatechange = () => listener({ type: 'context', state: ctx.state });
 
     worker = new Worker(BASE + 'decode-worker.js', { type: 'module' });
@@ -181,6 +183,12 @@ export function resume() {
     send({ type: 'resume' });
 }
 
+/** The player's tempo, key lock and EQ, for every track: { tempo, keyLock, low, mid, high }, the bands in dB. */
+export function setMixer(m) {
+    mixer = m;
+    send({ type: 'mixer', ...m });
+}
+
 export function seek(seconds) { send({ type: 'seek', seconds: Math.max(0, seconds) }); }
 
 export function setEnd(end) {
@@ -217,7 +225,7 @@ export function retry() {
 export function now() {
     const id = last.current;
     const t = id != null ? tracks.get(id) : null;
-    return t ? { fileId: t.fileId, position: last.positions.get(id) ?? 0, duration: t.duration ?? 0, id } : null;
+    return t ? { fileId: t.fileId, position: last.positions.get(id) ?? 0, duration: t.duration ?? 0, tempo: last.tempo, id } : null;
 }
 
 export function fileOf(id) {
@@ -229,6 +237,7 @@ export function debug() {
     return {
         running: ctx?.state ?? null,
         sampleRate: ctx?.sampleRate ?? null,
+        clock: last.clock,
         current: now(),
         loaded: [...tracks.entries()].map(([id, t]) => ({ id, fileId: t.fileId, rate: t.rate })),
         opens: stats.opens.slice(),
@@ -286,6 +295,7 @@ function onTick(m) {
     const rate = ctx.sampleRate;
     last.clock = m.clock;
     last.current = m.current;
+    last.tempo = m.tempo;
     last.positions = new Map(m.positions);
     // Engine order: a gapless hand-over is Ended(old) then Started(new) on the
     // same frame; a fade is FadeStarted then Started(new), and Ended(old) when

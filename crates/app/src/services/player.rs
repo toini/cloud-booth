@@ -23,7 +23,7 @@ use tgd_core::remote::{PlayerSnapshot, command_kind};
 
 use crate::browser;
 use crate::notify;
-use crate::services::audio::{self, Event, PlanItem};
+use crate::services::audio::{self, Event, Mixer, PlanItem};
 use crate::services::drive_audio;
 use crate::services::{auth, cast, errors, remote, remote_bridge};
 
@@ -105,6 +105,7 @@ struct State {
     file: Option<Row>,
     is_wav: bool,
     continuous: bool,
+    mixer: Mixer,
     preview: bool,
     range: Option<PreviewRange>,
     current_url: Option<String>,
@@ -141,6 +142,7 @@ impl Default for State {
             file: None,
             is_wav: false,
             continuous: false,
+            mixer: Mixer::default(),
             preview: false,
             range: None,
             current_url: None,
@@ -757,6 +759,30 @@ pub fn set_continuous_play(on: bool) {
     replan_queue();
     changed();
     browser::local_set(CONTINUOUS_PLAY_KEY, if on { "1" } else { "0" });
+}
+
+/// The tempo and EQ controls. Not remembered: a reload starts flat.
+#[must_use]
+pub fn mixer() -> Mixer {
+    with(|s| s.mixer)
+}
+
+/// The tempo this device's DJ engine plays at, or `None` when it is not what plays: no tempo or EQ then.
+#[must_use]
+pub fn mixer_tempo() -> Option<f64> {
+    if is_remote() || is_casting() || !module_ready() {
+        return None;
+    }
+    audio::mixer_tempo()
+}
+
+pub fn change_mixer(change: impl FnOnce(&mut Mixer)) {
+    let now = with(|s| {
+        change(&mut s.mixer);
+        s.mixer
+    });
+    audio::set_mixer(&now);
+    changed();
 }
 
 /// Starts gig preview at [`preview_start_entry`], from its load cue, with the

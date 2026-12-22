@@ -13,6 +13,7 @@ pub mod fetch;
 pub mod reader;
 
 use tgd_dj_engine::decode::{Decoder, MediaSource, SeekableSource};
+use tgd_dj_engine::eq::EqGains;
 use tgd_dj_engine::{
     Beatgrid, CHANNELS, Engine, EngineError, Event, TrackPlan, TransitionKind, TransitionOptions,
 };
@@ -244,6 +245,29 @@ impl WebEngine {
 
     pub fn stop(&mut self) {
         self.engine.stop();
+    }
+
+    /// The player's tempo control, for this track and the ones after it: 1.05 plays 5% faster.
+    #[wasm_bindgen(js_name = setTempo)]
+    pub fn set_tempo(&mut self, tempo: f64) {
+        self.engine.set_player_tempo(tempo);
+    }
+
+    /// On, tempo changes keep the pitch; off, they change it like a turntable.
+    #[wasm_bindgen(js_name = setKeyLock)]
+    pub fn set_key_lock(&mut self, on: bool) {
+        self.engine.set_key_lock(on);
+    }
+
+    /// The player's EQ in decibels, for this track and the ones after it; -60 or less kills a band.
+    #[wasm_bindgen(js_name = setEq)]
+    pub fn set_eq(&mut self, low: f32, mid: f32, high: f32) {
+        self.engine.set_player_eq(EqGains::from_db(low, mid, high));
+    }
+
+    /// The tempo track `id` plays at now: the player's, or during a beat-matched fade and its glide, the matched one.
+    pub fn tempo(&self, id: u32) -> Option<f64> {
+        self.engine.tempo(u64::from(id))
     }
 
     pub fn pause(&mut self) {

@@ -47,6 +47,35 @@ pub struct PlanItem {
     pub artist: String,
 }
 
+/// The DJ engine's controls, over every track until they are changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mixer {
+    /// Tenths of a percent from the track's own tempo.
+    pub tempo: i32,
+    /// Keep the pitch when the tempo changes.
+    pub key_lock: bool,
+    /// The bands in dB; [`Mixer::KILL_DB`] silences one.
+    pub low: i32,
+    pub mid: i32,
+    pub high: i32,
+}
+
+impl Mixer {
+    pub const KILL_DB: i32 = -24;
+}
+
+impl Default for Mixer {
+    fn default() -> Self {
+        Self {
+            tempo: 0,
+            key_lock: true,
+            low: 0,
+            mid: 0,
+            high: 0,
+        }
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 pub use web::*;
 
@@ -59,7 +88,7 @@ mod web {
 
     use wasm_bindgen::JsValue;
 
-    use super::{Event, PlanItem};
+    use super::{Event, Mixer, PlanItem};
     use crate::js::{self, DotNetRef};
 
     thread_local! {
@@ -158,6 +187,33 @@ mod web {
         let _ = js::player_plan(item(current), next);
     }
 
+    pub fn set_mixer(m: &Mixer) {
+        // The engine takes -60 dB or less as a kill.
+        let band = |db: i32| {
+            JsValue::from_f64(if db <= Mixer::KILL_DB {
+                -60.0
+            } else {
+                db.into()
+            })
+        };
+        js::player_set_mixer(&js::object(&[
+            (
+                "tempo",
+                JsValue::from_f64(1.0 + f64::from(m.tempo) / 1000.0),
+            ),
+            ("keyLock", JsValue::from_bool(m.key_lock)),
+            ("low", band(m.low)),
+            ("mid", band(m.mid)),
+            ("high", band(m.high)),
+        ]));
+    }
+
+    /// The tempo the DJ engine plays at now, or `None` when something else plays.
+    #[must_use]
+    pub fn mixer_tempo() -> Option<f64> {
+        js::player_mixer_tempo().as_f64()
+    }
+
     /// The element's position, if there is an element.
     #[must_use]
     pub fn position() -> Option<f64> {
@@ -174,7 +230,7 @@ mod native {
     use std::rc::Rc;
     use std::time::Duration;
 
-    use super::{Event, PlanItem};
+    use super::{Event, Mixer, PlanItem};
 
     /// How often the poller reads the service's state.
     const POLL: Duration = Duration::from_millis(250);
@@ -464,6 +520,15 @@ mod native {
 
     pub fn set_bounds(stop: Option<f64>) {
         with(|o| o.end_at = stop);
+    }
+
+    /// The Media3 service plays through the DJ engine, but takes no tempo or EQ from the app yet.
+    pub fn set_mixer(_: &Mixer) {}
+
+    /// Always `None`: the app shows no tempo and EQ controls.
+    #[must_use]
+    pub fn mixer_tempo() -> Option<f64> {
+        None
     }
 
     /// Queues `next` after the current file in the service when the app would advance to it by itself
