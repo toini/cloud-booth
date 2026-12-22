@@ -295,7 +295,9 @@ class PlaybackService : MediaLibraryService() {
                     if (server != TgdRepository.PROD_SERVER && !isDebuggable()) {
                         return reply.fail("Release builds pair with the production server only.")
                     }
-                    val pairing = repo.startPairing(server, args.getString(KEY_NAME).orEmpty())
+                    // A fake Drive only for a debug run against a local server.
+                    val drive = args.getString(KEY_DRIVE).orEmpty().trim().takeIf { it.isNotEmpty() && server != TgdRepository.PROD_SERVER }
+                    val pairing = repo.startPairing(server, args.getString(KEY_NAME).orEmpty(), drive)
                     reply.putString(KEY_CODE, pairing.code())
                     reply.putString(KEY_URL, pairing.url())
                     reply.putStringArrayList(KEY_QR, ArrayList(pairing.qrRows()))
@@ -311,12 +313,7 @@ class PlaybackService : MediaLibraryService() {
                     }
                 }
                 COMMAND_SIGN_OUT -> {
-                    mainExecutor.execute {
-                        session?.player?.run {
-                            stop()
-                            clearMediaItems()
-                        }
-                    }
+                    stopPlayback()
                     repo.signOut()
                     signInChanged()
                 }
@@ -381,6 +378,17 @@ class PlaybackService : MediaLibraryService() {
                 player.playbackState != Player.STATE_ENDED
 
         @Volatile private var running: PlaybackService? = null
+
+        /** For a sign-out: stops the music and empties the queue. */
+        fun stopPlayback() {
+            val service = running ?: return
+            service.mainExecutor.execute {
+                service.session?.player?.run {
+                    stop()
+                    clearMediaItems()
+                }
+            }
+        }
 
         /** After a sign-in or sign-out: browsers showing the tree (the car) load it again. */
         fun signInChanged() {

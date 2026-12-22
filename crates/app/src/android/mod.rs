@@ -183,7 +183,7 @@ fn SignIn(on_signed_in: EventHandler<()>) -> Element {
     // Bumped by every new pairing, so the poll loop of an older one stops.
     let mut generation = use_signal(|| 0u64);
 
-    let mut pair = move |target: String| {
+    let mut pair = move |target: String, fake_drive: String| {
         if busy() {
             return;
         }
@@ -192,7 +192,7 @@ fn SignIn(on_signed_in: EventHandler<()>) -> Element {
         let this = generation() + 1;
         generation.set(this);
         spawn(async move {
-            let started = bridge::start_pairing(target).await;
+            let started = bridge::start_pairing(target, fake_drive).await;
             busy.set(false);
             if !started.ok {
                 status.set(format!("Could not get a code. {}", started.message));
@@ -249,7 +249,7 @@ fn SignIn(on_signed_in: EventHandler<()>) -> Element {
             button {
                 class: "nav-item primary",
                 disabled: busy(),
-                onclick: move |_| pair(String::new()),
+                onclick: move |_| pair(String::new(), String::new()),
                 "Sign in"
             }
             if let Some(p) = pairing() {
@@ -292,7 +292,7 @@ fn SignIn(on_signed_in: EventHandler<()>) -> Element {
                 button {
                     class: "nav-item",
                     disabled: busy(),
-                    onclick: move |_| pair(server()),
+                    onclick: move |_| pair(server(), drive()),
                     "Pair with this server"
                 }
             }

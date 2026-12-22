@@ -26,6 +26,7 @@ import java.util.concurrent.Executors
  * - **Sign in**: pairing from a signed-in browser (ADR 20261220-52, amendment 2026-12-21). The screen shows a code
  *   and a QR code of the approve page; once someone signed in on the website approves it there, the car has its own
  *   device session. The car cannot get Drive access from Google itself while the OAuth project is unverified.
+ * - **Sign out**: what the screen offers while signed in; the car's settings button for this app opens it.
  * - **Development sign-in** (debug builds only): a server URL and an access token, for a Development server with
  *   `RemoteAuth__FakeUsers` (the token is one of its keys), plus an optional Drive API base for the fake Drive
  *   (`tests/e2e/fake-drive.mjs`). The same values can come as intent extras `server`, `token` and `drive`, so
@@ -53,15 +54,25 @@ class SignInActivity : Activity() {
             text = value
             textSize = size
         }
-        root.addView(text(getString(R.string.sign_in_title), 28f))
-        status = text(if (repo.credentials.isSignedIn) "Signed in." else "Not signed in.", 18f)
+        val signedIn = repo.credentials.isSignedIn
+        root.addView(text(getString(if (signedIn) R.string.app_name else R.string.sign_in_title), 28f))
+        status = text(if (signedIn) "Signed in." else "Not signed in.", 18f)
         root.addView(status)
 
         root.addView(Button(this).apply {
-            text = "Sign in"
+            text = if (signedIn) "Sign out" else "Sign in"
             setOnClickListener {
-                startPairing(intent.getStringExtra("server").orEmpty(), intent.getStringExtra("drive").orEmpty())
+                if (signedIn) {
+                    isEnabled = false
+                    signOut()
+                } else {
+                    startPairing(intent.getStringExtra("server").orEmpty(), intent.getStringExtra("drive").orEmpty())
+                }
             }
+        })
+        root.addView(Button(this).apply {
+            text = "Close"
+            setOnClickListener { finish() }
         })
         code = text("", 34f)
         root.addView(code)
@@ -85,19 +96,21 @@ class SignInActivity : Activity() {
             }
         }
 
-        if (repo.credentials.isSignedIn) {
-            root.addView(Button(this).apply {
-                text = "Sign out"
-                setOnClickListener {
-                    io.execute {
-                        repo.signOut()
-                        PlaybackService.signInChanged()
-                        runOnUiThread { status.text = "Signed out." }
-                    }
-                }
-            })
-        }
         setContentView(root)
+    }
+
+    /** Stops the music, forgets the sign-in and shows this screen signed out. */
+    private fun signOut() {
+        status.text = "Signing out…"
+        io.execute {
+            PlaybackService.stopPlayback()
+            TgdRepository.get(this).signOut()
+            PlaybackService.signInChanged()
+            runOnUiThread {
+                intent.replaceExtras(null as Bundle?) // A debug run's extras would sign in again.
+                recreate()
+            }
+        }
     }
 
     /** Pairing: show the code and QR code, poll until the browser approves or the code expires. */

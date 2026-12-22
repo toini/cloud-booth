@@ -25,7 +25,7 @@ mod ffi {
             drive: &str,
         ) -> String;
         pub fn startupSignIn(this: &MediaBridge) -> String;
-        pub fn startPairing(this: &MediaBridge, server: &str) -> String;
+        pub fn startPairing(this: &MediaBridge, server: &str, drive: &str) -> String;
         pub fn pollPairing(this: &MediaBridge) -> String;
         pub fn signOut(this: &MediaBridge) -> String;
         pub fn children(this: &MediaBridge, parent_id: &str) -> String;
@@ -222,9 +222,9 @@ pub struct Pairing {
     pub interval: u64,
 }
 
-/// Starts pairing with production (an empty `server`) or, in debug builds, another server.
-pub async fn start_pairing(server: String) -> Pairing {
-    let json = blocking(move || with(|b| ffi::startPairing(b, &server))).await;
+/// Starts pairing with production (an empty `server`) or, in debug builds, another server and its fake `drive`.
+pub async fn start_pairing(server: String, drive: String) -> Pairing {
+    let json = blocking(move || with(|b| ffi::startPairing(b, &server, &drive))).await;
     json.ok()
         .and_then(|j| serde_json::from_str(&j).ok())
         .unwrap_or_else(|| Pairing {
