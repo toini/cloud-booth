@@ -32,7 +32,7 @@ env:
   WIF_PROVIDER: projects/194132977379/locations/global/workloadIdentityPools/github/providers/github
   RELEASE_SA: tgd-android-release@traktor-toni-2025.iam.gserviceaccount.com
   TRACK_APP: internal
-  TRACK_CAR: automotive:internal
+  TRACK_CAR: automotive:qa
 
 jobs:
   release:
