@@ -83,6 +83,8 @@ pub struct Decoder {
     duration: Option<f64>,
     /// Frames still to drop from the next decoded packet, to land exactly on a seek target.
     skip: usize,
+    /// When the last decoded packet starts, in seconds.
+    packet_at: Option<f64>,
     scratch: Vec<f32>,
 }
 
@@ -131,6 +133,7 @@ impl Decoder {
             sample_rate,
             duration,
             skip: 0,
+            packet_at: None,
             scratch: Vec::new(),
         })
     }
@@ -145,6 +148,12 @@ impl Decoder {
     #[must_use]
     pub fn duration(&self) -> Option<f64> {
         self.duration
+    }
+
+    /// When the packet behind the last [`Self::next_block`] starts, in seconds, as the file numbers it.
+    #[must_use]
+    pub fn packet_at(&self) -> Option<f64> {
+        self.packet_at
     }
 
     /// Moves to `seconds`, exactly: the next frame [`Self::next_block`] returns is the one at that time.
@@ -221,6 +230,7 @@ impl Decoder {
                 out.push(r);
             }
             if frames > skip {
+                self.packet_at = Some(self.seconds_of(packet.pts.get()));
                 return Ok(true);
             }
         }
