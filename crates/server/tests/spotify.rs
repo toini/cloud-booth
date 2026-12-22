@@ -312,6 +312,13 @@ impl Setup {
         value_of(&cookie)
     }
 
+    async fn playlist(&self, path: &str, id: &str, session: &str) -> Response<Body> {
+        let cookie = format!("tgd_spotify={session}");
+        let body = json!({ "id": id });
+        self.api("POST", path, TOKEN, &[("cookie", &cookie)], Some(body))
+            .await
+    }
+
     async fn list(&self, path: &str, session: &str) -> Response<Body> {
         let cookie = format!("tgd_spotify={session}");
         self.api("GET", path, TOKEN, &[("cookie", &cookie)], None)
@@ -378,7 +385,7 @@ async fn a_browser_connects_and_reads_its_lists() {
     );
 
     let r = s
-        .list("/api/spotify/playlists/pl1/items?offset=100", &session)
+        .playlist("/api/spotify/playlist?offset=100", "pl1", &session)
         .await;
     let body = body_string(r).await;
     assert!(!body.contains("secret_extra"));
@@ -423,7 +430,6 @@ async fn every_list_needs_the_google_account_and_its_own_session() {
         assert_eq!(s.list(path, bad).await.status(), StatusCode::CONFLICT);
     }
     for bad in [
-        "/api/spotify/playlists/a.b/items",
         "/api/spotify/liked?offset=-1",
         "/api/spotify/liked?offset=x",
     ] {
@@ -433,6 +439,10 @@ async fn every_list_needs_the_google_account_and_its_own_session() {
             "{bad}"
         );
     }
+    let r = s
+        .playlist("/api/spotify/playlist", "a/../b", &session)
+        .await;
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
     assert!(s.spotify.api_urls().is_empty());
 }
 

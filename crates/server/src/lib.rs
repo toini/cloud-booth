@@ -252,8 +252,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         )
         .route("/api/spotify/playlists", get(spotify::endpoints::playlists))
         .route(
-            "/api/spotify/playlists/{id}/items",
-            get(spotify::endpoints::playlist_items),
+            "/api/spotify/playlist",
+            post(spotify::endpoints::playlist_items),
         )
         .route("/api/spotify/liked", get(spotify::endpoints::liked))
         .merge(rate_limited)

@@ -222,12 +222,17 @@ struct PageAnswer<T> {
     session: Option<String>,
 }
 
+/// One page of a list. A `playlist` goes in the body: its id stays out of every URL, and so out of the logs.
 async fn page<T: DeserializeOwned>(
     path: &str,
+    playlist: Option<&str>,
     offset: u32,
     generation: u64,
 ) -> Result<Page<T>, Failure> {
-    let response = call("GET", &format!("{path}?offset={offset}"), None).await?;
+    let url = format!("{path}?offset={offset}");
+    let body = playlist.map(|id| serde_json::json!({ "id": id }).to_string());
+    let method = if body.is_some() { "POST" } else { "GET" };
+    let response = call(method, &url, body.as_deref()).await?;
     let answer: PageAnswer<T> = parse(&response.body)?;
     if let Some(s) = answer.session
         && with(|s| s.generation) == generation
@@ -464,7 +469,7 @@ pub async fn load_playlists() {
     });
     let mut offset = 0;
     for _ in 0..MAX_PLAYLIST_PAGES {
-        let answer = page::<Playlist>("api/spotify/playlists", offset, generation).await;
+        let answer = page::<Playlist>("api/spotify/playlists", None, offset, generation).await;
         if with(|s| s.generation) != generation {
             return;
         }
@@ -490,6 +495,13 @@ pub async fn load_playlists() {
     change(|s| s.playlists.loading = false);
 }
 
+/// Loads a list's first page, unless some of it is here already.
+pub async fn open(key: String) {
+    if with(|s| s.lists.get(&key).is_none_or(|l| l.total.is_none())) {
+        load_more(key).await;
+    }
+}
+
 /// The first page of a list (`liked`, or a playlist's id), or the page after those already here.
 pub async fn load_more(key: String) {
     let begin = with(|s| {
@@ -507,12 +519,12 @@ pub async fn load_more(key: String) {
         return;
     };
     notify::spotify_changed();
-    let path = if key == "liked" {
-        "api/spotify/liked".to_owned()
+    let (path, playlist) = if key == "liked" {
+        ("api/spotify/liked", None)
     } else {
-        format!("api/spotify/playlists/{key}/items")
+        ("api/spotify/playlist", Some(key.as_str()))
     };
-    let answer = page::<Track>(&path, offset, generation).await;
+    let answer = page::<Track>(path, playlist, offset, generation).await;
     if with(|s| s.generation) != generation {
         return;
     }

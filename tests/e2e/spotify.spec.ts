@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mockDrive, noPrefetch, seedToken } from './drive-mock';
-import { FAKE_SPOTIFY_PORT } from './playwright.spotify.config';
+import { FAKE_SPOTIFY_PORT, PORT } from './playwright.spotify.config';
 
 /**
  * Spotify playlists and liked tracks beside the collection (ADR 20261222-46), against the real server with
@@ -88,6 +88,26 @@ test('a playlist shows its tracks, says what cannot be opened, and links to Spot
   await expect(page.locator('.spotify-page').getByRole('button')).toHaveCount(0);
 });
 
+test('a playlist id is in no request to this server, so in no log', async ({ page }) => {
+  const seen: string[] = [];
+  page.on('request', async (r) => {
+    if (new URL(r.url()).port === String(PORT)) seen.push(r.url(), (await r.allHeaders()).referer ?? '');
+  });
+  await connect(page);
+  await nav(page).getByRole('link', { name: 'Fake warm-up' }).click();
+  await expect(rows(page)).toHaveCount(6);
+  await expect(page).toHaveURL(/\/spotify\/playlist#warmup1$/);
+  await expect(nav(page).locator('a.active')).toHaveText(['Fake warm-up']);
+  await page.reload();
+  await expect(rows(page)).toHaveCount(6);
+  await nav(page).getByRole('link', { name: 'Fake empty list' }).click();
+  await expect(page.getByText('This list is empty')).toBeVisible();
+  await page.goBack();
+  await expect(rows(page)).toHaveCount(6);
+  expect(seen.some((u) => u.includes('/api/spotify/playlist?'))).toBe(true);
+  expect(seen.filter((u) => /warmup1|empty1/.test(u))).toEqual([]);
+});
+
 test('a long list loads on request, liked tracks have their page', async ({ page }) => {
   await connect(page);
   await nav(page).getByRole('link', { name: 'Fake long list' }).click();
@@ -99,6 +119,9 @@ test('a long list loads on request, liked tracks have their page', async ({ page
 
   await nav(page).getByRole('link', { name: 'Liked tracks' }).click();
   await expect(rows(page)).toHaveCount(3);
+  // A list that is already here is not asked for again, nor paged on.
+  await nav(page).getByRole('link', { name: 'Fake long list' }).click();
+  await expect(rows(page)).toHaveCount(130);
   await nav(page).getByRole('link', { name: 'Fake empty list' }).click();
   await expect(page.getByText('This list is empty')).toBeVisible();
 });

@@ -70,7 +70,7 @@ pub fn SpotifyNav() -> Element {
                     NavLink {
                         key: "{p.id}",
                         class: "spotify-nav-link",
-                        href: format!("/spotify/playlist/{}", p.id),
+                        href: format!("/spotify/playlist#{}", p.id),
                         title: p.name.clone(),
                         "{p.name}"
                     }
@@ -89,6 +89,9 @@ pub fn SpotifyNav() -> Element {
                     p { class: "spotify-nav-note", "The first {shown} are shown. Open Spotify for the rest." }
                 }
                 NavLink { class: "spotify-nav-link subtle", href: "/spotify", "Spotify connection" }
+            } else if spotify::status().is_none() {
+                // Not known yet, or the server did not say: the page has the reason.
+                NavLink { class: "spotify-nav-link", href: "/spotify", "Spotify connection" }
             } else {
                 NavLink { class: "spotify-nav-link", href: "/spotify",
                     if spotify::ended() { "Reconnect Spotify" } else { "Connect Spotify" }

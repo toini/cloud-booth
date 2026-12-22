@@ -1,5 +1,5 @@
 //! Spotify (ADR 20261222-46): the connection (`/spotify`) and one list of tracks (`/spotify/liked`,
-//! `/spotify/playlist/{id}`).
+//! `/spotify/playlist#{id}`).
 //!
 //! These rows are not the playlist page's: they have no play button of ours, because the only thing Cloud Booth
 //! can do with a Spotify track is open it in Spotify.
@@ -27,6 +27,25 @@ pub fn Connection() -> Element {
         };
     }
     let status = spotify::status();
+    if status.is_none() {
+        return match spotify::link_problem() {
+            None => rsx! {
+                p { class: "state-message", role: "status", "Loading…" }
+            },
+            Some(problem) => rsx! {
+                section { class: "spotify-page",
+                    SpotifyLogo {}
+                    p { class: "spotify-problem", role: "alert", "{problem.0}" }
+                    button {
+                        class: "spotify-button",
+                        r#type: "button",
+                        onclick: crate::platform::on_ui(|_| crate::platform::spawn(spotify::refresh_status())),
+                        "Try again"
+                    }
+                }
+            },
+        };
+    }
     let connected = spotify::connected();
     let until = status
         .as_ref()
@@ -109,7 +128,7 @@ pub fn List(list: String) -> Element {
     // Also when the connection is made, or known, after the page opened.
     use_effect(use_reactive!(|connected| {
         if connected {
-            crate::platform::spawn(spotify::load_more(key.clone()));
+            crate::platform::spawn(spotify::open(key.clone()));
         }
     }));
 
@@ -132,13 +151,6 @@ pub fn List(list: String) -> Element {
     use_effect(use_reactive!(|page_title| browser::set_title(&page_title)));
 
     if !connected {
-        // Before the server has answered there is nothing to say yet.
-        if spotify::available() && spotify::status().is_none() && spotify::link_problem().is_none()
-        {
-            return rsx! {
-                p { class: "state-message", role: "status", "Loading…" }
-            };
-        }
         return rsx! {
             Connection {}
         };

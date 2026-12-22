@@ -53,7 +53,7 @@ fn App() -> Element {
     let collection = use_signal(|| 0_u64);
     let cast = use_signal(|| 0_u64);
     let remote = use_signal(|| 0_u64);
-    let route = use_signal(router::current);
+    let route = use_signal(router::current_route);
     let discover = use_signal(|| 0_u64);
     let crates = use_signal(|| 0_u64);
     let spotify = use_signal(|| 0_u64);

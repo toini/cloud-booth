@@ -71,7 +71,8 @@ payload (one cookie would carry two grants with different lives), or **a sealed 
    Android app as an opaque value. It ends 180 days after the sign-in. The server keeps access tokens in memory only.
 5. **Kept apart from everything else.** Spotify has its own sidebar section and pages, under its logo. Its rows are types of their own that
    the player, prefetch, waveforms, Cast, remote control and the media service never see. They are held in the page's memory only: nothing
-   is written to `localStorage`, IndexedDB, the file cache or the logs.
+   is written to `localStorage`, IndexedDB, the file cache or the logs. Cloud Run logs every request's URL and `Referer`, so a playlist's id
+   is never in one: the API takes it in a request body, and the page's address has it in the fragment, which browsers do not send.
 6. **Not on the TV or in the car.** The terms do not name them, and the car's media app has no pages to show a list on. The app hides the
    section on a TV.
 7. **Disconnecting** deletes the session on that browser or device, and so does signing out of Cloud Booth. The page links to Spotify's own

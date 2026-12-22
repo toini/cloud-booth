@@ -48,7 +48,7 @@ Every route the server serves, with its guard. The Rust server (`crates/server`)
 | `POST /api/spotify/collect` | *spotify origin*; Bearer, identified | Body `{poll_secret}`. `{status: "pending" \| "connected" \| "failed", reason?, session?}`, `reason` one of `denied`, `exchange_failed`, `expired`. A browser gets its session as the `tgd_spotify` cookie, the Android app in `session` |
 | `POST /api/spotify/disconnect` | *spotify origin*; Bearer, identified | Deletes the cookie and forgets the access token. `204` |
 | `GET /api/spotify/playlists?offset` | Bearer, identified; a Spotify session | `{page: {items, total, next}, session?}`, 50 at a time. `session` replaces the app's when Spotify replaced its refresh token (a browser gets the cookie again) |
-| `GET /api/spotify/playlists/{id}/items?offset` | same | One playlist's tracks, 100 at a time |
+| `POST /api/spotify/playlist?offset` | same, and *spotify origin* | Body `{id}`: one playlist's tracks, 100 at a time. The id is in the body so that no request log holds it |
 | `GET /api/spotify/liked?offset` | same | Liked tracks, 50 at a time |
 | `GET\|HEAD /api/proxy/discover/bandcamp/{trackId}?release&probe` | same-site, `drive_token` cookie identified | A 302 to Bandcamp's stream CDN; with `probe=1`, a 200 |
 

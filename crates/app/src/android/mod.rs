@@ -157,7 +157,9 @@ fn RouteHooks() -> Element {
         let _ = &route;
         bridge::set_back_enabled(platform::nav_can_go_back());
         // The page, kept with the activity's saved state.
-        bridge::save_ui_state(&crate::router::current());
+        // Without the fragment: it is a Spotify playlist's id, and nothing of Spotify's is stored.
+        let route = crate::router::current();
+        bridge::save_ui_state(route.split('#').next().unwrap_or(""));
         document::eval(
             "requestAnimationFrame(() => window.tgdFocusFirst && window.tgdFocusFirst(true));",
         );

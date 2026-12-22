@@ -12,11 +12,13 @@ use dioxus::prelude::*;
 use crate::notify;
 
 #[cfg(target_arch = "wasm32")]
-pub use web::{current, force_load, install, navigate, query, replace};
+pub use web::{current, current_route, force_load, install, navigate, query, replace};
 
 #[cfg(not(target_arch = "wasm32"))]
 #[allow(unused_imports)]
-pub use native::{back, current, force_load, install, navigate, query, replace};
+pub use native::{
+    back, current, current as current_route, force_load, install, navigate, query, replace,
+};
 
 /// The page a path renders.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,13 +40,15 @@ pub enum Page {
     },
     /// `/spotify`: the connection.
     Spotify,
-    /// `/spotify/liked` and `/spotify/playlist/{Id}`: `liked`, or the playlist's id.
+    /// `/spotify/liked` and `/spotify/playlist#{Id}`: `liked`, or the playlist's id. The id is in the fragment
+    /// because browsers send that to nobody, so it is in no request log (ADR 20261222-46 §5).
     SpotifyList(String),
     NotFound,
 }
 
 #[must_use]
 pub fn parse(path: &str) -> Page {
+    let fragment = path.split_once('#').map_or("", |(_, f)| f);
     let path = path.split(['?', '#']).next().unwrap_or("");
     let lower = path.to_ascii_lowercase();
     if path.is_empty() || path == "/" {
@@ -62,13 +66,11 @@ pub fn parse(path: &str) -> Page {
     if lower == "/spotify/liked" {
         return Page::SpotifyList("liked".to_owned());
     }
-    if lower.starts_with("/spotify/playlist/") {
-        // Spotify's ids are case-sensitive.
-        let id = &path["/spotify/playlist/".len()..];
-        return if tgd_core::spotify::is_id(id) {
-            Page::SpotifyList(id.to_owned())
+    if lower == "/spotify/playlist" {
+        return if tgd_core::spotify::is_id(fragment) {
+            Page::SpotifyList(fragment.to_owned())
         } else {
-            Page::NotFound
+            Page::Spotify
         };
     }
     if let Some(uuid) = lower
@@ -132,6 +134,10 @@ pub fn use_route() -> String {
 /// `NavLinkMatch.All` (`prefix` false) or `Prefix`.
 #[must_use]
 pub fn is_active(route: &str, href: &str, prefix: bool) -> bool {
+    // A link with a fragment names one page of several on the same path.
+    if href.contains('#') {
+        return route == href;
+    }
     let path = route.split(['?', '#']).next().unwrap_or("");
     let href = if href.starts_with('/') {
         href.to_owned()
@@ -193,6 +199,13 @@ mod web {
             .unwrap_or_default()
     }
 
+    /// [`current`] with the fragment: what the route signal holds.
+    #[must_use]
+    pub fn current_route() -> String {
+        let hash = browser::window().and_then(|w| w.location().hash().ok());
+        current() + &hash.unwrap_or_default()
+    }
+
     /// A query parameter of the current URL.
     #[must_use]
     pub fn query(name: &str) -> Option<String> {
@@ -207,7 +220,7 @@ mod web {
         if let Some(h) = browser::window().and_then(|w| w.history().ok()) {
             let _ = h.push_state_with_url(&JsValue::NULL, "", Some(url));
         }
-        set_route(current());
+        set_route(current_route());
     }
 
     /// `NavigateTo(url, replace: true)`.
@@ -215,7 +228,7 @@ mod web {
         if let Some(h) = browser::window().and_then(|w| w.history().ok()) {
             let _ = h.replace_state_with_url(&JsValue::NULL, "", Some(url));
         }
-        set_route(current());
+        set_route(current_route());
     }
 
     /// `NavigateTo(url, forceLoad: true)`: a full page load.
@@ -232,7 +245,7 @@ mod web {
         };
 
         let on_pop = Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
-            set_route(current());
+            set_route(current_route());
         });
         let _ =
             window.add_event_listener_with_callback("popstate", on_pop.as_ref().unchecked_ref());
@@ -441,10 +454,22 @@ mod tests {
             Page::SpotifyList("liked".to_owned())
         );
         assert_eq!(
-            parse("/spotify/playlist/aBc1"),
+            parse("/spotify/playlist#aBc1"),
             Page::SpotifyList("aBc1".to_owned())
         );
-        assert_eq!(parse("/spotify/playlist/a/b"), Page::NotFound);
+        assert_eq!(parse("/spotify/playlist#a/b"), Page::Spotify);
+        assert_eq!(parse("/spotify/playlist"), Page::Spotify);
+        assert_eq!(parse("/spotify/playlist/aBc1"), Page::NotFound);
+        assert!(is_active(
+            "/spotify/playlist#a",
+            "/spotify/playlist#a",
+            false
+        ));
+        assert!(!is_active(
+            "/spotify/playlist#a",
+            "/spotify/playlist#b",
+            false
+        ));
         assert_eq!(parse("/nope"), Page::NotFound);
     }
 

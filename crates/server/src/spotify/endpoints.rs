@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::Response;
 use bytes::Bytes;
@@ -379,16 +379,25 @@ pub async fn playlists(
     .await
 }
 
-/// `GET /api/spotify/playlists/{id}/items?offset`.
+/// `POST /api/spotify/playlist?offset` `{id}`. The id is in the body because request logs, Cloud Run's own
+/// included, keep every URL, and Spotify data stays out of logs.
 pub async fn playlist_items(
     State(state): State<Arc<AppState>>,
-    Path(id): Path<String>,
     headers: HeaderMap,
     uri: Uri,
+    body: Bytes,
 ) -> Response {
-    if !model::is_id(&id) {
-        return no_store(web::error(StatusCode::BAD_REQUEST, "invalid_request"));
+    if foreign_origin(&headers, &uri) {
+        return no_store(web::empty(StatusCode::FORBIDDEN));
     }
+    let body = match web::read_json_body(&headers, &body, true) {
+        Ok(b) => b,
+        Err(s) => return no_store(web::empty(s)),
+    };
+    let id = match web::str_field(body.as_ref(), "id") {
+        Ok(Some(id)) if model::is_id(id) => id,
+        _ => return no_store(web::error(StatusCode::BAD_REQUEST, "invalid_request")),
+    };
     list(
         &state,
         &headers,
