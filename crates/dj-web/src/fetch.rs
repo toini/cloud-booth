@@ -4,6 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use js_sys::{ArrayBuffer, Uint8Array};
 use wasm_bindgen::{JsCast, JsValue};
@@ -115,6 +116,51 @@ impl Fetch for BlobFetch {
             .read_as_array_buffer(&slice)
             .map_err(fail)?;
         Ok((Uint8Array::new(&buf).to_vec(), total))
+    }
+}
+
+/// The stream until the file has been downloaded whole, then the downloaded copy: the same bytes, so the decoder
+/// reads on where it is and notices nothing.
+pub struct StreamThenBlob {
+    stream: XhrFetch,
+    local: Local,
+}
+
+/// Where [`StreamThenBlob`] looks for the downloaded copy; the worker sets it when the download completes.
+#[derive(Clone, Default)]
+pub struct Local(Arc<Mutex<Option<BlobFetch>>>);
+
+impl Local {
+    pub fn set(&self, blob: Blob) {
+        *self.lock() = Some(BlobFetch::new(blob));
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<BlobFetch>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl StreamThenBlob {
+    pub fn new(url: String, local: Local) -> Self {
+        Self {
+            stream: XhrFetch { url },
+            local,
+        }
+    }
+}
+
+impl Fetch for StreamThenBlob {
+    fn fetch(&self, start: u64, end: u64) -> io::Result<(Vec<u8>, u64)> {
+        let mut local = self.local.lock();
+        if let Some(blob) = local.as_ref() {
+            if let Ok(answer) = blob.fetch(start, end) {
+                return Ok(answer);
+            }
+            // A copy that cannot be read: the stream still can.
+            *local = None;
+        }
+        drop(local);
+        self.stream.fetch(start, end)
     }
 }
 

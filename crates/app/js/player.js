@@ -299,8 +299,7 @@ export function plan(current, next) {
  * the same play state. After this a dropped connection cannot touch it.
  */
 function swapToCache() {
-    // The engine reads the stream it opened; the element is empty.
-    if (backend === 'engine') return;
+    if (backend === 'engine') { engineUseCache(currentId); return; }
     if (!audio || !currentId || source === 'cache' || stalled || cacheFailed.has(currentId)) return;
     const local = cache.objectUrl(currentId);
     if (!local) return;
@@ -321,6 +320,7 @@ function swapToCache() {
 
 function onCacheChanged(id) {
     if (currentId && source === 'stream' && cache.blob(currentId)) swapToCache();
+    if (backend === 'engine' && id && id !== currentId) engineUseCache(id);
     if (id && id === primeTarget?.id) primeIfDue();
     reportBuffer(false);
 }
@@ -785,17 +785,26 @@ function silenceElements() {
     discardPrimed();
 }
 
+const engineBlob = (fileId) => (cacheFailed.has(fileId) ? null : cache.blob(fileId));
+
 function engineInfo(fileId, url, start, end) {
-    const blob = cacheFailed.has(fileId) ? null : cache.blob(fileId);
-    source = blob ? 'cache' : 'stream';
-    return { url, blob, start: start > 0 ? start : 0, end: end ?? null, ...(gridOf.get(fileId) ?? {}) };
+    return { url, blob: engineBlob(fileId), start: start > 0 ? start : 0, end: end ?? null, ...(gridOf.get(fileId) ?? {}) };
+}
+
+/** Moves what the engine has loaded of `fileId` onto its downloaded copy: a dropped connection cannot touch it then. */
+function engineUseCache(fileId) {
+    const blob = engineBlob(fileId);
+    if (!blob) return;
+    dj.useBlob(fileId, blob);
+    if (fileId === currentId) { source = 'cache'; reportBuffer(true); }
 }
 
 /** Queues plan()'s next track in the engine when the player moves on to it by itself. */
 function syncQueue() {
     const n = nextPlan;
     if (n && n.auto && !n.stream && n.id !== currentId && engineEligible(n.id, n.url)) {
-        dj.queue(n.id, engineInfo(n.id, n.url, n.start ?? 0, n.end ?? null), !!n.mix).catch(() => {});
+        dj.queue(n.id, engineInfo(n.id, n.url, n.start ?? 0, n.end ?? null), !!n.mix)
+            .then(() => engineUseCache(n.id), () => {}); // downloaded while it opened
     } else {
         dj.clearQueue();
     }
@@ -809,6 +818,7 @@ function enterEngine(fileId, url) {
     currentUrl = url;
     engineTime = 0;
     engineDuration = 0;
+    source = engineBlob(fileId) ? 'cache' : 'stream';
     stalled = null;
     retriedAuth = false;
     settleNetwork();
@@ -822,6 +832,7 @@ async function playEngine(fileId, url, startAt, stopAt, rebound) {
         currentId = fileId;
         currentUrl = url;
         endAt = stopAt ?? null;
+        source = engineBlob(fileId) ? 'cache' : 'stream';
         stalled = null;
         announceTrack();
         wantPlaying = true;
@@ -851,6 +862,7 @@ async function playEngine(fileId, url, startAt, stopAt, rebound) {
         if (gen !== generation) return;
         engineTime = startAt > 0 ? startAt : 0;
         report('playing');
+        engineUseCache(fileId); // downloaded while it opened
         syncQueue();
         return;
     }
@@ -878,6 +890,7 @@ function cueEngine(fileId, url, position) {
         if (id == null) return;
         if (gen !== generation) return;
         engineTime = position > 0 ? position : 0;
+        engineUseCache(fileId);
         report('paused');
         reportProgress(true);
     }, (e) => { if (gen === generation) engineLoadFailed(fileId, url, position, null, e, true); });
