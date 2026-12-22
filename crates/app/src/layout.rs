@@ -110,7 +110,7 @@ pub fn MainLayout(children: Element) -> Element {
     };
 
     let sign_out = move |_| {
-        wasm_bindgen_futures::spawn_local(async {
+        crate::platform::spawn(async {
             auth::log_out().await;
             router::force_load("/login");
         });
@@ -154,7 +154,7 @@ pub fn MainLayout(children: Element) -> Element {
                         aria_label: "Hide sidebar",
                         title: "Hide sidebar",
                         "b-layout": "",
-                        onclick: hide_sidebar,
+                        onclick: crate::platform::on_ui(hide_sidebar),
                         span { aria_hidden: "true", "b-layout": "", "«" }
                     }
                 }
@@ -182,7 +182,7 @@ pub fn MainLayout(children: Element) -> Element {
                     class: "sidebar-backdrop",
                     "data-sidebar-backdrop": "",
                     "b-layout": "",
-                    onclick: close_drawer,
+                    onclick: crate::platform::on_ui(close_drawer),
                 }
             }
 
@@ -197,7 +197,7 @@ pub fn MainLayout(children: Element) -> Element {
                         aria_label: visible_label,
                         title: visible_label,
                         "b-layout": "",
-                        onclick: toggle,
+                        onclick: crate::platform::on_ui(toggle),
                         span { aria_hidden: "true", "b-layout": "", "☰" }
                     }
                     div { class: "top-row-brand", "b-layout": "",
@@ -207,7 +207,7 @@ pub fn MainLayout(children: Element) -> Element {
                     }
                     RemoteToggle {}
                     CastButton {}
-                    button { class: "link-button", "b-layout": "", onclick: sign_out, "Sign out" }
+                    button { class: "link-button", "b-layout": "", onclick: crate::platform::on_ui(sign_out), "Sign out" }
                 }
 
                 CastBar {}

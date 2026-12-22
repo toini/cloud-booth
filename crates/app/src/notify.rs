@@ -27,11 +27,13 @@ thread_local! {
 
 /// Called once by the root component, before anything renders.
 pub fn install(revisions: Revisions) {
+    crate::platform::check_ui_thread("notify");
     REVISIONS.with(|r| *r.borrow_mut() = Some(revisions));
 }
 
 #[must_use]
 pub fn revisions() -> Option<Revisions> {
+    crate::platform::check_ui_thread("notify");
     REVISIONS.with(|r| *r.borrow())
 }
 
@@ -57,6 +59,7 @@ pub fn collection_changed() {
     bump(|r| r.collection);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub fn cast_changed() {
     bump(|r| r.cast);
 }

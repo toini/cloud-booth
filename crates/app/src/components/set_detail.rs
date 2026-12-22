@@ -209,7 +209,7 @@ pub fn SetDetail(recording: RowRef, token: Option<String>) -> Element {
         div { class: "set-detail",
             div { class: "set-detail-head",
                 label { r#for: "{select_id}", "Playlist for this set" }
-                select { id: "{select_id}", value: "{selected_uuid}", onchange: on_pick,
+                select { id: "{select_id}", value: "{selected_uuid}", onchange: crate::platform::on_ui(on_pick),
                     option { value: "", selected: selected_uuid.is_empty(), "— none —" }
                     if !model.candidates.is_empty() {
                         optgroup { label: "Suggested",
@@ -240,7 +240,7 @@ pub fn SetDetail(recording: RowRef, token: Option<String>) -> Element {
                     button {
                         class: "link-button small",
                         title: "Go back to the automatic match",
-                        onclick: clear_pick,
+                        onclick: crate::platform::on_ui(clear_pick),
                         "reset"
                     }
                 }

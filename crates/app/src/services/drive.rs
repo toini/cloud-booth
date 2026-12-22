@@ -168,6 +168,7 @@ thread_local! {
 }
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    crate::platform::check_ui_thread("drive");
     STATE.with(|s| f(&mut s.borrow_mut()))
 }
 
@@ -464,7 +465,7 @@ async fn disambiguate(
 /// Starts loading the index without waiting for it, alongside the collection.
 pub fn start_index(token: &str) {
     let token = token.to_owned();
-    wasm_bindgen_futures::spawn_local(async move {
+    crate::platform::spawn(async move {
         let _ = ensure_index(&token).await;
     });
 }
@@ -520,7 +521,7 @@ async fn build_or_refresh_index(token: String) -> Result<bool, DriveError> {
                 .boxed_local()
                 .shared();
             let changes_running = changes.clone();
-            wasm_bindgen_futures::spawn_local(async move {
+            crate::platform::spawn(async move {
                 let _ = changes_running.await;
             });
             let me = about.clone().await?;
@@ -622,7 +623,7 @@ async fn build_index(
 }
 
 fn iso_now() -> String {
-    String::from(js_sys::Date::new_0().to_iso_string())
+    crate::platform::iso_now()
 }
 
 async fn list_all(query: &str, fields: &str, token: &str) -> Result<Vec<DriveFile>, DriveError> {
@@ -816,7 +817,7 @@ fn save_learned_folder_names() {
         }
     });
     if due {
-        wasm_bindgen_futures::spawn_local(save_index());
+        crate::platform::spawn(save_index());
     }
 }
 
