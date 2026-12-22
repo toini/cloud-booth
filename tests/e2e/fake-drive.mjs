@@ -1,18 +1,23 @@
 // A stand-in for the parts of the Drive v3 API the Android media app uses, for running it on an
 // emulator against `cargo run -p server` in Development (docs/decisions/20261220-52, implementation
-// notes). It serves the e2e fixture collection (fixtures/collection.nml) and a generated WAV for
-// every audio file, with Range support, the way drive-mock.ts answers the browser.
+// notes), and for the Android e2e suite (playwright.android.config.ts). It serves the e2e fixture
+// collection (fixtures/collection.nml) and generated audio in each file's own format, with Range support.
 //
 // The app calls it directly (files.list, files.get, about) with the dev access token, and the
 // server's cast relay reaches it through `Drive__FilesEndpoint=http://127.0.0.1:<port>/drive/v3/files`.
-// Only `Authorization: Bearer fixture-access-token` is accepted, the token RemoteAuth__FakeUsers maps.
+// Only the tokens in FAKE_DRIVE_TOKEN (comma-separated) are accepted, those RemoteAuth__FakeUsers maps.
+//
+// The specs read and steer it through /__control/*:
+//   GET  requests     what was asked since the last reset: [{ id, range, bytes }] per media request
+//   POST reset        forgets the requests, the delay and what the app saved
+//   POST nml-delay?ms=  every collection.nml download waits this long, as a real one of 20 MB does
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const PORT = Number(process.env.FAKE_DRIVE_PORT ?? 5390);
-const TOKEN = process.env.FAKE_DRIVE_TOKEN ?? 'fixture-access-token';
+const TOKENS = (process.env.FAKE_DRIVE_TOKEN ?? 'fixture-access-token').split(',');
 const SECONDS = Number(process.env.FAKE_DRIVE_WAV_SECONDS ?? 180);
 const here = dirname(fileURLToPath(import.meta.url));
 const NML = readFileSync(join(here, 'fixtures', 'collection.nml'));
@@ -78,11 +83,27 @@ function makeWav(seconds, hz, sampleRate = 8000) {
   h.writeUInt32LE(data.length, 40);
   return Buffer.concat([h, data]);
 }
-const wavs = new Map();
-const wavFor = (id) => {
-  if (!wavs.has(id)) wavs.set(id, makeWav(SECONDS, 220 + (wavs.size % 6) * 55));
-  return wavs.get(id);
-};
+const fixture = (name) => readFileSync(join(here, 'fixtures', 'audio', name));
+/** Ten seconds of constant-bitrate MP3 frames that stand alone, so copies end to end are one long file. */
+const makeMp3 = (seconds) => Buffer.concat(Array(Math.ceil(seconds / 10)).fill(fixture('tone.mp3')));
+/** The recorded set is two hours long, as in the collection. */
+const LONG = { 'drive-z11-3': 7200 };
+
+const bodies = new Map();
+/** A file's bytes, in the format its name says. */
+function audioFor(id) {
+  if (!bodies.has(id)) {
+    const { name } = AUDIO.find((f) => f.id === id);
+    const seconds = LONG[id] ?? SECONDS;
+    const body = name.endsWith('.mp3') ? makeMp3(seconds)
+      : name.endsWith('.flac') ? fixture('tone.flac')
+      : makeWav(seconds, 220 + (bodies.size % 6) * 55);
+    bodies.set(id, body);
+  }
+  return bodies.get(id);
+}
+let requests = [];
+let nmlDelayMs = 0;
 
 const json = (res, status, body) => {
   res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -105,9 +126,10 @@ function list(q) {
 }
 
 function media(req, res, id) {
-  const body = id.startsWith('nml-') ? NML : AUDIO.some((f) => f.id === id) ? wavFor(id) : null;
+  const body = id.startsWith('nml-') ? NML : AUDIO.some((f) => f.id === id) ? audioFor(id) : null;
   if (!body) return json(res, 404, { error: { code: 404, message: 'File not found' } });
-  const type = id.startsWith('nml-') ? 'application/xml' : 'audio/wav';
+  const type = [...COLLECTIONS, ...AUDIO].find((f) => f.id === id).mimeType;
+  const note = (bytes) => requests.push({ id, range: req.headers.range ?? '', bytes });
   const range = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? '');
   if (range) {
     const start = Number(range[1]);
@@ -116,6 +138,7 @@ function media(req, res, id) {
       res.writeHead(416, { 'Content-Range': `bytes */${body.length}` });
       return res.end();
     }
+    note(end - start + 1);
     res.writeHead(206, {
       'Content-Type': type,
       'Content-Range': `bytes ${start}-${end}/${body.length}`,
@@ -123,6 +146,7 @@ function media(req, res, id) {
     });
     return res.end(req.method === 'HEAD' ? undefined : body.subarray(start, end + 1));
   }
+  note(body.length);
   res.writeHead(200, { 'Content-Type': type, 'Content-Length': body.length });
   res.end(req.method === 'HEAD' ? undefined : body);
 }
@@ -132,9 +156,20 @@ const appData = new Map();
 createServer((req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   const path = url.pathname;
+  if (path === '/__control/requests') return json(res, 200, requests);
+  if (path === '/__control/reset') {
+    requests = [];
+    nmlDelayMs = 0;
+    appData.clear();
+    return json(res, 200, {});
+  }
+  if (path === '/__control/nml-delay') {
+    nmlDelayMs = Number(url.searchParams.get('ms'));
+    return json(res, 200, {});
+  }
   // Never the Authorization value itself.
   console.log(`${req.method} ${path}${url.search.length > 0 ? ' (query)' : ''} range=${req.headers.range ?? '-'}`);
-  if (req.headers.authorization !== `Bearer ${TOKEN}`) {
+  if (!TOKENS.some((t) => req.headers.authorization === `Bearer ${t}`)) {
     return json(res, 401, { error: { code: 401, message: 'Invalid Credentials' } });
   }
   if (path === '/drive/v3/about') {
@@ -168,7 +203,9 @@ createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
       return res.end(appData.get(id).body);
     }
-    if (url.searchParams.get('alt') === 'media') return media(req, res, id);
+    if (url.searchParams.get('alt') === 'media') {
+      return setTimeout(() => media(req, res, id), id.startsWith('nml-') ? nmlDelayMs : 0);
+    }
     const file = [...COLLECTIONS, ...AUDIO].find((f) => f.id === id);
     if (FOLDERS[id]) return json(res, 200, { id, name: FOLDERS[id] });
     if (file) return json(res, 200, file);
