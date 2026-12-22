@@ -6,18 +6,23 @@ import { expect, expectAudible, expectSilent, openPlaylist, play, row, test } fr
 
 test.beforeEach(async ({ device }) => test.skip(!(await device.isTv()), 'Needs a TV'));
 
-const focused = (l: Locator) => l.evaluate((el) => el === document.activeElement);
+/** The focus is on it, or on something in it. */
+const focused = (l: Locator) => l.evaluate((el) => el.contains(document.activeElement));
 
 /** Presses `key` until `target` has the focus, as a person would. */
 async function walkTo(page: Page, device: Device, key: string, target: Locator, most = 25): Promise<void> {
   await expect(target).toBeAttached();
+  const trail: string[] = [];
   for (let i = 0; i < most; i++) {
     if (await focused(target)) return;
     await device.key(key);
     await page.waitForTimeout(150);
+    trail.push(await page.evaluate(() => {
+      const el = document.activeElement;
+      return el?.getAttribute('aria-label') ?? el?.textContent?.trim().slice(0, 40) ?? 'nothing';
+    }));
   }
-  const at = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 200));
-  expect(await focused(target), `${key} reaches ${target}; the focus is on ${at}`).toBe(true);
+  expect(await focused(target), `${key} reaches ${target}; the focus went ${trail.join(' > ')}`).toBe(true);
 }
 
 test('the remote alone opens a playlist, plays a track and goes back', async ({ app, device }) => {
@@ -47,7 +52,9 @@ test('the remote reaches the player bar and pauses there', async ({ app, device 
   await play(app, 'Alpha Drift');
   await expectAudible(device);
   await row(app, 'Alpha Drift').locator('.play-button').focus();
-  await walkTo(app, device, 'DPAD_DOWN', app.locator('.player-toggle'));
+  // Down lands on the player's nearest button; which one depends on the table's columns.
+  await walkTo(app, device, 'DPAD_DOWN', app.locator('.player-transport'));
+  await walkTo(app, device, 'DPAD_RIGHT', app.locator('.player-toggle'), 5);
   await device.key('DPAD_CENTER');
   await expectSilent(device);
   await device.key('DPAD_CENTER');
@@ -59,7 +66,8 @@ test('text and controls stay inside the 5% overscan margin', async ({ app }) => 
   await play(app, 'Alpha Drift');
   const outside = await app.evaluate(() => {
     const [w, h] = [innerWidth, innerHeight];
-    const controls = [...document.querySelectorAll<HTMLElement>('main button, main a, .player button, .sidebar-toggle')];
+    const controls = [...document.querySelectorAll<HTMLElement>('main button, main a, .player-transport button, .player-modes button, .sidebar-toggle')];
+    if (!controls.some((el) => el.matches('.player-toggle'))) return ['no player bar'];
     return controls
       .filter((el) => el.checkVisibility())
       .map((el) => ({ name: el.getAttribute('aria-label') ?? el.textContent?.trim() ?? '', r: el.getBoundingClientRect() }))

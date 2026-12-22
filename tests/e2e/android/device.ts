@@ -4,6 +4,7 @@ import { chromium, type Browser, type Page } from '@playwright/test';
 
 const run = promisify(execFile);
 
+/** The phone, tablet and TV app. The car's is an app of its own (car.ts). */
 export const APP = 'io.github.toini.cloudbooth';
 const ACTIVITY = `${APP}/dev.dioxus.main.MainActivity`;
 
@@ -30,7 +31,7 @@ export class Device {
   private browser?: Browser;
   private forwarded?: string;
 
-  constructor(readonly serial: string) {
+  constructor(readonly serial: string, readonly app = APP, readonly playbackProcess = `${app}:playback`) {
     if (!/^emulator-\d+$/.test(serial)) {
       throw new Error(`ANDROID_SERIAL must name an emulator (emulator-<port>), not "${serial}"`);
     }
@@ -51,7 +52,7 @@ export class Device {
   /** A fresh install's state: no sign-in, no cache, and an empty log. */
   async reset(): Promise<void> {
     await this.detach();
-    await this.shell(`pm clear ${APP}`);
+    await this.shell(`pm clear --user current ${this.app}`);
     await this.adb('logcat', '-b', 'all', '-c');
   }
 
@@ -63,7 +64,7 @@ export class Device {
   }
 
   /** The UI process's pid ("" when it is not running). The media service is a process of its own. */
-  async pid(process = APP): Promise<string> {
+  async pid(process = this.app): Promise<string> {
     return (await this.shell(`pidof ${process} || true`)).trim();
   }
 
@@ -104,7 +105,7 @@ export class Device {
   /** The app's media session as the system sees it, or null when it has none. */
   async session(): Promise<Session | null> {
     const dump = await this.shell('dumpsys media_session');
-    const at = dump.indexOf(`package=${APP}\n`);
+    const at = dump.indexOf(`package=${this.app}\n`);
     if (at < 0) return null;
     const block = dump.slice(at, at + 3000);
     const state = /state=PlaybackState \{state=([A-Z_]+)\(\d+\), position=(-?\d+)/.exec(block);
@@ -115,7 +116,7 @@ export class Device {
 
   /** The mixer's view of the app's active AudioTrack, or null when none is playing. */
   async output(): Promise<Output | null> {
-    const pid = await this.pid(`${APP}:playback`);
+    const pid = await this.pid(this.playbackProcess);
     if (!pid) return null;
     const dump = await this.shell('dumpsys media.audio_flinger');
     // The client is `pid/uid` on Android 16 and the pid alone on 14.
@@ -140,7 +141,7 @@ export class Device {
   /** Crashes of the app's processes since the last reset: a Java exception, a Rust panic's abort, a native signal. */
   async crashes(): Promise<string> {
     const log = await this.adb('logcat', '-b', 'crash', '-d', '-v', 'brief');
-    return log.includes(APP) ? log : '';
+    return log.includes(this.app) ? log : '';
   }
 
   /** A media key, as a headset, a keyboard or the lock screen sends it: to the media session, not to the page. */
@@ -161,7 +162,7 @@ export class Device {
   /** Whether the app's activity is the one in front. */
   async inFront(): Promise<boolean> {
     const dump = await this.shell('dumpsys activity activities');
-    return new RegExp(`(topResumedActivity|ResumedActivity)[=:].*${APP}/`).test(dump);
+    return new RegExp(`(topResumedActivity|ResumedActivity)[=:].*${this.app}/`).test(dump);
   }
 
   screenshot(): Promise<Buffer> {

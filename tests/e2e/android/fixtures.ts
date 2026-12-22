@@ -1,5 +1,5 @@
 import { writeFile } from 'node:fs/promises';
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, request, type Page, type TestInfo } from '@playwright/test';
 import { Device } from './device';
 
 /** The emulator's name for the machine it runs on: no `adb reverse`, which an adb restart would drop. */
@@ -12,24 +12,26 @@ export const SIGN_IN = {
   drive: `${HOST}:${process.env.ANDROID_E2E_DRIVE_PORT}`,
 };
 
-export const test = base.extend<{ device: Device; app: Page }>({
-  /** The emulator with the app's data cleared. A crash of the app during the test fails it. */
-  device: async ({}, use, info) => {
-    const device = new Device(process.env.ANDROID_SERIAL ?? '');
-    await device.reset();
-    await drive.reset();
-    await use(device);
-    if (info.status !== info.expectedStatus) {
-      const files = { 'screen.png': await device.screenshot(), 'logcat.txt': await device.adb('logcat', '-d') };
-      for (const [name, body] of Object.entries(files)) {
-        await writeFile(info.outputPath(name), body);
-        await info.attach(name, { path: info.outputPath(name) });
-      }
+/** Prepares a device, and at the end keeps its screen and log if the test failed. A crash of the app fails the test. */
+export async function withDevice<D extends Device>(device: D, use: (d: D) => Promise<void>, info: TestInfo): Promise<void> {
+  await device.reset();
+  await drive.reset();
+  await use(device);
+  if (info.status !== info.expectedStatus) {
+    const files = { 'screen.png': await device.screenshot(), 'logcat.txt': await device.adb('logcat', '-d') };
+    for (const [name, body] of Object.entries(files)) {
+      await writeFile(info.outputPath(name), body);
+      await info.attach(name, { path: info.outputPath(name) });
     }
-    const crashes = await device.crashes();
-    await device.detach();
-    expect(crashes, 'the app crashed').toBe('');
-  },
+  }
+  const crashes = await device.crashes();
+  await device.detach();
+  expect(crashes, 'the app crashed').toBe('');
+}
+
+export const test = base.extend<{ device: Device; app: Page }>({
+  /** The emulator with the app's data cleared. */
+  device: async ({}, use, info) => withDevice(new Device(process.env.ANDROID_SERIAL ?? ''), use, info),
   /** The app started and signed in, at the collection. */
   app: async ({ device }, use) => {
     const page = await device.launch(SIGN_IN);
@@ -37,6 +39,20 @@ export const test = base.extend<{ device: Device; app: Page }>({
     await use(page);
   },
 });
+
+/** Approves a pairing code as the website does: signed in with the code flow, then the approve page's form. */
+export async function approvePairing(code: string): Promise<void> {
+  const origin = `http://localhost:${process.env.ANDROID_E2E_SERVER_PORT}`;
+  const browser = await request.newContext({ baseURL: origin, extraHTTPHeaders: { Origin: origin } });
+  const signedIn = await browser.post('/api/auth/code', {
+    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+    data: { code: 'code-toni' },
+  });
+  expect(signedIn.status()).toBe(200);
+  const approved = await browser.post('/api/auth/pair/approve', { form: { code } });
+  expect(await approved.text()).toContain('Paired');
+  await browser.dispose();
+}
 
 export { expect };
 

@@ -7,9 +7,12 @@ test('signing in on the login card opens the collection', async ({ device }) => 
   await expect(page.locator('.login-card')).toBeVisible();
 
   await page.locator('.dev-sign-in summary').click();
-  await page.getByLabel('Server URL').fill(SIGN_IN.server);
-  await page.getByLabel(/^Access token/).fill(SIGN_IN.token);
-  await page.getByLabel(/^Drive API base/).fill(SIGN_IN.drive);
+  for (const [label, value] of [['Server URL', SIGN_IN.server], ['Access token', SIGN_IN.token], ['Drive API base', SIGN_IN.drive]]) {
+    const field = page.getByLabel(label);
+    await field.click(); // on a TV the app moves the focus back when no key or tap moved it
+    await field.fill(value);
+    await expect(field).toHaveValue(value);
+  }
   await page.locator('.dev-buttons').getByRole('button', { name: 'Sign in', exact: true }).click();
 
   await expect(page.locator('.login-card')).toBeHidden();
