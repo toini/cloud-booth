@@ -309,6 +309,33 @@ fn is_recording(f: &FileEntry) -> bool {
     path.contains("/setit/") || path.contains("/gig preparation/") || path.contains("/recordings/")
 }
 
+/// The table's inline style: the narrowest it gets before it scrolls sideways,
+/// and the title's share of its width. The title gets about 2.5 times what
+/// each other text column does; those split what is left (playlist.css).
+fn table_style(columns: &[&'static str], show_expand: bool) -> String {
+    let fixed = 108 + if show_expand { 30 } else { 0 }; // play, #, expand
+    let (mut width, mut others) = (fixed, 0_u32);
+    for id in columns {
+        width += match *id {
+            "title" => 180,
+            "rating" | "added" => 96,
+            "bpm" => 72,
+            "length" => 84,
+            _ => {
+                others += 1;
+                90
+            }
+        };
+    }
+    // 55% is roughly what the fixed columns leave to the text columns.
+    let share = if others == 0 {
+        "auto".to_owned()
+    } else {
+        format!("{}%", 55 * 5 / (5 + 2 * others))
+    };
+    format!("min-width: {width}px; --title-width: {share}")
+}
+
 /// Whether the row gets an expander. Separator rows never do.
 fn is_expandable(f: &FileEntry) -> bool {
     f.kind != EntryKind::Separator && is_recording(f)
@@ -987,6 +1014,7 @@ pub fn Playlist(uuid: String) -> Element {
         let visible_count = visible_columns.len();
         // Only a playlist with recordings has anything in this column.
         let show_expand = files.iter().any(|f| is_expandable(f));
+        let column_ids: Vec<&'static str> = visible_columns.iter().map(|c| c.id).collect();
         rsx! {
             div { class: "table-responsive",
                 // data-legacy-cols: the column order of the old position-keyed
@@ -994,6 +1022,7 @@ pub fn Playlist(uuid: String) -> Element {
                 table {
                     id: "playlist-table",
                     class: "table table-hover playlist-table",
+                    style: table_style(&column_ids, show_expand),
                     "data-legacy-cols": "expand,play,index,title,artist,folder,label,comment2,comment,length,added",
                     thead {
                         tr {
@@ -1066,7 +1095,7 @@ pub fn Playlist(uuid: String) -> Element {
                                     key: "{i}-{file.playlist_index}",
                                     file: RowRef(Rc::clone(file)),
                                     token: token.clone(),
-                                    columns: visible_columns.iter().map(|c| c.id).collect::<Vec<_>>(),
+                                    columns: column_ids.clone(),
                                     show_expand,
                                     open: exp.contains(&file.drive_file_id),
                                     current: player::is_current_row(file),
@@ -1264,6 +1293,29 @@ mod tests {
         assert_eq!(stars_of(Some(60)), 1);
         assert_eq!(stars_of(Some(255)), 5);
         assert_eq!(stars_of(Some(20)), 0);
+    }
+
+    #[test]
+    fn table_style_follows_the_columns_shown() {
+        let default = [
+            "title", "artist", "label", "comment2", "comment", "rating", "bpm", "length", "added",
+        ];
+        assert_eq!(
+            table_style(&default, false),
+            "min-width: 996px; --title-width: 21%"
+        );
+        assert_eq!(
+            table_style(&default, true),
+            "min-width: 1026px; --title-width: 21%"
+        );
+        assert_eq!(
+            table_style(&["title", "artist", "length"], false),
+            "min-width: 462px; --title-width: 39%"
+        );
+        assert_eq!(
+            table_style(&["title"], false),
+            "min-width: 288px; --title-width: auto"
+        );
     }
 
     #[test]
