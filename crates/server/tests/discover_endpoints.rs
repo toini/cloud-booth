@@ -232,6 +232,25 @@ async fn audio_redirects_to_the_stream_cdn_and_never_caches() {
 }
 
 #[tokio::test]
+async fn an_app_gets_the_stream_address_for_its_bearer_token() {
+    let s = stores();
+    let ask = |token: &str| {
+        get(&format!("{}{TRACK_1616}", discover_mod::AUDIO_PATH))
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap()
+    };
+    let r = s.host.send(ask("fixture-access-token")).await;
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    let body = axum::body::to_bytes(r.into_body(), 10_000).await.unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(is_stream_url(json["url"].as_str()));
+    let refused = s.host.send(ask("someone-else")).await;
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn audio_probe_answers_with_a_status_not_a_redirect() {
     let s = stores();
     let ok = s

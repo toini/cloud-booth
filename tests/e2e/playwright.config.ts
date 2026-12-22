@@ -16,8 +16,9 @@ const server = {
 export default defineConfig({
   testDir: '.',
   // Remote control and the code flow need server settings of their own:
-  // playwright.remote.config.ts and playwright.auth.config.ts.
-  testIgnore: /(remote.*|auth-session)\.spec\.ts/,
+  // playwright.remote.config.ts and playwright.auth.config.ts. android/ needs an emulator:
+  // playwright.android.config.ts.
+  testIgnore: ['android/**', /(remote.*|auth-session)\.spec\.ts/],
   // A cold WASM boot takes seconds; the default 5s expect timeout is too tight.
   timeout: 90_000,
   expect: { timeout: 20_000 },

@@ -49,12 +49,13 @@ const cacheFailed = new Set();  // files whose cached copy would not play: strea
 // A network drop while streaming. The element gives up on a failed slice (or
 // waits on one forever); this reloads at the same position, with backoff, until
 // it plays again or the download finishes and takes over.
-let reconnect = null;           // { attempt, at, timer }
+let reconnect = null;           // { attempt, at, timer, unsupported }
 let waitingSince = null;        // the element has been starved of data since
 let waitTimer = null;
 const SHOW_BUFFERING_MS = 1_500;
 const STALL_RELOAD_MS = 15_000;
 const MAX_RECONNECT_MS = 15_000;
+const MAX_UNSUPPORTED = 3;
 let net = '';                   // '' | 'buffering' | 'reconnecting'
 let nextId = null;              // the planned next track, for the "ready offline" sign
 
@@ -356,11 +357,11 @@ function clearReconnect() {
 }
 
 /** Reloads the stream at `at` after a backoff; the browser coming online cuts it short. */
-function scheduleReconnect(at) {
+function scheduleReconnect(at, unsupported = reconnect?.unsupported ?? 0) {
     const attempt = (reconnect?.attempt ?? 0) + 1;
     if (reconnect) clearTimeout(reconnect.timer);
     const delay = Math.min(MAX_RECONNECT_MS, 500 * 2 ** (attempt - 1));
-    reconnect = { attempt, at, timer: setTimeout(fireReconnect, delay) };
+    reconnect = { attempt, at, unsupported, timer: setTimeout(fireReconnect, delay) };
     setNet('reconnecting');
 }
 
@@ -484,12 +485,26 @@ async function onError() {
         scheduleReconnect(at);
         return;
     }
+    // A reload that fails before any data is also MEDIA_ERR_SRC_NOT_SUPPORTED,
+    // and the network may be back by the time the proxy is asked. Limited, as a
+    // file that really is bad gives the same answer.
+    const unsupported = (reconnect?.unsupported ?? 0) + 1;
+    if (reconnect && status < 400 && unsupported <= MAX_UNSUPPORTED) {
+        scheduleReconnect(at, unsupported);
+        return;
+    }
     if (status === 200 && isStoreStream(url) && !retriedStream) {
         retriedStream = true;
         reload(at, wasPlaying);
         return;
     }
-    if (status !== 401 && status !== 403) { report('error'); return; }
+    if (status !== 401 && status !== 403) {
+        // Given up: no reload behind the error's back. Play still finds the position.
+        if (reconnect) clearTimeout(reconnect.timer);
+        setNet('');
+        report('error');
+        return;
+    }
 
     if (!retriedAuth) {
         retriedAuth = true;
