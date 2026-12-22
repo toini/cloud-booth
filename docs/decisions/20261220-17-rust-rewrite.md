@@ -229,10 +229,12 @@ and the Android build renders the web's own pages (`crate::App`).
   stopped the music after every restart of the UI.
 - **What stays web-only for now.** Cast: the Web Sender SDK does not run in a WebView, so the Cast button does not show and the system
   output switcher covers it. The remote hub connection: on Android it reports "not connected"; it needs a native WebSocket and an
-  `Origin` the hub accepts. SoundCloud previews in the crate page (`soundcloud-widget.js`). A compressed file's amplitude picture: on Android
-  the player bar draws the cue markers, the preview range and the playhead in SVG, and a tap seeks. A WAV's peaks come from
-  `tgd-core::peaks` over range reads, as `waveform.js` takes them over the network (80 windows of 32 KB, four at a time), and are kept in
-  the seam's cache. Compressed files wait for the DJ engine's decoders.
+  `Origin` the hub accepts. SoundCloud previews in the crate page (`soundcloud-widget.js`).
+- **Waveforms on Android.** A WAV's peaks come from `tgd-core::peaks` over range reads, as `waveform.js` takes them over the network (80
+  windows of 32 KB, four at a time). Any other file (MP3, M4A, FLAC, AIFF) is decoded at the same 80 points by the DJ engine's decoder
+  (`services/sampled_peaks.rs`, since 2026-12-22): four worker threads ask the page's task for 64 KB blocks, because the token lives there,
+  and jump with `Decoder::seek_near`, which may land a little off. An exact seek reads a variable bit rate MP3 up to the target. For a
+  one-hour file this reads 2 to 6% of an MP3, 3 to 5% of an M4A and 8 to 14% of a FLAC. The picture is kept in the seam's cache.
 - **Bandcamp previews play in the media service** (added 2026-12-22). The page queues one as `file|<id>` with the server's preview route;
   the service asks that route with its Bearer token, gets the CDN address, and the DJ engine reads it in ranges as it reads the cast
   relay. The address is signed: it is never logged or kept. The server that knows Bearer on that route must be live before the app that
