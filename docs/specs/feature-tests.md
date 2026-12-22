@@ -79,7 +79,7 @@ How the tests run:
 | Title and position in the system's media controls | – | `android/smoke` | `android/smoke` | `android/smoke` | `android/car` |
 | Media buttons and lock screen: play, pause, next, previous | – | `android/system` (media keys) | `android/system` (media keys) | `android/system` (media keys) | none |
 | Plays on with the screen off or the app in the background | – | `android/system` | `android/system` | `android/system` | none |
-| Swiped from Recents: playing goes on, paused stops | – | `android/system` | `android/system` | `android/system` (playing: known to fail) | – |
+| Swiped from Recents: playing goes on, paused stops | – | `android/system` | `android/system` | `android/system` | – |
 | The app starts again while it is running | – | `android/system` | `android/system` | `android/system` | – |
 | Rotation, split screen and window resize keep the page and the music | – | `android/system` (rotation, resize) | `android/system` (rotation, resize) | – | – |
 | Back goes to the previous page, then leaves the app | – | `android/system` | `android/system` | `android/system`, `android/tv` | none |

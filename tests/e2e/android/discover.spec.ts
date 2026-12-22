@@ -21,9 +21,12 @@ const test = base.extend<{ store: Store; listen: Page }>({
     // On the starter list, and heard through a day later than anything in the fixtures.
     const label = page.locator('tr[data-seed="Carnivor Records"]');
     const heardThrough = label.locator('[data-watermark]');
+    // The starter list is being saved at first; the page is drawn again then, and would drop what was typed.
+    await expect(page.locator('main')).toContainText('Saved to Drive');
     await heardThrough.click();
     await heardThrough.fill('2019-01-01');
     await heardThrough.dispatchEvent('change');
+    await expect(heardThrough).toHaveValue('2019-01-01');
     await label.locator('[data-refresh]').click();
     await expect(page.locator('[data-refresh-report]')).toContainText('1 new release queued (2 tracks)');
     await page.locator('[data-tab="listen"]').click();
