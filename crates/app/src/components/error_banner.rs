@@ -59,7 +59,7 @@ pub fn ErrorBanner() -> Element {
                 button {
                     class: "error-banner-close",
                     aria_label: "Dismiss",
-                    onclick: move |_| errors::clear(),
+                    onclick: crate::platform::on_ui(move |_| errors::clear()),
                     "✕"
                 }
             }

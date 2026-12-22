@@ -121,13 +121,13 @@ pub fn PlayerBar() -> Element {
                     class: if playing { "player-toggle playing" } else { "player-toggle " },
                     title: play_label,
                     aria_label: play_label,
-                    onclick: move |_| {
+                    onclick: crate::platform::on_ui(move |_| {
                         if player::state() == PlaybackState::Playing {
                             player::pause();
                         } else {
                             spawn(player::resume());
                         }
-                    },
+                    }),
                     if state == PlaybackState::Loading {
                         span { class: "spinner", aria_hidden: "true" }
                     } else {
@@ -233,14 +233,14 @@ pub fn PlayerBar() -> Element {
                         step: "1",
                         value: "{(fraction * 1000.0) as i32}",
                         aria_label: "Seek",
-                        onchange: move |e: Event<FormData>| {
+                        onchange: crate::platform::on_ui(move |e: Event<FormData>| {
                             if let Ok(thousandths) = e.value().parse::<f64>() {
                                 let d = player::duration();
                                 if d > 0.0 {
                                     player::seek(thousandths / 1000.0 * d);
                                 }
                             }
-                        },
+                        }),
                     }
                 }
                 if let Some(buffer) = buffer.filter(|b| b.state != "none") {
@@ -288,7 +288,7 @@ pub fn PlayerBar() -> Element {
                         checked: player::continuous_play(),
                         "data-continuous-play": "",
                         disabled: is_remote,
-                        onchange: move |e: Event<FormData>| player::set_continuous_play(e.checked()),
+                        onchange: crate::platform::on_ui(move |e: Event<FormData>| player::set_continuous_play(e.checked())),
                     }
                     "Continuous"
                 }
@@ -296,7 +296,7 @@ pub fn PlayerBar() -> Element {
                     button {
                         class: "player-preview-stop",
                         "data-stop-preview": "",
-                        onclick: move |_| player::stop_preview(),
+                        onclick: crate::platform::on_ui(move |_| player::stop_preview()),
                         "✕ Stop preview"
                     }
                 }

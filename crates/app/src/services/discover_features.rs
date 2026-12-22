@@ -18,6 +18,7 @@ thread_local! {
 /// SoundCloud URLs in the paste box. Read once per page load.
 #[must_use]
 pub fn sound_cloud() -> bool {
+    crate::platform::check_ui_thread("discover_features");
     SOUND_CLOUD.with(|c| {
         c.get().unwrap_or_else(|| {
             let on = browser::local_get(SOUND_CLOUD_KEY).as_deref() == Some("on");

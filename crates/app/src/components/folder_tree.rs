@@ -1,13 +1,13 @@
 //! `Components/FolderTree.razor`: the sidebar's folders and playlists.
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use dioxus::prelude::*;
 use tgd_core::models::track_date;
 use tgd_core::nml::{COLLECTION_FILE_NAME, Folder, Playlist};
 
 use crate::browser;
-use crate::js;
 use crate::router::{self, NavLink};
 use crate::services::drive::DriveError;
 use crate::services::{auth, collection, errors};
@@ -135,11 +135,7 @@ pub fn FolderTree() -> Element {
     // The toggle event carries no state, and it also fires when the app itself
     // sets the attribute, so read the element rather than flipping a bool.
     let folders_for_toggle = folders.clone();
-    let on_toggled = move |name: String| {
-        let Ok(open) = js::remember_folder_open(&name) else {
-            return; // module unavailable: the sidebar still works, it just forgets
-        };
-        let Some(open) = open.as_bool() else { return };
+    let apply = Rc::new(move |name: String, open: bool| {
         let mut state = open_state.peek().clone();
         let Some(folder) = folders_for_toggle
             .iter()
@@ -155,7 +151,39 @@ pub fn FolderTree() -> Element {
         if let Ok(json) = serde_json::to_string(&state) {
             browser::local_set(OPEN_STATE_KEY, &json);
         }
+        let mut open_state = open_state;
         open_state.set(state);
+    });
+    let on_toggled = move |name: String| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let Ok(open) = crate::js::remember_folder_open(&name) else {
+                return; // module unavailable: the sidebar still works, it just forgets
+            };
+            let Some(open) = open.as_bool() else { return };
+            apply(name, open);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            // The page is in the WebView: ask it, as remember.js's folderOpen does.
+            let apply = Rc::clone(&apply);
+            spawn(async move {
+                let selector = serde_json::to_string(&format!(
+                    "details[data-folder=\"{}\"]",
+                    name.replace('\\', "\\\\").replace('"', "\\\"")
+                ))
+                .unwrap_or_default();
+                let open = document::eval(&format!(
+                    "const el = document.querySelector({selector}); return el ? el.open : null;"
+                ))
+                .await
+                .ok()
+                .and_then(|v| v.as_bool());
+                if let Some(open) = open {
+                    apply(name, open);
+                }
+            });
+        }
     };
 
     rsx! {
@@ -166,14 +194,14 @@ pub fn FolderTree() -> Element {
                     let name = folder.name.clone().unwrap_or_default();
                     let open = is_open(&state, &folders, folder);
                     let toggled = name.clone();
-                    let mut on_toggled = on_toggled.clone();
+                    let on_toggled = on_toggled.clone();
                     rsx! {
                         details {
                             key: "{name}",
                             class: "tree-folder",
                             open,
                             "data-folder": "{name}",
-                            ontoggle: move |_| on_toggled(toggled.clone()),
+                            ontoggle: crate::platform::on_ui(move |_| on_toggled(toggled.clone())),
                             summary { class: "tree-row", title: "{name}",
                                 span { class: "tree-icon folder-icon", aria_hidden: "true",
                                     svg { class: "folder-closed", view_box: "0 0 16 16",

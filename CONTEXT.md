@@ -31,6 +31,8 @@ Use these words in code, specs and the UI, with these meanings.
   **queue**, and the ones kept go to the **shortlist** ([ADR 20261025-54](docs/decisions/20261025-54-track-discovery.md)).
 - **Crate**: a named list inside a genre, built from store releases and judged with **verdict badges** ([ADR 20261025-54](docs/decisions/20261025-54-track-discovery.md) §13).
 - **Polite fetcher**: the server's rate-limited HTTP client for store sites (request spacing and a daily cap).
+- **Platform seam**: `crates/app/src/platform/`, the one place the UI asks the browser (web) or the device (Android) for storage, HTTP,
+  history, timers and the page; the player's output is `services/audio.rs`. See ADR 20261220-17, amendment "The platform seam".
 - **Allowlist**: the Google accounts (by Drive `permissionId`) the server serves. Outside Development, an empty list refuses everyone.
 - **Colour scheme**: a set of colour tokens (`crates/app/assets/css/schemes.css`) chosen by one `data-theme` attribute on `<html>`:
   `traktor` (the default), `booth`, `neon`, `night`, `daylight`. Shared by the web and Android apps ([docs/specs/ux-devices.md](docs/specs/ux-devices.md)).

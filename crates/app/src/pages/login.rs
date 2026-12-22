@@ -47,7 +47,7 @@ pub fn Login() -> Element {
                         "Sign-in was cancelled or failed. Try again."
                     }
                 }
-                button { class: "btn-google", onclick: sign_in, disabled: busy(),
+                button { class: "btn-google", onclick: crate::platform::on_ui(sign_in), disabled: busy(),
                     if busy() {
                         "Signing in…"
                     } else {

@@ -61,6 +61,7 @@ thread_local! {
 }
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    crate::platform::check_ui_thread("remote_bridge");
     STATE.with(|s| f(&mut s.borrow_mut()))
 }
 
@@ -77,7 +78,7 @@ pub async fn start() {
         s.player_idle_ms = player_ms;
         s.controller_idle_ms = controller_ms;
     });
-    wasm_bindgen_futures::spawn_local(async {
+    crate::platform::spawn(async {
         loop {
             browser::sleep(POLICY_INTERVAL).await;
             evaluate().await;
@@ -98,7 +99,7 @@ fn on_visibility_changed(visible: bool) {
             s.hidden_since = browser::epoch_ms();
         }
     });
-    wasm_bindgen_futures::spawn_local(evaluate());
+    crate::platform::spawn(evaluate());
 }
 
 /// Something is loaded in this tab (here or on its TV): a player, not a controller.
@@ -176,6 +177,7 @@ pub fn on_joined() {
     publish(true);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 /// Last press wins (§4.4): another tab started playing.
 pub fn on_superseded() {
     if playing_here() {
@@ -284,6 +286,7 @@ fn build() -> PlayerSnapshot {
     }
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 /// Carries out a controller's command on this tab's playback.
 pub async fn handle(command: RemoteCommand) -> CommandResult {
     let id = command.command_id.clone().unwrap_or_default();

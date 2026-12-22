@@ -33,7 +33,9 @@ import java.util.concurrent.Executors
  * system), and playback must outlive it. So the credentials and the Rust client live only here: that app's
  * [MediaBridge] signs in and out through the custom commands below ([COMMAND_SIGN_IN_FOR_DEVELOPMENT],
  * [COMMAND_SIGN_OUT], [COMMAND_STATUS]), which only this app's own controllers (same uid) may send, and browses
- * through the library session.
+ * through the library session. The shared pages (the web UI on Android) also ask it where the server is
+ * ([COMMAND_ENVIRONMENT]) and for a current access token ([COMMAND_ACCESS_TOKEN]): only this app's own
+ * controllers get them, and the token never goes to a log.
  */
 @UnstableApi
 class PlaybackService : MediaLibraryService() {
@@ -230,17 +232,29 @@ class PlaybackService : MediaLibraryService() {
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>,
-        ): ListenableFuture<MutableList<MediaItem>> = io.submit<MutableList<MediaItem>> {
-            val library = repo.loadLibrary()
-            val recent = repo.recent.all()
-            mediaItems.flatMap { item ->
-                val query = item.requestMetadata.searchQuery
-                when {
-                    query != null -> repo.search(query).map { BrowseTree.playable("track|${it.fileId}", it) }
-                    else -> listOfNotNull(BrowseTree.item(item.mediaId, library, recent)?.takeIf { it.localConfiguration != null })
-                }
-            }.toMutableList()
+        ): ListenableFuture<MutableList<MediaItem>> {
+            pageItems(mediaItems)?.let { return Futures.immediateFuture(it) }
+            return io.submit<MutableList<MediaItem>> {
+                val library = repo.loadLibrary()
+                val recent = repo.recent.all()
+                mediaItems.flatMap { item ->
+                    val query = item.requestMetadata.searchQuery
+                    when {
+                        query != null -> repo.search(query).map { BrowseTree.playable("track|${it.fileId}", it) }
+                        item.mediaId.startsWith(BrowseTree.FILE_PREFIX) -> listOfNotNull(BrowseTree.fileItem(item))
+                        else -> listOfNotNull(BrowseTree.item(item.mediaId, library, recent)?.takeIf { it.localConfiguration != null })
+                    }
+                }.toMutableList()
+            }
         }
+
+        /**
+         * The app's pages send their own queue (`file|` items): no library lookup, no network. Media3 runs a
+         * controller's commands in order, so a collection download here would hold up play and seek behind it.
+         */
+        private fun pageItems(items: List<MediaItem>): MutableList<MediaItem>? = items
+            .takeIf { it.isNotEmpty() && it.all { item -> item.mediaId.startsWith(BrowseTree.FILE_PREFIX) } }
+            ?.mapNotNull(BrowseTree::fileItem)?.toMutableList()
 
         /** Playing one entry queues its playlist from there; a voice search queues its matches. */
         override fun onSetMediaItems(
@@ -251,6 +265,9 @@ class PlaybackService : MediaLibraryService() {
             startPositionMs: Long,
         ): ListenableFuture<MediaItemsWithStartPosition> {
             val single = mediaItems.singleOrNull()
+            pageItems(mediaItems)?.let {
+                return Futures.immediateFuture(MediaItemsWithStartPosition(it, startIndex, startPositionMs))
+            }
             if (single == null || single.requestMetadata.searchQuery != null) {
                 return Futures.transform(
                     onAddMediaItems(mediaSession, controller, mediaItems),
@@ -272,12 +289,21 @@ class PlaybackService : MediaLibraryService() {
             Futures.immediateFailedFuture(UnsupportedOperationException("no playback resumption"))
     }
 
-    /** Runs one of [APP_COMMANDS] on the io pool. Answers `ok` and `message`; never throws, never echoes a token. */
+    /**
+     * Runs one of [APP_COMMANDS] on the io pool. Answers `ok` and `message`; never throws. Only
+     * [COMMAND_ACCESS_TOKEN] answers with a token, to this app's own process; no message carries one.
+     */
     private fun appCommand(action: String, args: Bundle): Bundle {
         val reply = Bundle()
         try {
             when (action) {
                 COMMAND_STATUS -> reply.putBoolean(KEY_SIGNED_IN, repo.credentials.isSignedIn)
+                COMMAND_ENVIRONMENT -> {
+                    reply.putString(KEY_SERVER, repo.credentials.serverUrl.orEmpty())
+                    reply.putString(KEY_DRIVE, repo.credentials.driveApiBase.orEmpty())
+                }
+                COMMAND_ACCESS_TOKEN ->
+                    reply.putString(KEY_TOKEN, repo.accessToken(forceRefresh = args.getBoolean(KEY_FORCE)))
                 COMMAND_SIGN_IN_FOR_DEVELOPMENT -> {
                     val server = args.getString(KEY_SERVER).orEmpty().trim()
                     val token = args.getString(KEY_TOKEN).orEmpty().trim()
@@ -306,11 +332,9 @@ class PlaybackService : MediaLibraryService() {
                 COMMAND_PAIR_POLL -> {
                     val result = repo.pollPairing()
                     reply.putString(KEY_STATUS, result.name.lowercase())
-                    if (result == TgdRepository.PairingResult.SIGNED_IN) {
-                        val library = repo.loadLibrary(force = true)
-                        signInChanged()
-                        reply.putString(KEY_MESSAGE, "Signed in: ${library.sets.size} sets, ${library.playableTrackCount} playable tracks.")
-                    }
+                    // Answers before the collection is downloaded (up to a minute): the pages show their own loading
+                    // state, and the browse tree loads it when a client asks.
+                    if (result == TgdRepository.PairingResult.SIGNED_IN) signInChanged()
                 }
                 COMMAND_SIGN_OUT -> {
                     stopPlayback()
@@ -351,9 +375,18 @@ class PlaybackService : MediaLibraryService() {
         const val COMMAND_SIGN_OUT = "dev.tgd.media.SIGN_OUT"
         const val COMMAND_PAIR_START = "dev.tgd.media.PAIR_START"
         const val COMMAND_PAIR_POLL = "dev.tgd.media.PAIR_POLL"
+        const val COMMAND_ENVIRONMENT = "dev.tgd.media.ENVIRONMENT"
+        const val COMMAND_ACCESS_TOKEN = "dev.tgd.media.ACCESS_TOKEN"
         val APP_COMMANDS = setOf(
-            COMMAND_STATUS, COMMAND_SIGN_IN_FOR_DEVELOPMENT, COMMAND_SIGN_OUT, COMMAND_PAIR_START, COMMAND_PAIR_POLL,
+            COMMAND_STATUS,
+            COMMAND_SIGN_IN_FOR_DEVELOPMENT,
+            COMMAND_SIGN_OUT,
+            COMMAND_PAIR_START,
+            COMMAND_PAIR_POLL,
+            COMMAND_ENVIRONMENT,
+            COMMAND_ACCESS_TOKEN,
         )
+        const val KEY_FORCE = "force"
         const val KEY_OK = "ok"
         const val KEY_MESSAGE = "message"
         const val KEY_SIGNED_IN = "signedIn"
