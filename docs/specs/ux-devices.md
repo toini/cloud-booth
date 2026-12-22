@@ -97,6 +97,8 @@ Cost: a new view and a seekable progress bar.
 ## Web app on these devices
 
 - **Phone (below 641px).** The top bar shows the wordmark alone, so "TRAKTOR" is not cut to "TRAK…".
+- **Tempo and EQ.** With the DJ engine on, "EQ · Tempo" in the player bar opens a panel above it, at most 320px wide.
+  The button is lit while anything is changed. Escape closes the panel.
 - **Spec-pinned.** At 800×1280, `sidebar-layout.spec.ts` pins the drawer below 1000px, the Preview and Columns
   buttons under 34px and the notice under 48px. Larger hit targets there need a spec change, so they are not made.
 - **Proposed.** Below 641px, the playlist table becomes two-line rows (title over artist, with length and play button).

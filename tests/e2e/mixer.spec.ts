@@ -106,6 +106,17 @@ test('the EQ kills a band, and the next track keeps the setting', async ({ page 
   await expect(toggle(page)).toHaveClass(/changed/);
 });
 
+test('the BPM follows the tempo while paused too', async ({ page }) => {
+  await start(page, 'on');
+  await toggle(page).click();
+  await expect(page.locator('[data-mixer-bpm]')).toHaveText('128.0 BPM');
+  await page.locator('.player-toggle.playing').click();
+  await expect(page.locator('.player-toggle.playing')).toHaveCount(0);
+  await page.waitForTimeout(500); // the last ticks
+  await slider(page, 'Tempo').fill('25');
+  await expect(page.locator('[data-mixer-bpm]')).toHaveText('131.2 BPM');
+});
+
 test('without the engine there are no tempo and EQ controls', async ({ page }) => {
   await start(page, 'off');
   await expect(page.locator('[data-continuous-play]')).toBeVisible();

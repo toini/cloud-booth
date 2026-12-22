@@ -186,6 +186,7 @@ export function resume() {
 /** The player's tempo, key lock and EQ, for every track: { tempo, keyLock, low, mid, high }, the bands in dB. */
 export function setMixer(m) {
     mixer = m;
+    last.tempo = m.tempo; // no tick says so while paused; during a fade the next one corrects it
     send({ type: 'mixer', ...m });
 }
 
