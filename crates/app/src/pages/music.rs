@@ -17,7 +17,7 @@ const SLOW_LOAD: Duration = Duration::from_secs(75);
 
 #[component]
 pub fn Music() -> Element {
-    use_hook(|| browser::set_title("Collection · Traktor"));
+    use_hook(|| browser::set_title("Collection · Cloud Booth"));
     let candidates = use_resource(|| async {
         // The sidebar already reports load failures; the picker is optional.
         collection::list_candidates().await.unwrap_or_default()

@@ -142,7 +142,7 @@ pub fn MainLayout(children: Element) -> Element {
                 "b-layout": "",
                 div { class: "sidebar-head", "b-layout": "",
                     a { class: "traktor-logo", href: "/music", "b-layout": "",
-                        h4 { "b-layout": "", "TRAKTOR" }
+                        h4 { "b-layout": "", "CLOUD BOOTH" }
                         small { "b-layout": "", "Google Drive" }
                     }
                     button {
@@ -202,7 +202,7 @@ pub fn MainLayout(children: Element) -> Element {
                     }
                     div { class: "top-row-brand", "b-layout": "",
                         // Only shown while the sidebar (and its wordmark) is out of view.
-                        a { class: "top-brand-logo", href: "/music", "b-layout": "", "TRAKTOR" }
+                        a { class: "top-brand-logo", href: "/music", "b-layout": "", "CLOUD BOOTH" }
                         span { class: "brand-text", "b-layout": "", "Music Collection" }
                     }
                     RemoteToggle {}

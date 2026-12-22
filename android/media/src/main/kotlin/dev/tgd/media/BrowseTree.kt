@@ -34,7 +34,7 @@ object BrowseTree {
     const val EXTRA_BPM = "dev.tgd.bpm"
     const val EXTRA_GRID_MS = "dev.tgd.grid_ms"
 
-    fun root(): MediaItem = folder(ROOT, "Traktor", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+    fun root(): MediaItem = folder(ROOT, "Cloud Booth", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
 
     private fun categories() = listOf(
         folder(SETS, "Sets", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),

@@ -209,7 +209,7 @@ main > article[b-layout] {
         margin-left: 0;
     }
 
-    /* A phone: the wordmark alone, so "TRAKTOR" is not cut to "TRAK…" next to the remote and cast buttons. */
+    /* A phone: the wordmark alone, so "CLOUD BOOTH" is not cut short next to the remote and cast buttons. */
     .brand-text[b-layout] {
         display: none;
     }

@@ -84,6 +84,7 @@ How the tests run:
 | System font size | – | none | none | none | – |
 | D-pad navigation and focus | – | – | – | none | – |
 | Layout on this screen size | `sidebar-layout`, `header-layout`, `device-screenshots`, `screenshots` | none | none | none | none |
+| Calls itself Cloud Booth: header, drawer, sign-in page, page titles | `app-name` | none | none | none | none |
 
 ## Discover and crates
 
