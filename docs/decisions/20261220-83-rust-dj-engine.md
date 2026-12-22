@@ -209,3 +209,13 @@ Toni picked the full set (gapless, crossfade, EQ, tempo with key lock, beat-matc
 
   These come before the engine path becomes the default.
 
+
+## Amendment 2026-12-22: the incoming track is the current one from a fade's first frame
+
+A beat-matched preview of real tracks in prod cut its crossfade off after about a second. The engine still called the outgoing track
+current during a fade, so the app, which had moved on, did not recognise the deck that already played and loaded the file again.
+
+- **`Engine::current()` is the incoming track from the first frame of a fade,** as `Started` already said. `position`, `seek` and
+  `set_end` follow it: a seek during a fade ends the outgoing track at once and moves the incoming one. This holds on Android too.
+- **Turning Continuous off, or leaving gig preview, plans the queue again,** so the engine does not hand over by itself to a track the
+  app no longer moves on to.
