@@ -56,6 +56,7 @@ fn App() -> Element {
     let route = use_signal(router::current);
     let discover = use_signal(|| 0_u64);
     let crates = use_signal(|| 0_u64);
+    let spotify = use_signal(|| 0_u64);
     use_hook(move || {
         notify::install(notify::Revisions {
             errors,
@@ -66,6 +67,7 @@ fn App() -> Element {
             route,
             discover,
             crates,
+            spotify,
         });
         router::install();
     });
@@ -133,6 +135,12 @@ fn App() -> Element {
             tab,
         } => rsx! {
             pages::crate_page::CratePage { genre, crate_id, tab }
+        },
+        Page::Spotify => rsx! {
+            pages::spotify::Connection {}
+        },
+        Page::SpotifyList(key) => rsx! {
+            pages::spotify::List { key: "{key}", list: key }
         },
         Page::NotFound => rsx! {
             p { class: "state-message", "Sorry, nothing found." }

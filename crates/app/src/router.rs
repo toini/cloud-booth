@@ -36,6 +36,10 @@ pub enum Page {
         crate_id: String,
         tab: Option<String>,
     },
+    /// `/spotify`: the connection.
+    Spotify,
+    /// `/spotify/liked` and `/spotify/playlist/{Id}`: `liked`, or the playlist's id.
+    SpotifyList(String),
     NotFound,
 }
 
@@ -51,6 +55,21 @@ pub fn parse(path: &str) -> Page {
     }
     if lower == "/music" {
         return Page::Music;
+    }
+    if lower == "/spotify" {
+        return Page::Spotify;
+    }
+    if lower == "/spotify/liked" {
+        return Page::SpotifyList("liked".to_owned());
+    }
+    if lower.starts_with("/spotify/playlist/") {
+        // Spotify's ids are case-sensitive.
+        let id = &path["/spotify/playlist/".len()..];
+        return if tgd_core::spotify::is_id(id) {
+            Page::SpotifyList(id.to_owned())
+        } else {
+            Page::NotFound
+        };
     }
     if let Some(uuid) = lower
         .strip_prefix("/playlist/")
@@ -416,6 +435,16 @@ mod tests {
                 tab: Some("tracks".into())
             }
         );
+        assert_eq!(parse("/spotify?x=1"), Page::Spotify);
+        assert_eq!(
+            parse("/spotify/liked"),
+            Page::SpotifyList("liked".to_owned())
+        );
+        assert_eq!(
+            parse("/spotify/playlist/aBc1"),
+            Page::SpotifyList("aBc1".to_owned())
+        );
+        assert_eq!(parse("/spotify/playlist/a/b"), Page::NotFound);
         assert_eq!(parse("/nope"), Page::NotFound);
     }
 

@@ -40,6 +40,18 @@ pairing and the status.
 - **After approval** the device leaves the page at its next poll, before the collection is downloaded. `/music` says
   "Loading your collection…" until it is there.
 
+## Spotify
+
+Only when the server has a Spotify client ([ADR 20261222-46](../decisions/20261222-46-spotify-playlists.md)); never on the TV or in the car.
+
+- **Sidebar:** a section of its own under the collection's status, headed by Spotify's logo (green, on a black plate, 88px wide): "Connect
+  Spotify", or liked tracks, the playlists (the first 500) and "Spotify connection".
+- **`/spotify`:** what connecting gives and does not give, the terms, then "Accept and connect" and "Continue to Spotify", which opens a
+  browser tab. The page waits and notices the result. Connected, it shows how long the connection lasts and "Disconnect Spotify".
+- **`/spotify/liked`, `/spotify/playlist/{id}`:** the logo, the name, "OPEN SPOTIFY", and rows with "PLAY ON SPOTIFY" in place of a play
+  button. A row with no link says why. Below 641px the album and the time are left out. Longer lists have "Load more".
+- **Wording and logo follow Spotify's guidelines:** those two button texts as they are, the logo unaltered, never in a scheme's colours.
+
 ## Google TV (10-foot)
 
 Built:

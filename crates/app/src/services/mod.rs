@@ -23,3 +23,4 @@ pub mod memory;
 pub mod player;
 pub mod remote;
 pub mod remote_bridge;
+pub mod spotify;

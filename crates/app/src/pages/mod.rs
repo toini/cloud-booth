@@ -6,3 +6,4 @@ pub mod home;
 pub mod login;
 pub mod music;
 pub mod playlist;
+pub mod spotify;
