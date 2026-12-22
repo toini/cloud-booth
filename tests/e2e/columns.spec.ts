@@ -329,3 +329,24 @@ test.describe('the title column', () => {
     await expect.poll(() => widthOf(page, 'title')).toBe(150);
   });
 });
+
+// The Android app's TV styles (shared.css), on the same page: its round buttons are 48px, the web's 30px.
+test('on the TV the play button and its focus ring fit their cell', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 540 });
+  await mockDrive(page);
+  await seedToken(page);
+  await openPlaylist(page, PSYTECH_UUID, 4);
+  await page.addStyleTag({ path: '../../crates/app/src/android/shared.css' });
+  await page.evaluate(() => document.body.classList.add('cb-shared', 'tv'));
+
+  const button = page.locator('#playlist-table .play-button').first();
+  await button.focus();
+  // Room on each side between the scaled button and what the cell clips to; the ring is 3px.
+  const room = () => button.evaluate((el) => {
+    const [b, cell] = [el.getBoundingClientRect(), el.closest('td')!];
+    const c = cell.getBoundingClientRect();
+    return Math.min(b.left - c.left, c.left + cell.clientLeft + cell.clientWidth - b.right);
+  });
+  expect((await button.boundingBox())!.width).toBeGreaterThanOrEqual(48);
+  await expect.poll(room).toBeGreaterThanOrEqual(3);
+});
