@@ -3,7 +3,8 @@
 //!
 //! While casting there is no media element to follow: only peaks already in
 //! the cache are drawn ("this browser never fetches the audio while casting"),
-//! and the cursor follows the TV's position ticks.
+//! and the cursor follows the TV's position ticks. While the DJ engine plays
+//! there is none either; the cursor follows the engine's position.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -261,14 +262,13 @@ async fn mount(
     mut view: Signal<View>,
 ) -> bool {
     let result: Result<(), String> = async {
+        // No element either while the DJ engine plays (player.js, ADR 20261220-83 §4): the cursor then follows
+        // the engine's `player:time` events and a click seeks through the player, as while casting.
         let media = if casting {
             JsValue::NULL
         } else {
             player::media_element()
         };
-        if !casting && (media.is_null() || media.is_undefined()) {
-            return Err("no media element to attach to".to_owned());
-        }
         let container = container().ok_or_else(|| "no waveform container".to_owned())?;
         let markers = to_js(&markers_for(file.track.as_ref()));
         let range = range.map_or(JsValue::NULL, |r| {

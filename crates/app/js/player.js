@@ -8,6 +8,7 @@
 // ignored until it becomes the active one, and it never plays while spare.
 
 import * as cache from './prefetch.js';
+import * as dj from './dj/engine.js';
 
 let audio = null;   // the active element
 let spare = null;   // the other one: empty, or primed with the next track
@@ -70,16 +71,21 @@ const report = (state) => dotnet?.invokeMethodAsync('OnPlaybackStateChanged', st
 let lastWholeSecond = -1;
 const reportProgress = (force) => {
     if (!audio) return;
-    const t = Math.floor(audio.currentTime);
+    const engine = backend === 'engine';
+    const now = engine ? engineTime : audio.currentTime;
+    const t = Math.floor(now);
     if (!force && t === lastWholeSecond) return;
     lastWholeSecond = t;
-    dotnet?.invokeMethodAsync('OnProgress', audio.currentTime, audio.duration || 0);
+    dotnet?.invokeMethodAsync('OnProgress', now, engine ? engineDuration : audio.duration || 0);
 };
 
 export function init(dotNetRef) {
     dotnet = dotNetRef;
     audio = wire(new Audio());
     spare = wire(new Audio());
+    dj.subscribe(onEngine);
+    // Compiled and started ahead, so the first play does not wait for it.
+    if (engineEnabled()) dj.start();
 
     cache.subscribe(onCacheChanged);
     addEventListener('online', () => { if (reconnect) fireReconnect(); });
@@ -158,6 +164,8 @@ function discardPrimed() {
 
 /** Primes the next track when it is ready to be (see above), unless it already is. */
 function primeIfDue() {
+    // The engine queues the next track itself (syncQueue).
+    if (backend === 'engine') return;
     const t = primeTarget;
     if (!t || !audio || t.id === currentId || !primingEnabled()) return;
     if (primed?.id === t.id && primed.start === t.start) return;
@@ -230,7 +238,7 @@ function announceTrack() {
  */
 export function whenPlayable(signal) {
     return new Promise((resolve, reject) => {
-        if (!audio || !currentId || audio.readyState >= 3) { resolve(); return; }
+        if (!audio || !currentId || backend === 'engine' || audio.readyState >= 3) { resolve(); return; }
         if (signal?.aborted) { reject(new DOMException('aborted', 'AbortError')); return; }
         const el = audio;
         const cleanup = () => {
@@ -270,6 +278,9 @@ function sourceFor(fileId, streamUrl) {
 export function plan(current, next) {
     nextId = next?.id ?? null;
     plannedCurrent = current?.id ?? null;
+    for (const t of [current, next]) if (t?.id) gridOf.set(t.id, { bpm: t.bpm ?? null, gridMs: t.gridMs ?? null });
+    nextPlan = next?.id && next.url ? next : null;
+    if (backend === 'engine') syncQueue();
     // `stream` marks a store stream (Discover): its CDN sends no CORS headers, so
     // it can never be downloaded whole. It is played and primed by src only.
     cache.setPlan([current, next].filter((x) => x && !x.stream).map(({ id, bytes }) => ({ id, bytes })));
@@ -288,6 +299,8 @@ export function plan(current, next) {
  * the same play state. After this a dropped connection cannot touch it.
  */
 function swapToCache() {
+    // The engine reads the stream it opened; the element is empty.
+    if (backend === 'engine') return;
     if (!audio || !currentId || source === 'cache' || stalled || cacheFailed.has(currentId)) return;
     const local = cache.objectUrl(currentId);
     if (!local) return;
@@ -424,7 +437,7 @@ let retriedStream = false;
 
 /** Loads the same URL again at `at`. The preview bound (endAt) is left alone. */
 function reload(at, play, keepReconnect) {
-    if (!audio || !currentUrl) return;
+    if (!audio || !currentUrl || backend === 'engine') return;
     if (!keepReconnect) clearReconnect();
     pendingStart = at > 0 ? at : null;
     wantPlaying = play;
@@ -499,6 +512,15 @@ async function onError() {
  */
 export function resume() {
     if (!stalled) return false;
+    if (backend === 'engine') {
+        stalled = null;
+        retriedAuth = false;
+        wantPlaying = true;
+        dj.retry();
+        dj.resume();
+        report('playing');
+        return true;
+    }
     const { at } = stalled;
     stalled = null;
     retriedAuth = false;
@@ -514,6 +536,10 @@ export function resume() {
  */
 export async function play(fileId, url, startAt, stopAt, rebound) {
     if (!audio) return;
+    if (engineEligible(fileId, url) && (currentId !== fileId || backend === 'engine')) {
+        return playEngine(fileId, url, startAt, stopAt, rebound);
+    }
+    leaveEngine();
     if (currentId !== fileId) {
         const primedNow = takePrimed(fileId, startAt > 0 ? startAt : 0);
         pendingStart = primedNow || !(startAt > 0) ? null : startAt;
@@ -578,6 +604,8 @@ function playFailed(e, gen) {
  */
 export function cue(fileId, url, position) {
     if (!audio) return;
+    if (engineEligible(fileId, url)) { cueEngine(fileId, url, position); return; }
+    leaveEngine();
     // No preview bound: a restored track plays on to its natural end.
     endAt = null;
     pendingStart = position > 0 ? position : null;
@@ -599,6 +627,12 @@ export function cue(fileId, url, position) {
 }
 
 export function pause() {
+    if (backend === 'engine') {
+        wantPlaying = false;
+        dj.pause();
+        report('paused');
+        return;
+    }
     wantPlaying = false;
     // A pending reconnect stays, so play continues from its position; the
     // "buffering" sign goes, since nothing is waiting for data any more.
@@ -610,6 +644,7 @@ export function pause() {
 
 export function stop() {
     if (!audio) return;
+    leaveEngine();
     generation++;
     audio.pause();
     audio.removeAttribute('src');
@@ -636,19 +671,32 @@ export function stop() {
 /** Arms or clears the preview end for the loaded file. */
 export function setBounds(stopAt) {
     endAt = stopAt ?? null;
+    if (backend === 'engine') dj.setEnd(endAt);
 }
 
 export function seek(seconds) {
     if (!audio || !isFinite(seconds)) return;
+    if (backend === 'engine') {
+        if (endAt != null && seconds > endAt) { endAt = null; dj.setEnd(null); }
+        dj.seek(seconds);
+        engineTime = Math.max(0, seconds);
+        reportProgress(true);
+        return;
+    }
     audio.currentTime = Math.max(0, seconds);
 }
 
-/** The one audio element, so WaveSurfer can attach to it instead of loading its own. */
+/**
+ * The one audio element, so WaveSurfer can attach to it instead of loading its
+ * own. None while the DJ engine plays: the waveform then follows the
+ * `player:time` events and seeks through the app, as it does for Cast.
+ */
 export function element() {
-    return audio;
+    return backend === 'engine' ? null : audio;
 }
 
 export function position() {
+    if (backend === 'engine') return { current: engineTime, duration: engineDuration };
     return audio ? { current: audio.currentTime, duration: audio.duration || 0 } : null;
 }
 
@@ -683,4 +731,245 @@ function markPlaying() {
 /** The last few track-to-track gaps, newest last. */
 export function gaps() {
     return transitions.slice();
+}
+
+/* ---------- the DJ engine (ADR 20261220-83 §4) ---------- */
+
+// Drive tracks play through the Rust engine (dj/engine.js) when
+// localStorage 'player:engine' is 'on': sample-exact gapless hand-overs, and
+// beat-matched or crossfaded ones in gig preview. Store streams (no CORS) and
+// anything the engine cannot open stay on <audio>, with no error shown.
+let backend = 'audio';          // what plays the loaded track: 'audio' | 'engine'
+let engineTime = 0;             // the engine's position for the loaded track
+let engineDuration = 0;
+let engineBroken = false;       // the engine failed to start: <audio> from now on
+const engineFailed = new Set(); // files the engine could not open
+const gridOf = new Map();       // fileId -> { bpm, gridMs }, from plan()
+let nextPlan = null;            // plan()'s next track
+
+function engineEnabled() {
+    try { return localStorage.getItem('player:engine') === 'on'; } catch { return false; }
+}
+
+function engineEligible(fileId, url) {
+    return engineEnabled() && !engineBroken && !engineFailed.has(fileId)
+        && typeof url === 'string' && url.startsWith('/api/proxy/drive/');
+}
+
+/**
+ * Starts the engine if it has not been. When it cannot start, the player stays
+ * on <audio> from then on and `fallback` replays the request there.
+ */
+async function engineStarted(fallback) {
+    if (await dj.start()) return true;
+    engineBroken = true;
+    leaveEngine();
+    currentId = null;
+    fallback();
+    return false;
+}
+
+/** Hands the player back to <audio>: the engine stops. */
+function leaveEngine() {
+    if (backend !== 'engine') return;
+    backend = 'audio';
+    dj.stop();
+    dispatchEvent(new CustomEvent('player:element', { detail: audio }));
+}
+
+/** Empties the <audio> elements before the engine plays. */
+function silenceElements() {
+    generation++;
+    audio.pause();
+    if (audio.getAttribute('src') != null) { audio.removeAttribute('src'); audio.load(); }
+    discardPrimed();
+}
+
+function engineInfo(fileId, url, start, end) {
+    const blob = cacheFailed.has(fileId) ? null : cache.blob(fileId);
+    source = blob ? 'cache' : 'stream';
+    return { url, blob, start: start > 0 ? start : 0, end: end ?? null, ...(gridOf.get(fileId) ?? {}) };
+}
+
+/** Queues plan()'s next track in the engine when the player moves on to it by itself. */
+function syncQueue() {
+    const n = nextPlan;
+    if (n && n.auto && !n.stream && n.id !== currentId && engineEligible(n.id, n.url)) {
+        dj.queue(n.id, engineInfo(n.id, n.url, n.start ?? 0, n.end ?? null), !!n.mix).catch(() => {});
+    } else {
+        dj.clearQueue();
+    }
+}
+
+function enterEngine(fileId, url) {
+    if (backend !== 'engine') silenceElements();
+    else generation++;
+    backend = 'engine';
+    currentId = fileId;
+    currentUrl = url;
+    engineTime = 0;
+    engineDuration = 0;
+    stalled = null;
+    retriedAuth = false;
+    settleNetwork();
+    announceTrack();
+}
+
+async function playEngine(fileId, url, startAt, stopAt, rebound) {
+    const now = dj.now();
+    if (currentId !== fileId && now?.fileId === fileId && backend === 'engine') {
+        // The engine already moved on to it (a hand-over): take it as it plays.
+        currentId = fileId;
+        currentUrl = url;
+        endAt = stopAt ?? null;
+        stalled = null;
+        announceTrack();
+        wantPlaying = true;
+        lastWholeSecond = -1;
+        report('playing');
+        reportProgress(true);
+        reportBuffer(true);
+        syncQueue();
+        return;
+    }
+    if (currentId !== fileId) {
+        // Before anything awaits, so the waveform mounting meanwhile finds no element to follow.
+        enterEngine(fileId, url);
+        endAt = stopAt ?? null;
+        wantPlaying = true;
+        report('loading');
+        reportBuffer(true);
+        const gen = generation;
+        if (!(await engineStarted(() => play(fileId, url, startAt, stopAt, rebound)))) return;
+        if (gen !== generation) return;
+        try {
+            await dj.load(fileId, engineInfo(fileId, url, startAt ?? 0, endAt), true);
+        } catch (e) {
+            if (gen === generation) engineLoadFailed(fileId, url, startAt, stopAt, e);
+            return;
+        }
+        if (gen !== generation) return;
+        engineTime = startAt > 0 ? startAt : 0;
+        report('playing');
+        syncQueue();
+        return;
+    }
+    if (stalled) { resume(); return; }
+    if (rebound) {
+        endAt = stopAt ?? null;
+        dj.setEnd(endAt);
+        if (startAt != null) dj.seek(Math.max(0, startAt));
+    }
+    wantPlaying = true;
+    dj.resume();
+    report('playing');
+}
+
+function cueEngine(fileId, url, position) {
+    enterEngine(fileId, url);
+    endAt = null;
+    wantPlaying = false;
+    reportBuffer(true);
+    const gen = generation;
+    engineStarted(() => cue(fileId, url, position)).then((ok) => {
+        if (!ok || gen !== generation) return null;
+        return dj.load(fileId, engineInfo(fileId, url, position, null), false);
+    }).then((id) => {
+        if (id == null) return;
+        if (gen !== generation) return;
+        engineTime = position > 0 ? position : 0;
+        report('paused');
+        reportProgress(true);
+    }, (e) => { if (gen === generation) engineLoadFailed(fileId, url, position, null, e, true); });
+}
+
+/**
+ * The engine could not open the file. An expired session is renewed as on
+ * <audio>; anything else (a format it does not decode, a dead network) falls
+ * back to <audio> for this file, which knows how to report and reconnect.
+ */
+async function engineLoadFailed(fileId, url, startAt, stopAt, e, cueOnly) {
+    if (e?.status === 401 || e?.status === 403) {
+        const gen = generation;
+        if (!retriedAuth) {
+            retriedAuth = true;
+            const token = await (window.authRefreshToken?.() ?? Promise.resolve(null));
+            if (gen !== generation) return;
+            if (token) {
+                currentId = null;
+                if (cueOnly) cue(fileId, url, startAt);
+                else play(fileId, url, startAt, stopAt, false);
+                return;
+            }
+        }
+        stalled = { at: startAt ?? 0, wasPlaying: !cueOnly };
+        wantPlaying = false;
+        report('unauthorized');
+        return;
+    }
+    console.warn('DJ engine could not open', fileId, e?.message ?? e);
+    engineFailed.add(fileId);
+    leaveEngine();
+    currentId = null;
+    if (cueOnly) cue(fileId, url, startAt);
+    else play(fileId, url, startAt, stopAt, false);
+}
+
+function onEngine(ev) {
+    if (backend !== 'engine') return;
+    switch (ev.type) {
+        case 'tick':
+            if (ev.fileId !== currentId) return;
+            engineTime = ev.position;
+            if (ev.duration) engineDuration = ev.duration;
+            dispatchEvent(new CustomEvent('player:time', { detail: engineTime }));
+            reportProgress(false);
+            if (net === 'buffering') setNet('');
+            break;
+        case 'handover': {
+            if (ev.from !== currentId) return;
+            transitions.push({ from: ev.from, to: ev.to, gapMs: ev.gapMs, primed: true, at: 0, kind: ev.kind, engine: true });
+            if (transitions.length > 20) transitions.shift();
+            // The app moves on as it would at the end, and its play() of the
+            // next file takes the deck that already plays.
+            report(endAt != null ? 'previewEnd' : 'ended');
+            break;
+        }
+        case 'ended':
+            if (ev.fileId !== currentId) return;
+            wantPlaying = false;
+            report(endAt != null ? 'previewEnd' : 'ended');
+            break;
+        case 'starved':
+            if (ev.fileId === currentId && wantPlaying) setNet('buffering');
+            break;
+        case 'net':
+            if (ev.fileId === currentId) setNet(ev.state);
+            break;
+        case 'failed':
+            if (ev.fileId !== currentId) return;
+            if (ev.status === 401 || ev.status === 403) { engineAuthFailed(); return; }
+            report('error');
+            break;
+    }
+}
+
+/** A read failed with an expired session mid-track: renew once, else wait for a sign-in. */
+async function engineAuthFailed() {
+    const gen = generation;
+    if (!retriedAuth) {
+        retriedAuth = true;
+        const token = await (window.authRefreshToken?.() ?? Promise.resolve(null));
+        if (gen !== generation) return;
+        if (token) { dj.retry(); return; }
+    }
+    stalled = { at: engineTime, wasPlaying: wantPlaying };
+    wantPlaying = false;
+    dj.pause();
+    report('unauthorized');
+}
+
+/** What the engine does now, for tests and diagnostics. */
+export function engineState() {
+    return { backend, enabled: engineEnabled(), broken: engineBroken, failed: [...engineFailed], ...dj.debug() };
 }

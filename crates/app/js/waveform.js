@@ -507,6 +507,13 @@ addEventListener('player:element', (e) => {
     try { ws.setMediaElement(e.detail); } catch { /* torn down meanwhile */ }
 });
 
+// While the DJ engine plays there is no element to follow: the cursor follows
+// the engine's position instead, as it follows the TV's while casting.
+addEventListener('player:time', (e) => {
+    if (!ws || followsPlayer) return;
+    try { ws.setTime(e.detail); } catch { /* not ready yet */ }
+});
+
 function labelElement(marker, index) {
     const el = document.createElement('span');
     el.textContent = marker.label ?? '';

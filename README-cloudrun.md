@@ -18,7 +18,8 @@ proxies and the remote WebSocket hub, on port 8080. There is no nginx.
 - Google Cloud project with **billing enabled** and the Cloud Build API on
 - [gcloud CLI](https://cloud.google.com/sdk/docs/install), authenticated as the account that owns `traktor-toni-2025`
   (pass `--account` when it is not the active one)
-- `dx` (dioxus-cli 0.7) and the `wasm32-unknown-unknown` target, for the web build. No local Docker is needed.
+- `dx` (dioxus-cli 0.7), the `wasm32-unknown-unknown` target and the `wasm-bindgen` CLI at the version in `Cargo.lock`
+  (`cargo install wasm-bindgen-cli --version 0.2.130`, for the DJ engine's `crates/dj-web`), for the web build. No local Docker is needed.
 
 ## 2. Build
 
@@ -47,7 +48,8 @@ gcloud run deploy traktor-google-drive --project traktor-toni-2025 --region euro
 
 Smoke-test the tagged URL the command prints (`https://rust---traktor-google-drive-mulgdizrhq-lz.a.run.app`): `/`,
 `/privacy`, `/api/auth/config` (`{"codeFlow":true}`), `POST /api/auth/device/code` with `{}` (400, not 404 or 405),
-`/api/discover/status` without a token (401), and the app booting to its sign-in screen. Google sign-in only works on
+`/api/discover/status` without a token (401), `/dj/tgd_dj_web_bg.wasm` (200, `application/wasm`: the DJ engine), and the app booting to
+its sign-in screen. Google sign-in only works on
 origins authorized for the OAuth client (GCP project `gdrive-toni-268419`), so test sign-in on the main URL after the move.
 
 Then move traffic, and keep the previous revision's name for rollback:

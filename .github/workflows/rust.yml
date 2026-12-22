@@ -18,6 +18,8 @@ env:
   # Pinned so a new stable's lints don't turn -D warnings red on their own; bump on purpose.
   RUST_TOOLCHAIN: "1.99.0"
   DIOXUS_CLI: "0.7.12"
+  # The CLI build-web.sh runs for crates/dj-web; it must match the wasm-bindgen crate pinned in Cargo.lock.
+  WASM_BINDGEN: "0.2.130"
   CARGO_NDK: "4.1.2"
   NDK_VERSION: "28.2.13676358"
   CARGO_TERM_COLOR: always
@@ -42,8 +44,8 @@ jobs:
       - run: cargo fmt --all --check
       - name: clippy (host)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: clippy (crates/app, web)
-        run: cargo clippy -p app --target wasm32-unknown-unknown --locked -- -D warnings
+      - name: clippy (crates/app and crates/dj-web, web)
+        run: cargo clippy -p app -p tgd-dj-web --target wasm32-unknown-unknown --locked -- -D warnings
       - name: clippy (crates/app, Android)
         run: cargo clippy -p app --target aarch64-linux-android --no-default-features --features mobile --locked -- -D warnings
       - run: cargo test --workspace --locked
@@ -66,7 +68,7 @@ jobs:
           cache-on-failure: true
       - uses: taiki-e/install-action@v2
         with:
-          tool: dioxus-cli@${{ env.DIOXUS_CLI }}
+          tool: dioxus-cli@${{ env.DIOXUS_CLI }},wasm-bindgen-cli@${{ env.WASM_BINDGEN }}
       # dx downloads wasm-bindgen and wasm-opt on first use.
       - uses: actions/cache@v4
         with:

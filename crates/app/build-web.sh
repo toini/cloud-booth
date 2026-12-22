@@ -18,3 +18,12 @@ case "$profile" in
     *) echo "usage: $0 [release|debug]" >&2; exit 2 ;;
 esac
 cp -R crates/app/js/. "target/dx/app/$profile/web/public/"
+
+# The DJ engine (crates/dj-web) for js/dj: one WASM module, run by the decode
+# worker and the audio worklet. Always release: the engine renders on the audio
+# thread, where unoptimised WSOLA would glitch. Needs the wasm-bindgen CLI at
+# the version Cargo.lock pins (CI installs it).
+cargo build --package tgd-dj-web --target wasm32-unknown-unknown --release --locked
+wasm-bindgen --target web --no-typescript \
+    --out-dir "target/dx/app/$profile/web/public/dj" \
+    target/wasm32-unknown-unknown/release/tgd_dj_web.wasm
