@@ -14,11 +14,12 @@ async function captureSession(page: Page) {
   await page.addInitScript(() => {
     const w = window as any;
     w.__media = { handlers: {}, position: null };
-    const s = navigator.mediaSession;
-    const set = s.setActionHandler.bind(s);
-    s.setActionHandler = (action: any, handler: any) => { w.__media.handlers[action] = handler; set(action, handler); };
-    const pos = s.setPositionState.bind(s);
-    s.setPositionState = (p: any) => { w.__media.position = p; pos(p); };
+    // On the prototype: WebKit does not keep a patch on the instance.
+    const s = MediaSession.prototype as any;
+    const set = s.setActionHandler;
+    s.setActionHandler = function (action: any, handler: any) { w.__media.handlers[action] = handler; return set.call(this, action, handler); };
+    const pos = s.setPositionState;
+    s.setPositionState = function (p: any) { w.__media.position = p; return pos.call(this, p); };
   });
 }
 const press = (page: Page, action: string, details = {}) =>
