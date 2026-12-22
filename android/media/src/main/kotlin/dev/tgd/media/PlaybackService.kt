@@ -313,9 +313,8 @@ class PlaybackService : MediaLibraryService() {
                     if (server.isEmpty() || token.isEmpty()) return reply.fail("Server URL and token are both needed.")
                     repo.credentials.signInForDevelopment(server, token, drive.ifEmpty { null })
                     repo.reset()
-                    val library = repo.loadLibrary(force = true)
                     signInChanged()
-                    reply.putString(KEY_MESSAGE, "Signed in: ${library.sets.size} sets, ${library.playableTrackCount} playable tracks.")
+                    reply.putString(KEY_MESSAGE, "Signed in.")
                 }
                 COMMAND_PAIR_START -> {
                     val server = args.getString(KEY_SERVER).orEmpty().trim().ifEmpty { TgdRepository.PROD_SERVER }

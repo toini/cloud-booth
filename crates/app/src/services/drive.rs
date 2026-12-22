@@ -3,10 +3,11 @@
 //!
 //! Every audio file and folder in Drive, by name, is held in memory and kept in
 //! IndexedDB between visits, so switching playlists makes no Drive call at all.
-//! It is built once with a paged files.list; afterwards each load asks Drive's
+//! It is built once with a paged files.list, in parts by date; afterwards each load asks Drive's
 //! change feed what happened since the stored page token. The stored index is
 //! rebuilt when it belongs to another account, is older than a week, or its
-//! format changes. Without the index, names are looked up 40 per files.list.
+//! format changes. While it is being built, or without it, names are looked up
+//! 40 per files.list.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
