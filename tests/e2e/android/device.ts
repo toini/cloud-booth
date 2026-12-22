@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { chromium, type Browser, type Page } from '@playwright/test';
+import { chromium, expect, type Browser, type Page } from '@playwright/test';
 
 const run = promisify(execFile);
 
@@ -20,6 +20,9 @@ export interface Output {
   frames: number;
   power: number[];
 }
+
+/** android.media.session.PlaybackState's constants. */
+const STATES = ['NONE', 'STOPPED', 'PAUSED', 'PLAYING', 'FAST_FORWARDING', 'REWINDING', 'BUFFERING', 'ERROR'];
 
 /**
  * One Android emulator, driven through adb, with the app's WebView as a Playwright page over its DevTools socket.
@@ -52,7 +55,11 @@ export class Device {
   /** A fresh install's state: no sign-in, no cache, and an empty log. */
   async reset(): Promise<void> {
     await this.detach();
+    await this.adb('logcat', '-b', 'all', '-c');
     await this.shell(`pm clear --user current ${this.app}`);
+    // `pm clear` answers before it is done: a last force-stop follows, which would kill an app started right away.
+    const stopped = new RegExp(`Force stopping ${this.app} .*: clearApplicationUserData`);
+    await expect.poll(async () => stopped.test(await this.adb('logcat', '-d').catch(() => '')), { message: 'the data is cleared' }).toBe(true);
     await this.adb('logcat', '-b', 'all', '-c');
   }
 
@@ -108,10 +115,11 @@ export class Device {
     const at = dump.indexOf(`package=${this.app}\n`);
     if (at < 0) return null;
     const block = dump.slice(at, at + 3000);
-    const state = /state=PlaybackState \{state=([A-Z_]+)\(\d+\), position=(-?\d+)/.exec(block);
+    // `PLAYING(3)`, or on Android 13 the number alone.
+    const state = /state=PlaybackState \{state=(?:[A-Z_]+\()?(\d+)\)?, position=(-?\d+)/.exec(block);
     if (!state) return null;
     const title = /description=(.*)/.exec(block)?.[1].split(', ')[0] ?? '';
-    return { state: state[1], positionMs: Number(state[2]), title };
+    return { state: STATES[Number(state[1])] ?? state[1], positionMs: Number(state[2]), title };
   }
 
   /** The mixer's view of the app's active AudioTrack, or null when none is playing. */
