@@ -64,6 +64,7 @@ class PlaybackService : MediaLibraryService() {
         (signInIntent() ?: launchIntent())?.let(builder::setSessionActivity)
         session = builder.build()
         running = this
+        repo.onLibraryChanged = ::signInChanged
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
@@ -312,9 +313,8 @@ class PlaybackService : MediaLibraryService() {
                     if (server.isEmpty() || token.isEmpty()) return reply.fail("Server URL and token are both needed.")
                     repo.credentials.signInForDevelopment(server, token, drive.ifEmpty { null })
                     repo.reset()
-                    val library = repo.loadLibrary(force = true)
                     signInChanged()
-                    reply.putString(KEY_MESSAGE, "Signed in: ${library.sets.size} sets, ${library.playableTrackCount} playable tracks.")
+                    reply.putString(KEY_MESSAGE, "Signed in.")
                 }
                 COMMAND_PAIR_START -> {
                     val server = args.getString(KEY_SERVER).orEmpty().trim().ifEmpty { TgdRepository.PROD_SERVER }
@@ -423,7 +423,7 @@ class PlaybackService : MediaLibraryService() {
             }
         }
 
-        /** After a sign-in or sign-out: browsers showing the tree (the car) load it again. */
+        /** After a sign-in, a sign-out or a changed library: browsers showing the tree (the car) load it again. */
         fun signInChanged() {
             val service = running ?: return
             service.mainExecutor.execute {

@@ -17,9 +17,10 @@ let node = null;
 let worker = null;
 
 let nextId = 1;
-const tracks = new Map();   // engine id -> { fileId, rate, duration, info }
+const tracks = new Map();   // engine id -> { fileId, rate, duration, info, mix }
 const opening = new Map();  // engine id -> { resolve, reject }
-let currentId = null;       // engine id of the track loaded with load()
+let currentId = null;       // engine id of the track that plays: loaded with load(), or handed over to
+let fadingOut = null;       // engine id of a fade's outgoing track, until it ends
 let queued = null;          // { id, info } waiting for the engine to take it (enqueue refused while fading)
 let ops = Promise.resolve();
 
@@ -115,6 +116,7 @@ export function load(fileId, info, play) {
         queued = null;
         const t = await open(fileId, info);
         for (const id of old) forget(id);
+        fadingOut = null;
         currentId = t.id;
         const track = tracks.get(t.id);
         send({ type: 'play', ...planOf(t.id, track, Math.max(0, info.start ?? 0)) });
@@ -131,11 +133,16 @@ export function load(fileId, info, play) {
 export function queue(fileId, info, mix) {
     return serial(async () => {
         if (currentId == null) return;
-        const same = [...tracks.entries()].find(([id, t]) => id !== currentId && t.fileId === fileId
-            && t.info.start === info.start && t.info.end === info.end);
+        const waiting = () => [...tracks.keys()].filter((id) => id !== currentId && id !== fadingOut);
+        const same = waiting().map((id) => tracks.get(id)).find((t) => t.fileId === fileId
+            && t.info.start === info.start && t.info.end === info.end && t.mix === mix);
         if (same) return;
         const t = await open(fileId, info);
         if (currentId == null) { forget(t.id); return; }
+        // The one it replaces goes, or asking for that one again would find it still here.
+        for (const id of waiting()) if (id !== t.id) forget(id);
+        const track = tracks.get(t.id);
+        if (track) track.mix = mix;
         queued = { id: t.id, mix };
         sendQueued();
     });
@@ -153,11 +160,9 @@ export function clearQueue() {
     return serial(async () => {
         queued = null;
         send({ type: 'clearNext' });
-        for (const id of [...tracks.keys()]) if (id !== currentId && !isPlaying(id)) forget(id);
+        for (const id of [...tracks.keys()]) if (id !== currentId && id !== fadingOut) forget(id);
     });
 }
-
-const isPlaying = (id) => last.current === id;
 
 export function pause() { send({ type: 'pause' }); }
 
@@ -179,6 +184,7 @@ export function stop() {
     if (node) send({ type: 'stop' });
     if (worker) for (const id of [...tracks.keys()]) forget(id);
     currentId = null;
+    fadingOut = null;
     last.current = null;
     last.positions.clear();
 }
@@ -269,8 +275,10 @@ function onTick(m) {
     for (const [code, id, to, kind, frame] of m.events) {
         if (code === 1) {
             if (id !== currentId && currentId != null && tracks.has(id)) {
-                const gap = ended.has(currentId) ? frame - ended.get(currentId) : 0;
-                handover(currentId, id, 'gapless', frame, rate, gap);
+                const from = currentId;
+                const gap = ended.has(from) ? frame - ended.get(from) : 0;
+                handover(from, id, 'gapless', frame, rate, gap);
+                if (ended.has(from)) forget(from);
             }
             listener({ type: 'started', fileId: fileOf(id) });
         } else if (code === 2) {
@@ -281,10 +289,14 @@ function onTick(m) {
                 currentId = null;
                 listener({ type: 'ended', fileId });
             }
+            if (id === fadingOut) fadingOut = null;
             if (id !== currentId) forget(id);
             if (queued) sendQueued();
         } else if (code === 3) {
-            if (to !== currentId) handover(id, to, KINDS[kind], frame, rate, 0);
+            if (to !== currentId) {
+                fadingOut = id;
+                handover(id, to, KINDS[kind], frame, rate, 0);
+            }
         } else if (code === 4) {
             listener({ type: 'starved', fileId: fileOf(id) });
         }

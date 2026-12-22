@@ -128,11 +128,18 @@ object BrowseTree {
 
     const val FILE_PREFIX = "file|"
 
-    /** A `file|<fileId>` item a controller sent, made playable; its metadata is the controller's own. */
+    /** The server's routes for store previews. */
+    const val PREVIEW_PATH = "/api/proxy/discover/"
+
+    /**
+     * A `file|<fileId>` item a controller sent, made playable; its metadata is the controller's own. A store preview's
+     * address carries the server's route for it in place of a file id ([TgdRepository.streamUrl] tells them apart).
+     */
     fun fileItem(requested: MediaItem): MediaItem? {
         val fileId = requested.mediaId.removePrefix(FILE_PREFIX).takeIf {
             requested.mediaId.startsWith(FILE_PREFIX) && it.isNotEmpty()
         } ?: return null
+        val preview = requested.requestMetadata.mediaUri?.toString()?.takeIf { it.startsWith(PREVIEW_PATH) }
         val metadata = requested.mediaMetadata.buildUpon()
             .setIsBrowsable(false)
             .setIsPlayable(true)
@@ -140,12 +147,12 @@ object BrowseTree {
             .build()
         return MediaItem.Builder()
             .setMediaId(requested.mediaId)
-            .setUri(TicketDataSource.uriFor(fileId))
+            .setUri(TicketDataSource.uriFor(preview ?: fileId))
             .setMediaMetadata(metadata)
             .build()
     }
 
-    /** The Drive file behind a queued item. */
+    /** The Drive file behind a queued item, or a store preview's route. */
     fun fileIdOf(item: MediaItem): String? =
         item.localConfiguration?.uri?.let(TicketDataSource::fileIdOf)
 

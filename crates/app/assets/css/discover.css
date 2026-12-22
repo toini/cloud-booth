@@ -3,6 +3,12 @@
 
 /* Sidebar --------------------------------------------------------------- */
 
+/* The start page's way in: the genres by name. */
+.discover-start { margin-top: 1.5rem; }
+.discover-start h2 { font-size: 1rem; margin-bottom: 0.6rem; }
+.discover-start-links { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; }
+.discover-start-links a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+
 .discover-nav {
     display: flex;
     align-items: center;
