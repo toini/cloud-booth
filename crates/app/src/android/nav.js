@@ -14,7 +14,8 @@
   // The closed sidebar keeps its size but is hidden: focusing something in it does nothing, and the D-pad is stuck.
   const visible = (el) => {
     const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 && !el.disabled && getComputedStyle(el).visibility === 'visible';
+    // A link in a closed folder has a size and counts as visible to CSS; only checkVisibility knows.
+    return r.width > 0 && r.height > 0 && !el.disabled && el.checkVisibility({ checkVisibilityCSS: true });
   };
 
   const centre = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
