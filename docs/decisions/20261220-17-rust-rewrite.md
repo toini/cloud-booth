@@ -233,6 +233,10 @@ and the Android build renders the web's own pages (`crate::App`).
   the player bar draws the cue markers, the preview range and the playhead in SVG, and a tap seeks. A WAV's peaks come from
   `tgd-core::peaks` over range reads, as `waveform.js` takes them over the network (80 windows of 32 KB, four at a time), and are kept in
   the seam's cache. Compressed files wait for the DJ engine's decoders.
+- **Bandcamp previews play in the media service** (added 2026-12-22). The page queues one as `file|<id>` with the server's preview route;
+  the service asks that route with its Bearer token, gets the CDN address, and the DJ engine reads it in ranges as it reads the cast
+  relay. The address is signed: it is never logged or kept. The server that knows Bearer on that route must be live before the app that
+  needs it.
 - **Sign-in on Android** is the `/login` page in `src/android/sign_in.rs`, styled as the web's login card: pairing from a signed-in
   browser (ADR 20261220-52, amendment 2026-12-21) with its code and QR code, plus the development sign-in in debug builds.
 

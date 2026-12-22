@@ -28,6 +28,9 @@ use crate::http::{Http, ReqwestHttp};
 
 uniffi::setup_scaffolding!();
 
+/// The server's routes for store previews.
+pub(crate) const PREVIEW_PATH: &str = "/api/proxy/discover/";
+
 /// A path segment as the server escapes it (`Uri.EscapeDataString`): all but `A-Z a-z 0-9 - _ . ~`.
 pub(crate) const URI_DATA: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
     .remove(b'-')
@@ -268,6 +271,11 @@ impl TgdClient {
         self.api()
             .mint(access_token, file_id, token_expires_at_ms)
             .map(Arc::new)
+    }
+
+    /// Where a store preview streams from; `path` is the server's preview route with its query.
+    pub fn preview_url(&self, access_token: &str, path: &str) -> Result<String, TgdError> {
+        self.api().preview_url(access_token, path)
     }
 }
 
@@ -520,6 +528,33 @@ mod tests {
                 .unwrap()
                 .contains("\"tokenExpiresAt\":1000")
         );
+    }
+
+    #[test]
+    fn a_preview_streams_from_the_address_the_server_names() {
+        let fake = Fake::new(|r| {
+            if r.url.contains("/bandcamp/1?") {
+                json(serde_json::json!({ "url": "https://cdn.example/stream?sig=x" }))
+            } else {
+                (401, vec![])
+            }
+        });
+        let c = client(&fake);
+        let path = "/api/proxy/discover/bandcamp/1?release=https%3A%2F%2Fa.bandcamp.com";
+        assert_eq!(
+            c.preview_url("at-1", path).unwrap(),
+            "https://cdn.example/stream?sig=x"
+        );
+        assert!(matches!(
+            c.preview_url("old", "/api/proxy/discover/bandcamp/2?release=x"),
+            Err(TgdError::Unauthorized)
+        ));
+        // The token goes to the server's own preview routes and nowhere else.
+        assert!(c.preview_url("at-1", "@evil.example/").is_err());
+        let seen = fake.seen.lock().unwrap();
+        assert_eq!(seen.len(), 2);
+        assert_eq!(seen[0].1, format!("http://10.0.2.2:8080{path}"));
+        assert_eq!(seen[0].2.as_deref(), Some("Bearer at-1"));
     }
 
     #[test]

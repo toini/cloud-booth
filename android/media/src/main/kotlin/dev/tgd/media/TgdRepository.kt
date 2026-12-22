@@ -203,8 +203,12 @@ class TgdRepository private constructor(context: Context) {
     /**
      * A cast-ticket stream URL for a Drive file (ADR 20261220-52 §5). Cached per file until shortly before
      * the ticket's own expiry; [fresh] mints a new one (after the relay answered `X-Cast-Ticket: no-token`).
+     * A store preview's route instead of an id gives the store's own address, asked for each time.
      */
     fun streamUrl(fileId: String, fresh: Boolean = false): String {
+        if (fileId.startsWith(BrowseTree.PREVIEW_PATH)) {
+            return withToken { token -> client().previewUrl(token, fileId) }
+        }
         val now = System.currentTimeMillis()
         if (!fresh) {
             synchronized(tickets) { tickets[fileId] }?.let { (url, expires) ->

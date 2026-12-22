@@ -283,6 +283,7 @@ mod native {
         #[allow(dead_code)]
         pub struct QueueItem {
             pub id: String,
+            pub preview: Option<String>,
             pub title: String,
             pub artist: String,
         }
@@ -302,6 +303,7 @@ mod native {
     }
 
     const FILE_PREFIX: &str = "file|";
+    const PREVIEW_PATH: &str = "/api/proxy/discover/";
 
     fn file_of(media_id: &str) -> Option<&str> {
         media_id
@@ -319,13 +321,19 @@ mod native {
         (seconds.max(0.0) * 1000.0).round() as i64
     }
 
+    /// The server's route for a store preview, which the service resolves itself; a Drive file needs only its id.
+    fn preview_of(url: &str) -> Option<String> {
+        url.starts_with(PREVIEW_PATH).then(|| url.to_owned())
+    }
+
     /// The title and artist the system shows, from what the player has loaded.
-    fn describe(file_id: &str) -> service::QueueItem {
+    fn describe(file_id: &str, url: &str) -> service::QueueItem {
         use crate::services::player;
         let file = player::current_file().filter(|f| f.drive_file_id == file_id);
         let track = file.as_ref().and_then(|f| f.track.clone());
         service::QueueItem {
             id: file_id.to_owned(),
+            preview: preview_of(url),
             title: player::current_title()
                 .or_else(|| track.as_ref().and_then(|t| t.title.clone()))
                 .unwrap_or_else(|| "Cloud Booth".to_owned()),
@@ -402,7 +410,7 @@ mod native {
 
     pub async fn play(
         file_id: &str,
-        _url: &str,
+        url: &str,
         start: Option<f64>,
         stop: Option<f64>,
         rebound: bool,
@@ -426,7 +434,7 @@ mod native {
                 service::resume();
             } else {
                 report("loading");
-                let item = describe(file_id);
+                let item = describe(file_id, url);
                 service::play_files(&[item], 0, millis(start.unwrap_or(0.0)), true);
             }
             return;
@@ -439,7 +447,7 @@ mod native {
         }
         if state.idle || playing_file.as_deref() != Some(file_id) {
             let at = start.unwrap_or_else(|| seconds(state.position_ms));
-            service::play_files(&[describe(file_id)], 0, millis(at), true);
+            service::play_files(&[describe(file_id, url)], 0, millis(at), true);
         } else {
             service::resume();
         }
@@ -476,7 +484,7 @@ mod native {
         })
     }
 
-    pub fn cue(file_id: &str, _url: &str, position: f64) {
+    pub fn cue(file_id: &str, url: &str, position: f64) {
         ensure_polling();
         with(|o| {
             o.current = Some(file_id.to_owned());
@@ -484,7 +492,7 @@ mod native {
             o.next = None;
             o.last_whole_second = -1;
         });
-        service::play_files(&[describe(file_id)], 0, millis(position), false);
+        service::play_files(&[describe(file_id, url)], 0, millis(position), false);
     }
 
     pub fn pause() {
@@ -521,7 +529,8 @@ mod native {
     /// Queues `next` after the current file in the service when the app would advance to it by itself
     /// (`auto`: continuous play or gig preview), so it plays on with the screen off.
     pub fn plan(_current: &PlanItem, next: Option<&PlanItem>) {
-        let next = next.filter(|n| n.auto && !n.stream);
+        let preview = |n: &PlanItem| n.url.as_deref().and_then(preview_of);
+        let next = next.filter(|n| n.auto && (!n.stream || preview(n).is_some()));
         let wanted = next.map(|n| n.id.clone());
         if with(|o| o.next == wanted) {
             return;
@@ -533,6 +542,7 @@ mod native {
         let items: Vec<service::QueueItem> = next
             .map(|n| service::QueueItem {
                 id: n.id.clone(),
+                preview: preview(n),
                 title: n.title.clone(),
                 artist: n.artist.clone(),
             })
@@ -551,6 +561,13 @@ mod native {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn only_a_store_preview_brings_its_address() {
+            let url = "/api/proxy/discover/bandcamp/1?release=https%3A%2F%2Fa.bandcamp.com";
+            assert_eq!(preview_of(url).as_deref(), Some(url));
+            assert_eq!(preview_of("/api/proxy/drive/abc"), None);
+        }
 
         #[test]
         fn media_ids_name_files() {

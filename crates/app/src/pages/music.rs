@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use dioxus::prelude::*;
+use tgd_core::discover::genres;
 
 use crate::browser;
 use crate::notify;
@@ -73,6 +74,15 @@ pub fn Music() -> Element {
             }
             if stuck || loaded == Some(false) {
                 button { class: "discover-button", onclick: crate::platform::on_ui(retry), "Retry" }
+            }
+            // The sidebar has these as single letters, and on a phone it is closed.
+            nav { class: "discover-start", aria_label: "Discover new releases", "data-discover-start": "",
+                h2 { "Discover new releases" }
+                div { class: "discover-start-links",
+                    for genre in genres::ALL {
+                        a { key: "{genre}", class: "discover-button", href: "discover/{genre}", "{genre} · {genres::name(genre)}" }
+                    }
+                }
             }
             if candidates.len() > 1 {
                 div { class: "collection-picker",
