@@ -87,8 +87,6 @@ test('the player bar stays, and the music plays on, while browsing', async ({ ap
   await expectAudible(device);
 });
 
-const online = async (device: Device) => (await device.shell('ping -c 1 -W 1 10.0.2.2 || true')).includes('1 received');
-
 test('the music plays on through a network drop, and the next track plays when the network is back', async ({ app, device }) => {
   test.skip(await device.isTv(), 'The TV emulator is on Ethernet, which airplane mode leaves on');
   await openPlaylist(app, 'Psytech 2024');
@@ -96,13 +94,13 @@ test('the music plays on through a network drop, and the next track plays when t
   await expectAudible(device);
   try {
     await device.shell('cmd connectivity airplane-mode enable');
-    await expect.poll(() => online(device), 'the network is gone').toBe(false);
+    await expect.poll(() => device.online(), 'the network is gone').toBe(false);
     await new Promise((r) => setTimeout(r, 15_000));
     await expectAudible(device);
   } finally {
     await device.shell('cmd connectivity airplane-mode disable');
   }
-  await expect.poll(() => online(device), { timeout: 30_000 }).toBe(true);
+  await expect.poll(() => device.online(), { timeout: 30_000 }).toBe(true);
   await play(app, 'Gamma Echo');
   await expectAudible(device);
 });

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createServer, request, type ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
+import { CRATE_LISTS, CRATE_RELEASES, DISCOGS } from '../crates-mock';
 import { LISTS, RELEASES } from '../discover-mock';
 
 /**
@@ -41,12 +42,18 @@ export async function startFakeStore(): Promise<{ port: number; previews: string
     if (url.pathname === '/api/discover/status') return json(res, 200, { bandcamp: { usedToday: 12, dailyCap: 500 } });
     if (url.pathname === '/api/discover/bandcamp/releases') {
       const host = new URL(target).host;
-      const releases = LISTS[host]?.map((r) => ({ url: r.url, type: 'album', id: r.id, title: r.title, artist: r.artist }));
+      const crate = CRATE_LISTS[host]?.map((u) => CRATE_RELEASES.find((r) => r.url === u)!);
+      const releases = (crate ?? LISTS[host])?.map((r) => ({ url: r.url, type: 'album', id: r.id, title: r.title, artist: r.artist }));
       return releases ? json(res, 200, { source: 'bandcamp', page: `https://${host}/music`, releases }) : json(res, 404, {});
     }
     if (url.pathname === '/api/discover/bandcamp/release') {
-      const release = Object.values(RELEASES).find((r) => r.url === target);
+      const release = [...Object.values(RELEASES), ...CRATE_RELEASES].find((r) => r.url === target);
       return json(res, release ? 200 : 404, release ?? {});
+    }
+    if (url.pathname === '/api/discover/discogs/lookup') {
+      const [artist, title, release] = ['artist', 'title', 'release'].map((k) => url.searchParams.get(k));
+      const none = { artist, title, candidates: [], ambiguous: false, best: null };
+      return json(res, 200, DISCOGS[title + (release ? `#${release}` : '')] ?? none);
     }
     if (url.pathname.startsWith('/api/discover/')) return json(res, 404, {});
 

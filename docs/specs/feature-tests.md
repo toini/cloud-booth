@@ -94,8 +94,8 @@ How the tests run:
 | Seeds, search, Listen queue, verdicts, shortlist | `discover` | `android/discover` (refresh, queue, like) | `android/discover` (refresh, queue, like) | `android/discover` (refresh, queue, like) | – |
 | Previews play | `discover-play` | `android/discover` | `android/discover` | `android/discover` | – |
 | Decisions saved to Drive and read back | `discover` | `android/discover` | `android/discover` | `android/discover` | – |
-| Crates: lists, find, paste, buy links, verdicts | `crates` | none | none | none | – |
-| A store page opens in the system's browser | `crates` | none | none | none | – |
+| Crates: lists, find, paste, buy links, verdicts | `crates` | `android/crates` (find, play, like) | `android/crates` (find, play, like) | `android/crates` (find, play, like) | – |
+| A store page opens in the system's browser | `crates` | `android/crates` | `android/crates` | none | – |
 
 ## Other devices
 

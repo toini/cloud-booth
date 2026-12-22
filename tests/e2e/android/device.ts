@@ -59,6 +59,11 @@ export class Device {
   async reset(): Promise<void> {
     await this.detach();
     await this.adb('logcat', '-b', 'all', '-c');
+    // A test that ran out of time may have left the network off.
+    if ((await this.shell('cmd connectivity airplane-mode')).includes('enabled')) {
+      await this.shell('cmd connectivity airplane-mode disable');
+      await expect.poll(() => this.online(), { timeout: 30_000 }).toBe(true);
+    }
     await this.shell(`pm clear --user current ${this.app}`);
     // `pm clear` answers before it is done: a last force-stop follows, which would kill an app started right away.
     const stopped = new RegExp(`Force stopping ${this.app} .*: clearApplicationUserData`);
@@ -173,6 +178,11 @@ export class Device {
   /** Whether this is a TV: the screen is driven with a remote. */
   async isTv(): Promise<boolean> {
     return (await this.shell('pm list features')).includes('android.software.leanback');
+  }
+
+  /** Whether the device reaches the machine it runs on. */
+  async online(): Promise<boolean> {
+    return (await this.shell('ping -c 1 -W 1 10.0.2.2 || true')).includes('1 received');
   }
 
   /** Whether the app's activity is the one in front. */
