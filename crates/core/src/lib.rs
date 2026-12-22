@@ -8,6 +8,7 @@ pub mod nml;
 pub mod peaks;
 pub mod remote;
 pub mod set_matcher;
+pub mod spotify;
 pub mod time;
 
 mod text;

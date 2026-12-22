@@ -12,6 +12,7 @@ pub mod discover;
 pub mod proxy;
 pub mod ratelimit;
 pub mod remote;
+pub mod spotify;
 pub mod transport;
 pub mod web;
 
@@ -43,6 +44,7 @@ use crate::discover::fetcher::PoliteFetcher;
 use crate::discover::soundcloud::SoundCloudSource;
 use crate::ratelimit::RateLimiter;
 use crate::remote::Hub;
+use crate::spotify::Spotify;
 use crate::transport::{SharedTransport, Transports};
 
 /// A configuration the server refuses to start with (a test seam outside Development).
@@ -80,6 +82,8 @@ pub struct AppState {
     pub static_dir: PathBuf,
     /// Device pairings in progress (`auth::pairing`).
     pub pairings: Pairings,
+    /// Spotify's sign-in and Web API; does nothing until its client is configured (ADR 20261222-46).
+    pub spotify: Arc<Spotify>,
 }
 
 impl AppState {
@@ -134,6 +138,8 @@ impl AppState {
             clock.clone(),
         );
 
+        let spotify = Arc::new(Spotify::new(config, transports.spotify, clock.clone())?);
+
         // A test seam, like GoogleOAuth:TokenEndpoint: a local fake Drive for the Android emulator run.
         // Outside Development it would send every relayed Google token somewhere else.
         let drive_files_url = config.get_nonempty("Drive:FilesEndpoint");
@@ -161,6 +167,7 @@ impl AppState {
             )),
             static_dir: PathBuf::from(config.get_nonempty("STATIC_DIR").unwrap_or("./dist")),
             pairings: Pairings::new(clock.clone()),
+            spotify,
             clock,
         })
     }
@@ -182,6 +189,9 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/api/auth/pair/approve",
             post(auth::endpoints::pair_approve),
         )
+        .route("/api/spotify/connect", post(spotify::endpoints::connect))
+        .route("/api/spotify/callback", get(spotify::endpoints::callback))
+        .route("/api/spotify/approve", post(spotify::endpoints::approve))
         .route_layer(middleware::from_fn_with_state(
             state.limiter.clone(),
             ratelimit::limit,
@@ -233,6 +243,19 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/api/proxy/discover/bandcamp/{track_id}",
             get(discover::bandcamp_audio).head(discover::bandcamp_audio),
         )
+        .route("/api/spotify/config", get(spotify::endpoints::config))
+        .route("/api/spotify/status", get(spotify::endpoints::status))
+        .route("/api/spotify/collect", post(spotify::endpoints::collect))
+        .route(
+            "/api/spotify/disconnect",
+            post(spotify::endpoints::disconnect),
+        )
+        .route("/api/spotify/playlists", get(spotify::endpoints::playlists))
+        .route(
+            "/api/spotify/playlists/{id}/items",
+            get(spotify::endpoints::playlist_items),
+        )
+        .route("/api/spotify/liked", get(spotify::endpoints::liked))
         .merge(rate_limited)
         .merge(hub)
         .fallback(move |request: Request<Body>| static_files(static_dir.clone(), request))
