@@ -189,6 +189,8 @@ mod native {
         }
         sign_out().await;
         crate::services::cache::clear().await;
+        // Notices about that account's files.
+        crate::services::errors::clear();
     }
 
     /// No page load clears the app's memory here, so the collection goes too: the next sign-in may be

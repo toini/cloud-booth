@@ -43,6 +43,8 @@ html, body { -webkit-tap-highlight-color: transparent; }
     font-size: 24px;
     padding: var(--safe-y) var(--safe-x);
 }
+/* The drawer is fixed to the screen's edge, outside that padding: its content keeps the same margins. */
+.tv .sidebar { box-sizing: border-box; width: min(24rem, 60vw); padding: var(--safe-y) 1rem var(--safe-y) var(--safe-x); }
 .tv small, .tv .text-muted { font-size: max(0.8em, 0.8rem); }
 .tv a[href], .tv button, .tv summary, .tv input, .tv select { min-height: var(--hit); }
 /* The round buttons stay round at that height. */

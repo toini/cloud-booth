@@ -111,6 +111,11 @@ mod web {
         let _ = js::player_play(file_id, url, js::opt_f64(start), js::opt_f64(stop), rebound).await;
     }
 
+    /// Why the last playback failed. An `<audio>` element does not say.
+    pub fn failure() -> Option<String> {
+        None
+    }
+
     /// The browser's audio ends with its page: there is never anything to join.
     #[allow(clippy::unused_async)]
     pub async fn adopt() -> Option<super::Playing> {
@@ -451,6 +456,11 @@ mod native {
         } else {
             service::resume();
         }
+    }
+
+    /// Why the last playback failed, in the service's words (they name no address or token).
+    pub fn failure() -> Option<String> {
+        Some(service::player_state().error).filter(|e| !e.is_empty())
     }
 
     /// What the service is already playing: it runs on without the app, so a page that starts joins it

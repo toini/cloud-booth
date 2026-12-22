@@ -92,8 +92,10 @@
     if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;
     if (!focusable(active) || !visible(active)) {
       // A focused container (the opened sidebar takes the focus itself) hands it to its first item.
-      const inside = active && active !== document.body && active.querySelectorAll
-        ? [...active.querySelectorAll(FOCUSABLE)].find(visible) : null;
+      // The sidebar's is the open playlist, else the first below its header.
+      const items = active && active !== document.body && active.querySelectorAll
+        ? [...active.querySelectorAll(FOCUSABLE)].filter(visible) : [];
+      const inside = items.find((el) => el.matches('.active')) || items.find((el) => !el.closest('.sidebar-head')) || items[0];
       const el = inside || firstVisible('main ' + FOCUSABLE.split(', ').join(', main ')) || firstVisible(FOCUSABLE);
       if (el) el.focus({ preventScroll: true });
       e.preventDefault();
