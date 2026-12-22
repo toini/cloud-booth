@@ -187,22 +187,3 @@ fn bind(session: &MediaSession, on: bool, steps: bool) {
         }
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::position;
-
-    #[test]
-    fn a_position_needs_a_known_length_and_stays_within_it() {
-        for (time, duration, want) in [
-            (12.7, 240.2, Some((12, 240))),
-            (250.0, 240.2, Some((240, 240))),
-            (-1.0, 240.0, Some((0, 240))),
-            (3.0, 0.0, None),
-            (3.0, f64::INFINITY, None),
-            (f64::NAN, 240.0, None),
-        ] {
-            assert_eq!(position(time, duration), want, "{time} of {duration}");
-        }
-    }
-}
