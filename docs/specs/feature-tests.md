@@ -91,9 +91,9 @@ How the tests run:
 
 | Feature | Web | Phone | Tablet | TV | Car |
 |---|---|---|---|---|---|
-| Seeds, search, Listen queue, verdicts, shortlist | `discover` | none | none | none | – |
-| Previews play | `discover-play` | none | none | none | – |
-| Decisions saved to Drive and read back | `discover` | none | none | none | – |
+| Seeds, search, Listen queue, verdicts, shortlist | `discover` | `android/discover` (refresh, queue, like) | `android/discover` (refresh, queue, like) | `android/discover` (refresh, queue, like) | – |
+| Previews play | `discover-play` | `android/discover` | `android/discover` | `android/discover` | – |
+| Decisions saved to Drive and read back | `discover` | `android/discover` | `android/discover` | `android/discover` | – |
 | Crates: lists, find, paste, buy links, verdicts | `crates` | none | none | none | – |
 | A store page opens in the system's browser | `crates` | none | none | none | – |
 

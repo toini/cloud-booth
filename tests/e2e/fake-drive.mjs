@@ -11,6 +11,7 @@
 //   GET  requests     what was asked since the last reset: [{ id, range, bytes }] per media request
 //   POST reset        forgets the requests, the delay and what the app saved
 //   POST nml-delay?ms=  every collection.nml download waits this long, as a real one of 20 MB does
+//   POST discover-collection  collection.nml is discover-collection.nml, the web's Discover fixture
 //   POST large-library  6,054 audio files and 6,238 folders, and answers as slow as Drive's for a library that size
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -21,7 +22,8 @@ const PORT = Number(process.env.FAKE_DRIVE_PORT ?? 5390);
 const TOKENS = (process.env.FAKE_DRIVE_TOKEN ?? 'fixture-access-token').split(',');
 const SECONDS = Number(process.env.FAKE_DRIVE_WAV_SECONDS ?? 180);
 const here = dirname(fileURLToPath(import.meta.url));
-const NML = readFileSync(join(here, 'fixtures', 'collection.nml'));
+const nmlFixture = (name) => readFileSync(join(here, 'fixtures', name));
+const NML = nmlFixture('collection.nml');
 
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const FOLDERS = {
@@ -106,6 +108,7 @@ function audioFor(id) {
 let requests = [];
 let nmlDelayMs = 0;
 let large = false;
+let nml = NML;
 
 /** Files no playlist holds, dated evenly from 2010 to 2026: the app lists in parts by date. */
 const filler = (count, make) => Array.from({ length: count }, (_, i) => ({
@@ -144,7 +147,7 @@ function list(q) {
 }
 
 function media(req, res, id) {
-  const body = id.startsWith('nml-') ? NML : AUDIO.some((f) => f.id === id) ? audioFor(id) : null;
+  const body = id.startsWith('nml-') ? nml : AUDIO.some((f) => f.id === id) ? audioFor(id) : null;
   if (!body) return json(res, 404, { error: { code: 404, message: 'File not found' } });
   const type = [...COLLECTIONS, ...AUDIO].find((f) => f.id === id).mimeType;
   const note = (bytes) => requests.push({ id, range: req.headers.range ?? '', bytes });
@@ -179,11 +182,16 @@ createServer((req, res) => {
     requests = [];
     nmlDelayMs = 0;
     large = false;
+    nml = NML;
     appData.clear();
     return json(res, 200, {});
   }
   if (path === '/__control/nml-delay') {
     nmlDelayMs = Number(url.searchParams.get('ms'));
+    return json(res, 200, {});
+  }
+  if (path === '/__control/discover-collection') {
+    nml = nmlFixture('discover-collection.nml');
     return json(res, 200, {});
   }
   if (path === '/__control/large-library') {

@@ -122,6 +122,7 @@ export const drive = {
   reset: async () => void (await fetch(drive.url('reset'), { method: 'POST' })),
   delayCollection: async (ms: number) => void (await fetch(drive.url(`nml-delay?ms=${ms}`), { method: 'POST' })),
   largeLibrary: async () => void (await fetch(drive.url('large-library'), { method: 'POST' })),
+  discoverCollection: async () => void (await fetch(drive.url('discover-collection'), { method: 'POST' })),
   bytesOf: async (id: string) => {
     const all = (await (await fetch(drive.url('requests'))).json()) as { id: string; bytes: number }[];
     return all.filter((r) => r.id === id).reduce((sum, r) => sum + r.bytes, 0);
