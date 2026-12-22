@@ -30,6 +30,10 @@ async function start(page: Page, engine: 'on' | 'off') {
   await page.goto(`/playlist/${PSYTECH}`);
   await playButtons(page).first().click();
   await expect(page.locator('.player-toggle.playing')).toBeVisible();
+  if (engine === 'on') {
+    // The button says playing from the click on; the engine a moment later.
+    await page.waitForFunction(async () => (await import('/player.js')).engineState().current?.position > 0);
+  }
 }
 
 /** The output's level (RMS) and its loudest frequency in Hz. */
