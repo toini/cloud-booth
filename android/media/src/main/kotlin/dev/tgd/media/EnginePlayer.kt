@@ -34,6 +34,17 @@ import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 
 /**
+ * The Media3 state for the engine's flags. A prepared empty queue is ENDED: the car prepares the session as soon as it
+ * connects, before anything is queued. Media3 throws on an error outside IDLE, and on loading in IDLE or ENDED.
+ */
+internal fun playbackState(empty: Boolean, prepared: Boolean, failed: Boolean, ended: Boolean, loaded: Boolean): Int = when {
+    !prepared || failed -> Player.STATE_IDLE
+    empty || ended -> Player.STATE_ENDED
+    !loaded -> Player.STATE_BUFFERING
+    else -> Player.STATE_READY
+}
+
+/**
  * The session's [Player], playing through the Rust DJ engine (ADR 20261220-83 §5): gapless hand-overs, and beat-matched
  * transitions between tracks that have a beatgrid. Recorded sets follow gaplessly.
  *
@@ -111,21 +122,15 @@ class EnginePlayer(
                 .setIsSeekable(true)
                 .build()
         }
-        val playbackState = when {
-            entries.isEmpty() || !prepared -> Player.STATE_IDLE
-            error != null -> Player.STATE_IDLE
-            ended -> Player.STATE_ENDED
-            !loaded -> Player.STATE_BUFFERING
-            else -> Player.STATE_READY
-        }
+        val playbackState = playbackState(entries.isEmpty(), prepared, error != null, ended, loaded)
         return State.Builder()
             .setAvailableCommands(COMMANDS)
             .setPlaylist(playlist)
             .setCurrentMediaItemIndex(if (entries.isEmpty()) C.INDEX_UNSET else index)
             .setPlayWhenReady(playWhenReady, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
-            .setPlaybackState(if (entries.isEmpty() && prepared) Player.STATE_ENDED else playbackState)
+            .setPlaybackState(playbackState)
             .setPlayerError(error)
-            .setIsLoading(prepared && !loaded && error == null && !ended)
+            .setIsLoading(playbackState == Player.STATE_BUFFERING)
             .setAudioAttributes(attributes)
             .setContentPositionMs { positionMs() }
             .build()
