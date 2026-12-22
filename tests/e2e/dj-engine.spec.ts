@@ -22,6 +22,7 @@ const title = (page: Page) => page.locator('.player-title');
 type Transition = { from: string; to: string; kind: string; gapMs: number };
 type EngineState = {
   backend: string;
+  parked: boolean;
   running: string | null;
   current: { fileId: string; position: number; id: number } | null;
   loaded: { id: number; fileId: string }[];
@@ -199,6 +200,108 @@ test('a queued track replaced and asked for again is queued again', async ({ pag
   await expect.poll(async () => (await engine(page)).loaded.map((l) => l.fileId)).toEqual([a, c]);
   await next(b!);
   await expect.poll(async () => (await engine(page)).loaded.map((l) => l.fileId)).toEqual([a, b]);
+});
+
+/** Captures the page's AudioContext, and lets a test hide the page: Chromium itself never suspends a hidden page's audio. */
+async function hideable(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as any;
+    const Real = window.AudioContext;
+    w.AudioContext = class extends Real { constructor(o?: AudioContextOptions) { super(o); w.__ctx = this; } };
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', { get: () => hidden });
+    w.__hide = (on: boolean) => { hidden = on; document.dispatchEvent(new Event('visibilitychange')); };
+  });
+}
+const position = (page: Page) => page.evaluate(async () => (await import('/player.js')).position()!.current as number);
+
+test('a hidden page whose audio is suspended plays on through <audio>, and the engine takes over again', async ({ page }) => {
+  await mockDrive(page, { wavSeconds: 60 });
+  await seedToken(page);
+  await engineOn(page);
+  await hideable(page);
+  await page.goto(`/playlist/${PSYTECH}`);
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(0.3);
+  await page.evaluate(async () => (await import('/player.js')).seek(20));
+  await expect.poll(() => position(page)).toBeGreaterThan(20.3);
+
+  // Hidden alone changes nothing: a desktop browser plays on.
+  await page.evaluate(() => (window as any).__hide(true));
+  await page.waitForTimeout(300);
+  expect((await engine(page)).backend).toBe('engine');
+
+  // Suspended as well, as mobile Safari does.
+  await page.evaluate(() => (window as any).__ctx.suspend());
+  await expect.poll(async () => (await engine(page)).backend).toBe('audio');
+  await expect.poll(() => position(page)).toBeGreaterThan(20.8);
+  expect(await position(page)).toBeLessThan(26);
+  await expect(page.locator('.player-toggle')).toHaveAttribute('aria-label', 'Pause');
+
+  const left = await position(page);
+  await page.evaluate(() => (window as any).__hide(false));
+  await expect.poll(async () => (await engine(page)).backend).toBe('engine');
+  await expect.poll(() => position(page)).toBeGreaterThan(left + 0.5);
+  expect(await position(page)).toBeLessThan(left + 6);
+  expect(await engine(page)).toMatchObject({ parked: false, running: 'running' });
+  await expect(page.locator('.error-banner')).toHaveCount(0);
+});
+
+test('tracks go on in the background, one after the other', async ({ page }) => {
+  await mockDrive(page, { wavSeconds: 5 });
+  await seedToken(page);
+  await engineOn(page);
+  await hideable(page);
+  await page.addInitScript(() => localStorage.setItem('player:continuous-play', '1'));
+  await page.goto(`/playlist/${PSYTECH}`);
+  const nextId = (await playButtons(page).nth(1).getAttribute('data-drive-file-id'))!;
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(0.3);
+  await page.evaluate(() => { (window as any).__hide(true); return (window as any).__ctx.suspend(); });
+  await expect.poll(async () => (await engine(page)).backend).toBe('audio');
+  await expect(page.locator(`.play-button[data-drive-file-id="${nextId}"]`).first()).toHaveClass(/playing/, { timeout: 15_000 });
+  expect((await engine(page)).backend).toBe('audio');
+  await page.evaluate(() => (window as any).__hide(false));
+  await expect.poll(async () => (await engine(page)).current?.fileId).toBe(nextId);
+});
+
+test('a play the browser refuses without a click is reported, not shown as playing', async ({ page }) => {
+  await mockDrive(page);
+  await seedToken(page);
+  await engineOn(page);
+  await page.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      return (window as any).__refuse
+        ? Promise.reject(new DOMException('play() needs a user gesture', 'NotAllowedError')) : play.call(this);
+    };
+  });
+  await page.goto(`/playlist/${PSYTECH}`);
+  await page.evaluate(() => { (window as any).__refuse = true; });
+  await playButtons(page).first().click();
+  await expect(page.locator('.error-banner')).toContainText('Playback blocked by the browser');
+  await expect(page.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play');
+  await page.evaluate(() => { (window as any).__refuse = false; });
+  await page.locator('.player-toggle').click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(0.3);
+});
+
+test('a pause while the track still opens holds it there', async ({ page }) => {
+  let release!: () => void;
+  const mediaGate = new Promise<void>((r) => { release = r; });
+  await mockDrive(page, { mediaGate });
+  await seedToken(page);
+  await engineOn(page);
+  await page.goto(`/playlist/${PSYTECH}`);
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).backend).toBe('engine');
+  await page.evaluate(async () => (await import('/player.js')).pause());
+  release();
+  await expect.poll(async () => (await engine(page)).loaded.length).toBeGreaterThan(0);
+  await expect.poll(async () => (await engine(page)).current).not.toBeNull();
+  await page.waitForTimeout(500);
+  expect((await engine(page)).current!.position).toBeLessThan(0.05);
+  await expect(page.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play');
 });
 
 test('turning the engine off sends the next load back to <audio>', async ({ page }) => {

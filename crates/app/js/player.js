@@ -86,6 +86,7 @@ export function init(dotNetRef) {
     dj.subscribe(onEngine);
     // Compiled and started ahead, so the first play does not wait for it.
     if (engineEnabled()) dj.start();
+    document.addEventListener('visibilitychange', onVisibility);
 
     cache.subscribe(onCacheChanged);
     addEventListener('online', () => { if (reconnect) fireReconnect(); });
@@ -95,7 +96,9 @@ export function init(dotNetRef) {
 function wire(el) {
     // Read ahead as far as the browser will; prefetch.js does the rest.
     el.preload = 'auto';
-    const on = (type, fn) => el.addEventListener(type, (e) => { if (el === audio) fn(e); });
+    // While the engine plays, the active element only carries silence (startCarrier).
+    const on = (type, fn) => el.addEventListener(type, (e) => { if (el === audio && backend === 'audio') fn(e); });
+    el.addEventListener('pause', () => { if (el === audio && backend === 'engine') carrierPaused(); });
 
     // A swap to the cached copy is the same track at the same place: no spinner.
     on('loadstart', () => { switching = false; if (!swapping) report('loading'); });
@@ -114,6 +117,7 @@ function wire(el) {
             report('previewEnd');
         }
         reportProgress(false);
+        if (engineEnabled()) dispatchEvent(new CustomEvent('player:time', { detail: audio.currentTime }));
         primeIfDue();
     });
     // Seeking past the end is a deliberate "let me hear this bit": the seek wins
@@ -518,6 +522,7 @@ export function resume() {
         wantPlaying = true;
         dj.retry();
         dj.resume();
+        startCarrier();
         report('playing');
         return true;
     }
@@ -630,6 +635,7 @@ export function pause() {
     if (backend === 'engine') {
         wantPlaying = false;
         dj.pause();
+        audio.pause();
         report('paused');
         return;
     }
@@ -688,11 +694,12 @@ export function seek(seconds) {
 
 /**
  * The one audio element, so WaveSurfer can attach to it instead of loading its
- * own. None while the DJ engine plays: the waveform then follows the
- * `player:time` events and seeks through the app, as it does for Cast.
+ * own. None when the DJ engine is on: a track can then move between the engine
+ * and the element, so the waveform follows the `player:time` events, which both
+ * send, and seeks through the app, as it does for Cast.
  */
 export function element() {
-    return backend === 'engine' ? null : audio;
+    return backend === 'engine' || (engineEnabled() && !engineBroken) ? null : audio;
 }
 
 export function position() {
@@ -752,7 +759,7 @@ function engineEnabled() {
 }
 
 function engineEligible(fileId, url) {
-    return engineEnabled() && !engineBroken && !engineFailed.has(fileId)
+    return !parked && engineEnabled() && !engineBroken && !engineFailed.has(fileId)
         && typeof url === 'string' && url.startsWith('/api/proxy/drive/');
 }
 
@@ -773,16 +780,111 @@ async function engineStarted(fallback) {
 function leaveEngine() {
     if (backend !== 'engine') return;
     backend = 'audio';
+    audio.loop = false;
     dj.stop();
     dispatchEvent(new CustomEvent('player:element', { detail: audio }));
 }
 
-/** Empties the <audio> elements before the engine plays. */
-function silenceElements() {
+/* The carrier: while the engine plays, the active element loops silence beside
+ * it. A Web Audio graph alone gets no media keys and no lock screen controls,
+ * only a playing media element does. It also keeps the element allowed to play,
+ * so it can take over in the background (toElement), and its play() tells when
+ * the browser refuses to start without a click. */
+
+let silence = null;    // object URL of a silent WAV, 10 s: browsers ignore media keys for shorter media
+let blocked = false;   // the browser refused to play without a click
+
+function silentWav() {
+    const rate = 8_000;
+    const size = rate * 10;
+    const v = new DataView(new ArrayBuffer(44 + size));
+    const text = (at, s) => { for (let i = 0; i < s.length; i++) v.setUint8(at + i, s.charCodeAt(i)); };
+    text(0, 'RIFF'); v.setUint32(4, 36 + size, true); text(8, 'WAVEfmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+    text(36, 'data'); v.setUint32(40, size, true);
+    new Uint8Array(v.buffer, 44).fill(128); // 8-bit silence
+    return URL.createObjectURL(new Blob([v.buffer], { type: 'audio/wav' }));
+}
+
+/** Loads the carrier into the active element, and plays it when the engine plays. */
+function startCarrier() {
+    silence ??= silentWav();
+    if (audio.src !== silence) { audio.src = silence; audio.loop = true; }
+    if (!wantPlaying) { audio.pause(); return; }
+    blocked = false;
+    audio.play().catch((e) => {
+        if (e?.name !== 'NotAllowedError' || backend !== 'engine' || !wantPlaying) return;
+        blocked = true;
+        wantPlaying = false;
+        dj.pause();
+        report('blocked');
+    });
+}
+
+/** The browser or the system paused the carrier: a phone call, unplugged headphones. */
+function carrierPaused() {
+    if (wantPlaying && audio.paused) pause();
+}
+
+/* In the background. Where the platform suspends Web Audio with the page hidden
+ * (mobile Safari), the element takes the track over at the same place, and
+ * plays on until the page is visible again. No DJ mixing meanwhile. */
+
+let parked = false; // playing through the element because the page is hidden
+
+function onVisibility() {
+    if (!audio) return;
+    if (document.hidden) { parkIfSuspended(); return; }
+    if (parked) toEngine();
+    else if (backend === 'engine' && wantPlaying) dj.wake();
+}
+
+function parkIfSuspended() {
+    if (backend !== 'engine' || !wantPlaying || !document.hidden || dj.running()) return;
+    const at = engineTime;
+    parked = true;
+    leaveEngine();
+    reload(at, true);
+    primeIfDue();
+}
+
+/** The page is visible again: the engine takes the track back from the element. */
+async function toEngine() {
+    parked = false;
+    const id = currentId;
+    const url = currentUrl;
+    if (backend !== 'audio' || !id || stalled || reconnect || !engineEligible(id, url)) return;
+    const gen = generation;
+    // Refused (it may need a tap): the element plays this track on, and the engine takes the next one.
+    if (wantPlaying && !(await dj.wake())) return;
+    if (gen === generation) {
+        try {
+            // Held while it opens; the element plays meanwhile.
+            await dj.load(id, engineInfo(id, url, audio.currentTime, endAt), () => false);
+        } catch { return; }
+    }
+    if (backend !== 'audio') return; // another track took the engine
+    if (gen !== generation) {
+        dj.stop();
+        if (currentId === id && !document.hidden) toEngine(); // it moved to its downloaded copy meanwhile
+        return;
+    }
+    const at = audio.currentTime;
+    const duration = audio.duration || 0;
     generation++;
-    audio.pause();
-    if (audio.getAttribute('src') != null) { audio.removeAttribute('src'); audio.load(); }
+    backend = 'engine';
+    engineTime = at;
+    engineDuration = duration;
     discardPrimed();
+    settleNetwork();
+    source = engineBlob(id) ? 'cache' : 'stream';
+    dj.seek(at);
+    startCarrier();
+    if (wantPlaying) dj.resume();
+    engineUseCache(id);
+    syncQueue();
+    reportBuffer(true);
 }
 
 const engineBlob = (fileId) => (cacheFailed.has(fileId) ? null : cache.blob(fileId));
@@ -810,10 +912,13 @@ function syncQueue() {
     }
 }
 
-function enterEngine(fileId, url) {
-    if (backend !== 'engine') silenceElements();
-    else generation++;
+/** `playing`: whether it is to play, or to be held at a position. */
+function enterEngine(fileId, url, playing) {
+    generation++;
+    if (backend !== 'engine') discardPrimed();
     backend = 'engine';
+    wantPlaying = playing;
+    startCarrier();
     currentId = fileId;
     currentUrl = url;
     engineTime = 0;
@@ -845,23 +950,23 @@ async function playEngine(fileId, url, startAt, stopAt, rebound) {
     }
     if (currentId !== fileId) {
         // Before anything awaits, so the waveform mounting meanwhile finds no element to follow.
-        enterEngine(fileId, url);
+        enterEngine(fileId, url, true);
         endAt = stopAt ?? null;
-        wantPlaying = true;
         report('loading');
         reportBuffer(true);
         const gen = generation;
         if (!(await engineStarted(() => play(fileId, url, startAt, stopAt, rebound)))) return;
         if (gen !== generation) return;
         try {
-            await dj.load(fileId, engineInfo(fileId, url, startAt ?? 0, endAt), true);
+            await dj.load(fileId, engineInfo(fileId, url, startAt ?? 0, endAt), () => wantPlaying);
         } catch (e) {
             if (gen === generation) engineLoadFailed(fileId, url, startAt, stopAt, e);
             return;
         }
         if (gen !== generation) return;
         engineTime = startAt > 0 ? startAt : 0;
-        report('playing');
+        // Paused, or refused by the browser, while it opened.
+        if (!blocked) report(wantPlaying ? 'playing' : 'paused');
         engineUseCache(fileId); // downloaded while it opened
         syncQueue();
         return;
@@ -873,19 +978,19 @@ async function playEngine(fileId, url, startAt, stopAt, rebound) {
         if (startAt != null) dj.seek(Math.max(0, startAt));
     }
     wantPlaying = true;
+    startCarrier();
     dj.resume();
     report('playing');
 }
 
 function cueEngine(fileId, url, position) {
-    enterEngine(fileId, url);
+    enterEngine(fileId, url, false);
     endAt = null;
-    wantPlaying = false;
     reportBuffer(true);
     const gen = generation;
     engineStarted(() => cue(fileId, url, position)).then((ok) => {
         if (!ok || gen !== generation) return null;
-        return dj.load(fileId, engineInfo(fileId, url, position, null), false);
+        return dj.load(fileId, engineInfo(fileId, url, position, null), () => false);
     }).then((id) => {
         if (id == null) return;
         if (gen !== generation) return;
@@ -917,6 +1022,7 @@ async function engineLoadFailed(fileId, url, startAt, stopAt, e, cueOnly) {
         }
         stalled = { at: startAt ?? 0, wasPlaying: !cueOnly };
         wantPlaying = false;
+        audio.pause();
         report('unauthorized');
         return;
     }
@@ -951,7 +1057,11 @@ function onEngine(ev) {
         case 'ended':
             if (ev.fileId !== currentId) return;
             wantPlaying = false;
+            audio.pause();
             report(endAt != null ? 'previewEnd' : 'ended');
+            break;
+        case 'context':
+            parkIfSuspended();
             break;
         case 'starved':
             if (ev.fileId === currentId && wantPlaying) setNet('buffering');
@@ -979,10 +1089,11 @@ async function engineAuthFailed() {
     stalled = { at: engineTime, wasPlaying: wantPlaying };
     wantPlaying = false;
     dj.pause();
+    audio.pause();
     report('unauthorized');
 }
 
 /** What the engine does now, for tests and diagnostics. */
 export function engineState() {
-    return { backend, enabled: engineEnabled(), broken: engineBroken, failed: [...engineFailed], ...dj.debug() };
+    return { backend, parked, enabled: engineEnabled(), broken: engineBroken, failed: [...engineFailed], ...dj.debug() };
 }

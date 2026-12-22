@@ -60,6 +60,7 @@ async function boot() {
     await ready;
     node.port.onmessage = (e) => fromWorklet(e.data);
     node.connect(ctx.destination);
+    ctx.onstatechange = () => listener({ type: 'context', state: ctx.state });
 
     worker = new Worker(BASE + 'decode-worker.js', { type: 'module' });
     worker.onmessage = (e) => fromWorker(e.data);
@@ -68,9 +69,19 @@ async function boot() {
     node.port.postMessage({ type: 'port', port: channel.port2 }, [channel.port2]);
 }
 
-/** Called with every change: { type: 'tick' | 'started' | 'handover' | 'ended' | 'failed' | 'net', ... } */
+/** Called with every change: { type: 'tick' | 'started' | 'handover' | 'ended' | 'failed' | 'net' | 'context', ... } */
 export function subscribe(fn) {
     listener = fn;
+}
+
+/** Whether the audio output runs. A platform may suspend it: mobile Safari does in the background. */
+export const running = () => ctx?.state === 'running';
+
+/** Asks for the output to run again; resolves with whether it does within `ms`. */
+export async function wake(ms = 1_000) {
+    if (!ctx) return false;
+    if (!running()) await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, ms))]);
+    return running();
 }
 
 const send = (m) => node?.port.postMessage(m);
@@ -104,13 +115,13 @@ const planOf = (id, t, start) => ({
 });
 
 /**
- * Loads `fileId` and plays it from `info.start` (or holds it there when `play`
- * is false). `info`: { url, blob, start, end, bpm, gridMs }. Resolves with the
+ * Loads `fileId` and plays it from `info.start`, or holds it there when
+ * `playing()`, asked once the file is open, says no. `info`: { url, blob, start, end, bpm, gridMs }. Resolves with the
  * engine id; rejects with { status } when the file cannot be opened.
  */
-export function load(fileId, info, play) {
+export function load(fileId, info, playing) {
     // Resumed inside the click that started it, before anything awaits.
-    if (play && ctx.state !== 'running') ctx.resume().catch(() => {});
+    if (playing() && ctx.state !== 'running') ctx.resume().catch(() => {});
     return serial(async () => {
         const old = [...tracks.keys()];
         queued = null;
@@ -120,8 +131,7 @@ export function load(fileId, info, play) {
         currentId = t.id;
         const track = tracks.get(t.id);
         send({ type: 'play', ...planOf(t.id, track, Math.max(0, info.start ?? 0)) });
-        if (!play) send({ type: 'pause' });
-        else send({ type: 'resume' });
+        send({ type: playing() ? 'resume' : 'pause' });
         return t.id;
     });
 }
