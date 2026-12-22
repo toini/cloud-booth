@@ -1402,9 +1402,10 @@ fn on_playback_state_changed(state: &str, file_id: Option<String>) {
         }
         "error" => errors::report(
             "Playback failed",
-            Some(format!(
-                "fileId {id}. The browser could not decode or fetch the audio."
-            )),
+            Some(match audio::failure() {
+                Some(reason) => format!("fileId {id}. {reason}"),
+                None => format!("fileId {id}. The browser could not decode or fetch the audio."),
+            }),
         ),
         "blocked" => errors::report(
             "Playback blocked by the browser",

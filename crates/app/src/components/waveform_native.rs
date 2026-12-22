@@ -3,8 +3,8 @@
 //!
 //! It shows the cue markers, the preview range and the playhead, and a tap seeks. A WAV's amplitude picture
 //! comes from a handful of range reads spread over the file (`tgd_core::peaks`, as `waveform.js` does over the
-//! network), drawn as they arrive and kept in the cache. A compressed file has no picture yet: the box says
-//! "Markers only", as the web one does while casting.
+//! network), any other file's from the DJ engine's decoder at as many points (`services::sampled_peaks`). The bars
+//! are drawn as they arrive and kept in the cache. Without a picture the box says "Markers only".
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -13,14 +13,15 @@ use std::rc::Rc;
 use futures::StreamExt;
 use tgd_core::peaks::{HEADER_BYTES, NET_BUCKETS, NET_WINDOW_BYTES, WavHeader, peak_of};
 
+use dioxus::core::Task;
 use dioxus::prelude::*;
-use tgd_core::models::PreviewRange;
 use tgd_core::models::cue_markers::markers_for;
+use tgd_core::models::{FileEntry, PreviewRange};
 
 use crate::notify;
-use crate::platform::native as platform;
+use crate::platform::native::{self as platform, RangeReply};
 use crate::services::player::{self, RowRef};
-use crate::services::{auth, drive_audio};
+use crate::services::{auth, drive_audio, sampled_peaks};
 
 /// Reads in flight at once: enough to fill the link, few enough not to crowd out the stream.
 const CONCURRENCY: usize = 4;
@@ -51,18 +52,20 @@ pub fn Waveform(
     notify::watch_player();
     let mut picture = use_signal(|| Picture::None(""));
     let file_id = file.0.drive_file_id.clone();
-    let uncompressed = drive_audio::is_uncompressed(&file.0);
-    use_effect(use_reactive!(|file_id, uncompressed| {
+    let extension = extension_of(&file.0);
+    let playtime = file.0.playtime_float();
+    let mut loading = use_signal(|| None::<Task>);
+    use_effect(use_reactive!(|file_id, extension, playtime| {
+        // The previous track's load would draw its bars over this one's.
+        if let Some(previous) = loading.write().take() {
+            previous.cancel();
+        }
         picture.set(Picture::None(""));
         if file_id.is_empty() {
             return;
         }
-        if !uncompressed {
-            picture.set(Picture::None("Markers only"));
-            return;
-        }
-        spawn(async move {
-            match load_peaks(&file_id, picture).await {
+        let task = spawn(async move {
+            match load_peaks(&file_id, &extension, playtime, picture).await {
                 Ok(peaks) => picture.set(Picture::Ready(peaks)),
                 Err(message) => {
                     platform::log(&format!("[waveform] peaks: {message}"));
@@ -70,6 +73,7 @@ pub fn Waveform(
                 }
             }
         });
+        loading.set(Some(task));
     }));
     let mut width = use_signal(|| 0.0_f64);
     let markers = use_memo(use_reactive!(|file| markers_for(file.0.track.as_ref())));
@@ -202,8 +206,24 @@ fn Bars(peaks: Rc<Vec<f64>>, position: f64) -> Element {
     }
 }
 
-/// A WAV's peaks: from this run, the cache, or range reads over the network (shown as they arrive).
-async fn load_peaks(file_id: &str, mut picture: Signal<Picture>) -> Result<Rc<Vec<f64>>, String> {
+/// The Drive file's extension in lower case, else the collection's file's.
+fn extension_of(file: &FileEntry) -> String {
+    let name = if file.drive_file_name.is_empty() {
+        file.track.as_ref().map_or("", |t| t.path.as_str())
+    } else {
+        file.drive_file_name.as_str()
+    };
+    name.rsplit_once('.')
+        .map_or_else(String::new, |(_, ext)| ext.to_ascii_lowercase())
+}
+
+/// A file's peaks: from this run, the cache, or range reads over the network (shown as they arrive).
+async fn load_peaks(
+    file_id: &str,
+    extension: &str,
+    playtime: Option<f64>,
+    picture: Signal<Picture>,
+) -> Result<Rc<Vec<f64>>, String> {
     if let Some(peaks) = PEAKS.with(|m| m.borrow().get(file_id).cloned()) {
         return Ok(peaks);
     }
@@ -218,24 +238,11 @@ async fn load_peaks(file_id: &str, mut picture: Signal<Picture>) -> Result<Rc<Ve
     }
 
     let url = drive_audio::direct_url_for(file_id);
-    let head = read(&url, 0, HEADER_BYTES as u64 - 1).await?;
-    let header = WavHeader::parse(&head).map_err(|e| e.to_string())?;
-    let starts = header
-        .window_starts(NET_BUCKETS, NET_WINDOW_BYTES)
-        .map_err(|e| e.to_string())?;
-    let mut peaks = vec![0.0; starts.len()];
-    picture.set(Picture::Loading(Rc::new(peaks.clone())));
-    let window = NET_WINDOW_BYTES as u64;
-    let mut reads = futures::stream::iter(starts.into_iter().enumerate())
-        .map(|(i, start)| {
-            let url = url.clone();
-            async move { (i, read(&url, start, start + window - 1).await) }
-        })
-        .buffer_unordered(CONCURRENCY);
-    while let Some((i, bytes)) = reads.next().await {
-        peaks[i] = peak_of(&bytes?, header.bits);
-        picture.set(Picture::Loading(Rc::new(peaks.clone())));
-    }
+    let peaks = if extension == "wav" {
+        wav_peaks(&url, picture).await?
+    } else {
+        decoded_peaks(&url, extension, playtime, picture).await?
+    };
 
     if let Ok(json) = serde_json::to_vec(&peaks) {
         platform::cache_set(&key, &json).await;
@@ -245,14 +252,51 @@ async fn load_peaks(file_id: &str, mut picture: Signal<Picture>) -> Result<Rc<Ve
     Ok(peaks)
 }
 
-/// One range of the file from Drive, with the token renewed once if Drive refuses it.
-async fn read(url: &str, start: u64, end: u64) -> Result<Vec<u8>, String> {
-    let token = auth::get_token().await;
-    let (mut status, mut body) = platform::fetch_range(url, token.as_deref(), start, end).await?;
-    if status == 401 || status == 403 {
-        let renewed = auth::refresh_token().await;
-        (status, body) = platform::fetch_range(url, renewed.as_deref(), start, end).await?;
+async fn decoded_peaks(
+    url: &str,
+    extension: &str,
+    playtime: Option<f64>,
+    mut picture: Signal<Picture>,
+) -> Result<Vec<f64>, String> {
+    let head = read_range(url, 0, 0).await?;
+    let len = head.total.filter(|n| *n > 0).ok_or("no file length")?;
+    let mut draw = |peaks: &[f64]| picture.set(Picture::Loading(Rc::new(peaks.to_vec())));
+    draw(&[0.0; NET_BUCKETS]);
+    sampled_peaks::load(len, extension, playtime, |a, b| read(url, a, b), draw).await
+}
+
+async fn wav_peaks(url: &str, mut picture: Signal<Picture>) -> Result<Vec<f64>, String> {
+    let head = read(url, 0, HEADER_BYTES as u64 - 1).await?;
+    let header = WavHeader::parse(&head).map_err(|e| e.to_string())?;
+    let starts = header
+        .window_starts(NET_BUCKETS, NET_WINDOW_BYTES)
+        .map_err(|e| e.to_string())?;
+    let mut peaks = vec![0.0; starts.len()];
+    picture.set(Picture::Loading(Rc::new(peaks.clone())));
+    let window = NET_WINDOW_BYTES as u64;
+    let mut reads = futures::stream::iter(starts.into_iter().enumerate())
+        .map(|(i, start)| async move { (i, read(url, start, start + window - 1).await) })
+        .buffer_unordered(CONCURRENCY);
+    while let Some((i, bytes)) = reads.next().await {
+        peaks[i] = peak_of(&bytes?, header.bits);
+        picture.set(Picture::Loading(Rc::new(peaks.clone())));
     }
+    Ok(peaks)
+}
+
+/// One range of the file from Drive, with the token renewed once if Drive refuses it.
+async fn read_range(url: &str, start: u64, end: u64) -> Result<RangeReply, String> {
+    let token = auth::get_token().await;
+    let reply = platform::fetch_range(url, token.as_deref(), start, end).await?;
+    if reply.status == 401 || reply.status == 403 {
+        let renewed = auth::refresh_token().await;
+        return platform::fetch_range(url, renewed.as_deref(), start, end).await;
+    }
+    Ok(reply)
+}
+
+async fn read(url: &str, start: u64, end: u64) -> Result<Vec<u8>, String> {
+    let RangeReply { status, body, .. } = read_range(url, start, end).await?;
     match status {
         206 => Ok(body),
         // A server that ignores Range sends the whole file: take the part asked for.
