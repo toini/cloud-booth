@@ -13,8 +13,8 @@ use web_sys::{Blob, FileReaderSync, XmlHttpRequest, XmlHttpRequestResponseType};
 use crate::reader::Fetch;
 
 thread_local! {
-    /// The HTTP status of the last range request that failed, 0 for none or no answer. The worker reads it after a
-    /// failed open or decode, so `player.js` can tell an expired session (401) from a dropped connection.
+    /// The HTTP status of the last range request, 0 for no answer. The worker reads it after a failed open or decode,
+    /// so `player.js` can tell an expired session (401), a dropped connection (0) and a file it cannot decode (206) apart.
     static LAST_STATUS: Cell<u16> = const { Cell::new(0) };
     /// Blobs by key: a `Blob` is a `JsValue`, which is not `Send`, and the decoder's source must be.
     static BLOBS: RefCell<HashMap<u32, Blob>> = RefCell::new(HashMap::new());
@@ -47,8 +47,8 @@ impl Fetch for XhrFetch {
         // A synchronous send throws on a network failure.
         xhr.send().map_err(abort)?;
         let status = xhr.status().map_err(abort)?;
+        LAST_STATUS.with(|s| s.set(status));
         if status != 200 && status != 206 {
-            LAST_STATUS.with(|s| s.set(status));
             return Err(io::Error::other(format!("http {status}")));
         }
         let body = xhr.response().map_err(abort)?;
