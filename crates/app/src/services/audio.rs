@@ -1,0 +1,517 @@
+//! The audio output under `PlayerService` (`player.rs`): what `player.js` does on the web, behind one API.
+//!
+//! - **Web**: `player.js` and its one `<audio>` element, unchanged (ADR 20261220-17 §3).
+//! - **Android**: the Media3 `PlaybackService` in `android/media`, through `MediaBridge`, so playback goes on
+//!   with the screen off and the lock screen, notification and TV remote control it. The bridge has no
+//!   callbacks, so a poller reads its state four times a second and raises the same events `player.js`
+//!   raises (`loading`, `playing`, `paused`, `ended`, `previewEnd`, `idle`, `error`, progress).
+//!
+//! Events are delivered synchronously, as `player.js`'s were through `DotNetRef`: the handler runs inside
+//! the call that raised it (for example `stop()` reports `idle` before it returns).
+
+/// What the output reports, as `player.js`'s `invokeMethodAsync` calls did.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// `OnProgress(currentTime, duration)`.
+    Progress(f64, f64),
+    /// `OnPlaybackStateChanged(state, fileId)`.
+    State(String, Option<String>),
+    /// `OnBufferChanged(state, fraction, nextReady, network)`. Android reports no download progress.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    Buffer(String, f64, bool, Option<String>),
+}
+
+/// One file `plan` names: what to download (web) or queue next (Android).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlanItem {
+    pub id: String,
+    pub bytes: Option<i64>,
+    pub url: Option<String>,
+    pub start: Option<f64>,
+    /// The gig preview's end.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub end: Option<f64>,
+    pub stream: bool,
+    /// The tempo and the beatgrid's start in ms, for the web's DJ engine to mix by.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub bpm: Option<f64>,
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub grid_ms: Option<f64>,
+    /// The player moves on to this file by itself (continuous play or gig preview), so the output queues it.
+    pub auto: bool,
+    /// Beat-match or crossfade into it (gig preview) rather than follow gaplessly.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub mix: bool,
+    /// For the system's media controls.
+    pub title: String,
+    pub artist: String,
+}
+
+#[cfg(target_arch = "wasm32")]
+pub use web::*;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::*;
+
+#[cfg(target_arch = "wasm32")]
+mod web {
+    use std::cell::RefCell;
+
+    use wasm_bindgen::JsValue;
+
+    use super::{Event, PlanItem};
+    use crate::js::{self, DotNetRef};
+
+    thread_local! {
+        static CALLBACKS: RefCell<Option<DotNetRef>> = const { RefCell::new(None) };
+    }
+
+    pub fn init(handler: impl Fn(Event) + 'static) {
+        let callbacks = DotNetRef::new(move |name, args| match name {
+            "OnProgress" => handler(Event::Progress(js::arg_f64(args, 0), js::arg_f64(args, 1))),
+            "OnPlaybackStateChanged" => handler(Event::State(
+                js::arg_string(args, 0).unwrap_or_default(),
+                js::arg_string(args, 1),
+            )),
+            "OnBufferChanged" => handler(Event::Buffer(
+                js::arg_string(args, 0).unwrap_or_default(),
+                js::arg_f64(args, 1),
+                js::arg_bool(args, 2),
+                js::arg_string(args, 3),
+            )),
+            _ => {}
+        });
+        js::player_init(callbacks.value());
+        crate::platform::check_ui_thread("audio");
+        CALLBACKS.with(|c| *c.borrow_mut() = Some(callbacks));
+    }
+
+    /// The `<audio>` element, so the waveform attaches to it rather than loading a second copy.
+    #[must_use]
+    pub fn element() -> JsValue {
+        js::player_element()
+    }
+
+    pub async fn play(
+        file_id: &str,
+        url: &str,
+        start: Option<f64>,
+        stop: Option<f64>,
+        rebound: bool,
+    ) {
+        let _ = js::player_play(file_id, url, js::opt_f64(start), js::opt_f64(stop), rebound).await;
+    }
+
+    pub fn cue(file_id: &str, url: &str, position: f64) {
+        let _ = js::player_cue(file_id, url, position);
+    }
+
+    pub fn pause() {
+        let _ = js::player_pause();
+    }
+
+    pub fn stop() {
+        let _ = js::player_stop();
+    }
+
+    /// Continues after a sign-in from where a 401 stopped it; false when nothing was stalled.
+    #[must_use]
+    pub fn resume() -> bool {
+        js::player_resume().unwrap_or(false)
+    }
+
+    pub fn seek(seconds: f64) {
+        let _ = js::player_seek(seconds);
+    }
+
+    pub fn set_bounds(stop: Option<f64>) {
+        let _ = js::player_set_bounds(js::opt_f64(stop));
+    }
+
+    fn item(i: &PlanItem) -> JsValue {
+        #[allow(clippy::cast_precision_loss)]
+        js::object(&[
+            ("id", JsValue::from_str(&i.id)),
+            (
+                "bytes",
+                i.bytes
+                    .map_or(JsValue::NULL, |b| JsValue::from_f64(b as f64)),
+            ),
+            (
+                "url",
+                i.url.as_deref().map_or(JsValue::NULL, JsValue::from_str),
+            ),
+            ("start", js::opt_f64(i.start)),
+            ("end", js::opt_f64(i.end)),
+            ("stream", JsValue::from_bool(i.stream)),
+            ("bpm", js::opt_f64(i.bpm)),
+            ("gridMs", js::opt_f64(i.grid_ms)),
+            ("auto", JsValue::from_bool(i.auto)),
+            ("mix", JsValue::from_bool(i.mix)),
+        ])
+    }
+
+    /// Which files to download whole, and what the DJ engine queues next.
+    pub fn plan(current: &PlanItem, next: Option<&PlanItem>) {
+        let next = next.map_or(JsValue::NULL, item);
+        // Failing that, playback goes on streaming.
+        let _ = js::player_plan(item(current), next);
+    }
+
+    /// The element's position, if there is an element.
+    #[must_use]
+    pub fn position() -> Option<f64> {
+        let p = js::player_position();
+        js_sys::Reflect::get(&p, &JsValue::from_str("current"))
+            .ok()
+            .and_then(|v| v.as_f64())
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    use super::{Event, PlanItem};
+
+    /// How often the poller reads the service's state.
+    const POLL: Duration = Duration::from_millis(250);
+
+    type Handler = Rc<dyn Fn(Event)>;
+
+    #[derive(Default)]
+    struct Out {
+        handler: Option<Handler>,
+        /// The file the app asked for, as `player.js`'s `currentId`.
+        current: Option<String>,
+        /// The preview's end bound, in seconds.
+        end_at: Option<f64>,
+        /// The next file the service has queued after the current one.
+        next: Option<String>,
+        /// The state last reported, so each change is reported once.
+        reported: String,
+        last_whole_second: i64,
+        /// A seek to apply once the planned next file starts (gig preview's load cue).
+        next_start: Option<f64>,
+        polling: bool,
+    }
+
+    thread_local! {
+        static OUT: RefCell<Out> = RefCell::new(Out::default());
+    }
+
+    fn with<R>(f: impl FnOnce(&mut Out) -> R) -> R {
+        crate::platform::check_ui_thread("audio");
+        OUT.with(|o| f(&mut o.borrow_mut()))
+    }
+
+    /// Raises an event outside any borrow: the handler calls back in.
+    fn raise(event: Event) {
+        if let Some(h) = with(|o| o.handler.clone()) {
+            h(event);
+        }
+    }
+
+    fn report(state: &str) {
+        let id = with(|o| {
+            o.reported = state.to_owned();
+            o.current.clone()
+        });
+        raise(Event::State(state.to_owned(), id));
+    }
+
+    pub fn init(handler: impl Fn(Event) + 'static) {
+        with(|o| o.handler = Some(Rc::new(handler)));
+        ensure_polling();
+    }
+
+    fn ensure_polling() {
+        if with(|o| std::mem::replace(&mut o.polling, true)) {
+            return;
+        }
+        crate::platform::spawn(async {
+            loop {
+                crate::platform::sleep(POLL).await;
+                poll();
+            }
+        });
+    }
+
+    #[cfg(target_os = "android")]
+    mod service {
+        pub use crate::android::bridge::{
+            QueueItem, pause, play_files, player_state, resume, seek, set_next, stop,
+        };
+    }
+
+    /// The host has no player: the same calls, answering "nothing plays".
+    #[cfg(not(target_os = "android"))]
+    mod service {
+        #[derive(Default)]
+        pub struct PlayerState {
+            pub media_id: String,
+            pub playing: bool,
+            pub buffering: bool,
+            pub ended: bool,
+            pub idle: bool,
+            pub position_ms: i64,
+            pub duration_ms: i64,
+            pub error: String,
+        }
+        #[allow(dead_code)]
+        pub struct QueueItem {
+            pub id: String,
+            pub title: String,
+            pub artist: String,
+        }
+        pub fn player_state() -> PlayerState {
+            PlayerState {
+                idle: true,
+                ..PlayerState::default()
+            }
+        }
+        pub fn play_files(_: &[QueueItem], _: usize, _: i64, _: bool) {}
+        pub fn set_next(_: &[QueueItem]) {}
+        pub fn pause() {}
+        pub fn resume() {}
+        pub fn stop() {}
+        pub fn seek(_: i64) {}
+    }
+
+    const FILE_PREFIX: &str = "file|";
+
+    fn file_of(media_id: &str) -> Option<&str> {
+        media_id
+            .strip_prefix(FILE_PREFIX)
+            .filter(|id| !id.is_empty())
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn seconds(ms: i64) -> f64 {
+        ms as f64 / 1000.0
+    }
+
+    #[allow(clippy::cast_possible_truncation)]
+    fn millis(seconds: f64) -> i64 {
+        (seconds.max(0.0) * 1000.0).round() as i64
+    }
+
+    /// The title and artist the system shows, from what the player has loaded.
+    fn describe(file_id: &str) -> service::QueueItem {
+        use crate::services::player;
+        let file = player::current_file().filter(|f| f.drive_file_id == file_id);
+        let track = file.as_ref().and_then(|f| f.track.clone());
+        service::QueueItem {
+            id: file_id.to_owned(),
+            title: player::current_title()
+                .or_else(|| track.as_ref().and_then(|t| t.title.clone()))
+                .unwrap_or_else(|| "Cloud Booth".to_owned()),
+            artist: track.and_then(|t| t.artist).unwrap_or_default(),
+        }
+    }
+
+    /// One read of the service, turned into `player.js`'s events.
+    fn poll() {
+        let state = service::player_state();
+        let file = file_of(&state.media_id).map(str::to_owned);
+        let (current, next, end_at) = with(|o| (o.current.clone(), o.next.clone(), o.end_at));
+        let Some(current) = current else {
+            return;
+        };
+
+        // The service moved on to the queued next file by itself (the screen may have been off).
+        if file.as_deref() != Some(current.as_str()) {
+            if file.is_some() && file == next {
+                let start = with(|o| {
+                    o.next = None;
+                    o.next_start.take()
+                });
+                report("ended");
+                // player.rs advanced to the same file: `play` found it already playing. Else adopt it.
+                if with(|o| o.current.as_deref() != file.as_deref()) {
+                    with(|o| o.current.clone_from(&file));
+                    report("loading");
+                }
+                if let Some(start) = start.filter(|s| *s > 0.0) {
+                    service::seek(millis(start));
+                }
+            }
+            return;
+        }
+
+        let time = seconds(state.position_ms);
+        let duration = seconds(state.duration_ms);
+        #[allow(clippy::cast_possible_truncation)]
+        let whole = time.floor() as i64;
+        if with(|o| std::mem::replace(&mut o.last_whole_second, whole)) != whole {
+            raise(Event::Progress(time, duration));
+        }
+
+        if let Some(end) = end_at
+            && state.playing
+            && time >= end
+        {
+            with(|o| o.end_at = None);
+            report("previewEnd");
+            return;
+        }
+
+        let now = if !state.error.is_empty() {
+            "error"
+        } else if state.ended {
+            "ended"
+        } else if state.buffering {
+            "loading"
+        } else if state.playing {
+            "playing"
+        } else if state.idle {
+            return;
+        } else {
+            "paused"
+        };
+        if with(|o| o.reported != now) {
+            if now == "error" {
+                crate::browser::log(&format!("[player] the service failed: {}", state.error));
+            }
+            report(now);
+        }
+    }
+
+    pub async fn play(
+        file_id: &str,
+        _url: &str,
+        start: Option<f64>,
+        stop: Option<f64>,
+        rebound: bool,
+    ) {
+        ensure_polling();
+        let state = service::player_state();
+        let playing_file = file_of(&state.media_id).map(str::to_owned);
+        let same = with(|o| o.current.as_deref() == Some(file_id));
+        if !same {
+            with(|o| {
+                o.current = Some(file_id.to_owned());
+                o.end_at = stop;
+                o.next = None;
+                o.last_whole_second = -1;
+            });
+            if playing_file.as_deref() == Some(file_id) {
+                // Already there: the service moved on to it by itself.
+                if let Some(start) = start.filter(|s| *s > 0.0) {
+                    service::seek(millis(start));
+                }
+                service::resume();
+            } else {
+                report("loading");
+                let item = describe(file_id);
+                service::play_files(&[item], 0, millis(start.unwrap_or(0.0)), true);
+            }
+            return;
+        }
+        if rebound {
+            with(|o| o.end_at = stop);
+            if let Some(start) = start {
+                service::seek(millis(start));
+            }
+        }
+        if state.idle || playing_file.as_deref() != Some(file_id) {
+            let at = start.unwrap_or_else(|| seconds(state.position_ms));
+            service::play_files(&[describe(file_id)], 0, millis(at), true);
+        } else {
+            service::resume();
+        }
+    }
+
+    pub fn cue(file_id: &str, _url: &str, position: f64) {
+        ensure_polling();
+        with(|o| {
+            o.current = Some(file_id.to_owned());
+            o.end_at = None;
+            o.next = None;
+            o.last_whole_second = -1;
+        });
+        service::play_files(&[describe(file_id)], 0, millis(position), false);
+    }
+
+    pub fn pause() {
+        service::pause();
+    }
+
+    pub fn stop() {
+        with(|o| {
+            o.current = None;
+            o.end_at = None;
+            o.next = None;
+            o.next_start = None;
+        });
+        service::stop();
+        report("idle");
+    }
+
+    /// Nothing stalls on a token here: the service renews its own tickets.
+    #[must_use]
+    pub fn resume() -> bool {
+        false
+    }
+
+    pub fn seek(seconds: f64) {
+        if seconds.is_finite() {
+            service::seek(millis(seconds));
+        }
+    }
+
+    pub fn set_bounds(stop: Option<f64>) {
+        with(|o| o.end_at = stop);
+    }
+
+    /// Queues `next` after the current file in the service when the app would advance to it by itself
+    /// (`auto`: continuous play or gig preview), so it plays on with the screen off.
+    pub fn plan(_current: &PlanItem, next: Option<&PlanItem>) {
+        let next = next.filter(|n| n.auto && !n.stream);
+        let wanted = next.map(|n| n.id.clone());
+        if with(|o| o.next == wanted) {
+            return;
+        }
+        with(|o| {
+            o.next.clone_from(&wanted);
+            o.next_start = next.and_then(|n| n.start);
+        });
+        let items: Vec<service::QueueItem> = next
+            .map(|n| service::QueueItem {
+                id: n.id.clone(),
+                title: n.title.clone(),
+                artist: n.artist.clone(),
+            })
+            .into_iter()
+            .collect();
+        service::set_next(&items);
+    }
+
+    #[must_use]
+    pub fn position() -> Option<f64> {
+        let state = service::player_state();
+        let current = with(|o| o.current.clone())?;
+        (file_of(&state.media_id) == Some(current.as_str())).then(|| seconds(state.position_ms))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn media_ids_name_files() {
+            assert_eq!(file_of("file|abc"), Some("abc"));
+            assert_eq!(file_of("file|"), None);
+            assert_eq!(file_of("entry|u|3"), None);
+        }
+
+        #[test]
+        fn seconds_and_millis() {
+            assert_eq!(millis(1.2345), 1235);
+            assert_eq!(millis(-3.0), 0);
+            assert!((seconds(1500) - 1.5).abs() < f64::EPSILON);
+        }
+    }
+}

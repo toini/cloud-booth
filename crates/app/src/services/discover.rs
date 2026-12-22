@@ -168,6 +168,7 @@ thread_local! {
 
 /// A short borrow: never call JS or another service inside `f`.
 fn with<R>(f: impl FnOnce(&mut Service) -> R) -> R {
+    crate::platform::check_ui_thread("discover");
     SERVICE.with(|s| f(&mut s.borrow_mut()))
 }
 
@@ -958,7 +959,7 @@ fn candidate_name(c: &SeedCandidate) -> String {
 pub fn refresh_genre(genre: &str) {
     let seeds = seeds_of(genre);
     let genre = genre.to_owned();
-    wasm_bindgen_futures::spawn_local(async move {
+    crate::platform::spawn(async move {
         let title = format!("Checking {}", plural(seeds.len(), "watched seed"));
         run(
             &genre,
@@ -981,7 +982,7 @@ pub fn refresh_one(key: &str, force: bool) {
     let Some(seed) = seed(key) else {
         return;
     };
-    wasm_bindgen_futures::spawn_local(async move {
+    crate::platform::spawn(async move {
         let genre = seed.genre.clone();
         let title = format!("Checking {}", seed.name);
         run(
@@ -1087,7 +1088,7 @@ pub fn add_and_search(
     url: Option<String>,
     on_done: impl FnOnce(SeedOutcome) + 'static,
 ) {
-    wasm_bindgen_futures::spawn_local(async move {
+    crate::platform::spawn(async move {
         let result: Rc<RefCell<Option<SeedOutcome>>> = Rc::new(RefCell::new(None));
         let slot = Rc::clone(&result);
         let genre = candidate.genre.clone();
@@ -1123,7 +1124,7 @@ pub fn add_and_search(
 /// "Add all N", after the cost warning: one after another, each checked before it is added.
 pub fn add_all_and_search(genre: &str, candidates: Vec<SeedCandidate>) {
     let genre = genre.to_owned();
-    wasm_bindgen_futures::spawn_local(async move {
+    crate::platform::spawn(async move {
         let title = format!("Adding {}", plural(candidates.len(), "seed"));
         run(
             &genre,
@@ -1141,7 +1142,7 @@ pub fn guess_seed_url(key: &str) {
     let Some(seed) = seed(key) else {
         return;
     };
-    wasm_bindgen_futures::spawn_local(async move {
+    crate::platform::spawn(async move {
         let genre = seed.genre.clone();
         let title = format!("Looking for {} on Bandcamp", seed.name);
         run(

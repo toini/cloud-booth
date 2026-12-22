@@ -18,14 +18,11 @@ use tgd_core::discover::crates::{
 use tgd_core::discover::genres;
 use tgd_core::discover::state::{Decision, Pass1, TrackState};
 use tgd_core::models::playable_item::{self, DiscoverPreview};
-use wasm_bindgen::JsCast;
-use wasm_bindgen::prelude::*;
 
 use crate::browser;
 use crate::components::discover::{
     CrateChips, DiscoverStars, ReportLine, RunReport, SaveStatusBlock, duration, set_safe,
 };
-use crate::js::{self, DotNetRef};
 use crate::notify;
 use crate::pages::discover::{
     is_playing_state, length, open_tab, playing_key, use_discover_load, use_player_key,
@@ -78,15 +75,15 @@ pub fn CratePage(genre: String, crate_id: String, tab: Option<String>) -> Elemen
                 "data-rename-input": "",
                 value: "{new_name}",
                 oninput: move |e| new_name.set(e.value()),
-                onkeydown: move |e: KeyboardEvent| {
+                onkeydown: crate::platform::on_ui(move |e: KeyboardEvent| {
                     if e.key() == Key::Enter {
                         save2();
                     } else if e.key() == Key::Escape {
                         renaming.set(false);
                     }
-                },
+                }),
             }
-            button { class: "discover-button", "data-rename-save": "", onclick: move |_| save_name(), "Save" }
+            button { class: "discover-button", "data-rename-save": "", onclick: crate::platform::on_ui(move |_| save_name()), "Save" }
             button { class: "discover-button subtle", onclick: move |_| renaming.set(false), "Cancel" }
         }
     } else {
@@ -117,11 +114,11 @@ pub fn CratePage(genre: String, crate_id: String, tab: Option<String>) -> Elemen
                 div { class: "discover-report crate-confirm", role: "alertdialog", "data-confirm-delete": "",
                     p { "Delete “{c.name}” and its {c.items.len()} tracks? Verdicts you gave stay in the log, but the list is gone on every device." }
                     button { class: "discover-button", "data-confirm-delete-yes": "",
-                        onclick: move |_| {
+                        onclick: crate::platform::on_ui(move |_| {
                             service::delete(&id);
                             confirm_delete.set(false);
                             router::navigate(&format!("/discover/{g}"));
-                        },
+                        }),
                         "Delete"
                     }
                     button { class: "discover-button subtle", onclick: move |_| confirm_delete.set(false), "Keep it" }
@@ -273,8 +270,8 @@ fn CrateShortlistTab(krate: Crate, liked: Vec<TrackState>, shortlist: Vec<TrackS
                                     }
                                     div { class: "discover-row-actions",
                                         DiscoverStars { value: t.rating, on_rate: move |r: i32| service::judge_track(&k1, Some(r), None, None) }
-                                        button { class: "discover-button buy", "data-buy": "", onclick: move |_| service::judge_track(&k2, None, Some(Decision::Buy), None), "Buy" }
-                                        button { class: "discover-button", "data-dont-buy": "", onclick: move |_| service::judge_track(&k3, None, Some(Decision::Skip), None), "Don't buy" }
+                                        button { class: "discover-button buy", "data-buy": "", onclick: crate::platform::on_ui(move |_| service::judge_track(&k2, None, Some(Decision::Buy), None)), "Buy" }
+                                        button { class: "discover-button", "data-dont-buy": "", onclick: crate::platform::on_ui(move |_| service::judge_track(&k3, None, Some(Decision::Skip), None)), "Don't buy" }
                                         if let Some(link) = link {
                                             a { class: "discover-link", href: "{link}", target: "_blank", rel: "noopener noreferrer", "{store_of(&link)} ↗" }
                                         }
@@ -293,13 +290,13 @@ fn CrateShortlistTab(krate: Crate, liked: Vec<TrackState>, shortlist: Vec<TrackS
             } else {
                 div { class: "discover-toolbar",
                     button { class: "discover-button", "data-copy-links": "",
-                        onclick: move |_| {
+                        onclick: crate::platform::on_ui(move |_| {
                             let text = service::shortlist_links(&copy_list);
                             spawn(async move {
                                 let ok = service::copy_to_clipboard(&text).await;
                                 set_safe(copied, ok);
                             });
-                        },
+                        }),
                         "Copy links"
                     }
                     if copied() {
@@ -325,8 +322,8 @@ fn CrateShortlistTab(krate: Crate, liked: Vec<TrackState>, shortlist: Vec<TrackS
                                                 {buy_text(&url)}
                                             }
                                         }
-                                        button { class: "discover-button", "data-bought": "", onclick: move |_| service::judge_track(&k1, None, None, Some(true)), "Bought" }
-                                        button { class: "discover-button", "data-remove": "", onclick: move |_| service::judge_track(&k2, None, Some(Decision::Skip), None), "Remove" }
+                                        button { class: "discover-button", "data-bought": "", onclick: crate::platform::on_ui(move |_| service::judge_track(&k1, None, None, Some(true))), "Bought" }
+                                        button { class: "discover-button", "data-remove": "", onclick: crate::platform::on_ui(move |_| service::judge_track(&k2, None, Some(Decision::Skip), None)), "Remove" }
                                     }
                                 }
                             }
@@ -490,7 +487,7 @@ struct TracksState {
     widget_attached: bool,
     widget_playing: bool,
     widget_error: Option<String>,
-    widget_ref: Option<DotNetRef>,
+    widget_ref: Option<widget::Handle>,
     just_played_key: Option<String>,
     manual_key: Option<String>,
     wait_for_verdict: bool,
@@ -596,7 +593,7 @@ fn offer_to_player(st: &St, crate_id: &str) {
     st.borrow_mut().offered = Some(signature);
     let rows: Vec<Row> = list.iter().filter_map(|i| entry_for(st, i)).collect();
     let id = format!("crate:{crate_id}");
-    wasm_bindgen_futures::spawn_local(async move { player::offer_queue(&id, &rows) });
+    crate::platform::spawn(async move { player::offer_queue(&id, &rows) });
 }
 
 /// The player moved on by itself: the card follows, and the track it left
@@ -640,40 +637,6 @@ fn next_after(c: &Crate, at: Option<&CrateItem>) -> Option<CrateItem> {
         .find(|q| index(&q.key) > from || from.is_none() && index(&q.key).is_some())
         .or_else(|| list.iter().find(not_at))
         .map(|q| (*q).clone())
-}
-
-fn widget_call(name: &str) {
-    let selector = "[data-soundcloud-widget]";
-    let name = name.to_owned();
-    wasm_bindgen_futures::spawn_local(async move {
-        if let (Some(module), Some(frame)) = (widget_module().await, frame(selector)) {
-            call_export(&module, &name, &[frame.into()]);
-        }
-    });
-}
-
-fn frame(selector: &str) -> Option<web_sys::Element> {
-    browser::document().and_then(|d| d.query_selector(selector).ok().flatten())
-}
-
-/// `import("/soundcloud-widget.js")`, at run time like the other modules.
-async fn widget_module() -> Option<JsValue> {
-    let import = js_sys::Function::new_with_args("u", "return import(u)");
-    let promise = import
-        .call1(&JsValue::NULL, &JsValue::from_str("/soundcloud-widget.js"))
-        .ok()?
-        .dyn_into::<js_sys::Promise>()
-        .ok()?;
-    wasm_bindgen_futures::JsFuture::from(promise).await.ok()
-}
-
-fn call_export(module: &JsValue, name: &str, args: &[JsValue]) -> Option<JsValue> {
-    let f = js_sys::Reflect::get(module, &JsValue::from_str(name))
-        .ok()?
-        .dyn_into::<js_sys::Function>()
-        .ok()?;
-    let array: js_sys::Array = args.iter().collect();
-    f.apply(module, &array).ok()
 }
 
 fn stop_widget(st: &St) {
@@ -774,7 +737,7 @@ fn move_to(st: &St, tick: Signal<u64>, to: Option<CrateItem>, play: bool) {
     };
     if play {
         let st = Rc::clone(st);
-        wasm_bindgen_futures::spawn_local(toggle_play(st, tick, to.key));
+        crate::platform::spawn(toggle_play(st, tick, to.key));
     } else if st
         .borrow()
         .widget_key
@@ -1011,7 +974,7 @@ fn CrateTracksTab(krate: Crate) -> Element {
         let st = Rc::clone(&st);
         move |key: String| {
             let st = Rc::clone(&st);
-            wasm_bindgen_futures::spawn_local(toggle_play(st, tick, key));
+            crate::platform::spawn(toggle_play(st, tick, key));
         }
     };
 
@@ -1142,15 +1105,15 @@ fn CrateTracksTab(krate: Crate) -> Element {
             div { class: "crate-just-played", role: "status", "data-just-played": "{jp.key}",
                 span { "Just played: " strong { "{jp.artist} – {jp.title}" } }
                 span { class: "crate-just-played-verdicts",
-                    button { class: "discover-verdict skip", "data-just-played-verdict": "skip", onclick: make(Pass1::Skip), "✗ Skip" }
-                    button { class: "discover-verdict maybe", "data-just-played-verdict": "maybe", onclick: make(Pass1::Maybe), "? Maybe" }
-                    button { class: "discover-verdict like", "data-just-played-verdict": "like", onclick: make(Pass1::Like), "♥ Like" }
+                    button { class: "discover-verdict skip", "data-just-played-verdict": "skip", onclick: crate::platform::on_ui(make(Pass1::Skip)), "✗ Skip" }
+                    button { class: "discover-verdict maybe", "data-just-played-verdict": "maybe", onclick: crate::platform::on_ui(make(Pass1::Maybe)), "? Maybe" }
+                    button { class: "discover-verdict like", "data-just-played-verdict": "like", onclick: crate::platform::on_ui(make(Pass1::Like)), "♥ Like" }
                     button { class: "discover-button subtle", "data-just-played-dismiss": "", title: "Leave it unheard",
-                        onclick: move |_| {
+                        onclick: crate::platform::on_ui(move |_| {
                             st_d.borrow_mut().just_played_key = None;
                             let mut b = bump;
                             b();
-                        },
+                        }),
                         "✕"
                     }
                 }
@@ -1233,12 +1196,13 @@ fn CrateTracksTab(krate: Crate) -> Element {
                         onkeydown: move |e: KeyboardEvent| {
                             e.stop_propagation();
                             if e.key() == Key::Enter {
-                                use_url(Rc::clone(&st2), k2.clone());
+                                let (st, key) = (Rc::clone(&st2), k2.clone());
+                                crate::platform::ui(move || use_url(st, key));
                             }
                         },
                     }
                     button { class: "discover-button", "data-use-url": "", disabled: p.busy,
-                        onclick: move |_| use_url2(Rc::clone(&st3), k3.clone()),
+                        onclick: crate::platform::on_ui(move |_| use_url2(Rc::clone(&st3), k3.clone())),
                         "Use"
                     }
                 }
@@ -1359,7 +1323,7 @@ fn CrateTracksTab(krate: Crate) -> Element {
                             button {
                                 class: if widget_here { "discover-button discover-play-button on" } else { "discover-button discover-play-button " },
                                 "data-play-preview": "", "data-play-source": "soundcloud", title: "Play or pause (P)",
-                                onclick: move |_| play1(k1.clone()),
+                                onclick: crate::platform::on_ui(move |_| play1(k1.clone())),
                                 if widget_here { "❚❚ Pause" } else { "▶ Play" }
                             }
                             span { class: "discover-hint", "data-widget-note": "", "SoundCloud widget: plays here, not in the player bar; no gapless, no waveform" }
@@ -1367,7 +1331,7 @@ fn CrateTracksTab(krate: Crate) -> Element {
                             button {
                                 class: if here { "discover-button discover-play-button on" } else { "discover-button discover-play-button " },
                                 "data-play-preview": "", "data-play-source": "bandcamp", title: "Play or pause (P)", disabled: p.busy,
-                                onclick: move |_| play2(k2.clone()),
+                                onclick: crate::platform::on_ui(move |_| play2(k2.clone())),
                                 if here { "❚❚ Pause" } else { "▶ Play" }
                             }
                             span { class: "discover-hint", "Bandcamp stream · plays in the player bar" }
@@ -1389,25 +1353,25 @@ fn CrateTracksTab(krate: Crate) -> Element {
                         p { class: "discover-warn", "data-widget-error": "", "{err}" }
                     }
                     div { class: "discover-verdicts",
-                        button { class: "discover-verdict skip", "data-verdict": "skip", title: "Skip (S): heard, not for me", onclick: move |_| v1(Pass1::Skip), "✗ Skip" }
-                        button { class: "discover-verdict maybe", "data-verdict": "maybe", title: "Maybe (M)", onclick: move |_| v2(Pass1::Maybe), "? Maybe" }
-                        button { class: "discover-verdict like", "data-verdict": "like", title: "Like (L)", onclick: move |_| v3(Pass1::Like), "♥ Like" }
+                        button { class: "discover-verdict skip", "data-verdict": "skip", title: "Skip (S): heard, not for me", onclick: crate::platform::on_ui(move |_| v1(Pass1::Skip)), "✗ Skip" }
+                        button { class: "discover-verdict maybe", "data-verdict": "maybe", title: "Maybe (M)", onclick: crate::platform::on_ui(move |_| v2(Pass1::Maybe)), "? Maybe" }
+                        button { class: "discover-verdict like", "data-verdict": "like", title: "Like (L)", onclick: crate::platform::on_ui(move |_| v3(Pass1::Like)), "♥ Like" }
                     }
                     div { class: "discover-card-extra",
                         DiscoverStars { value: track_rating, on_rate: rate.clone() }
                         button { class: if decision == Some(Decision::Buy) { "discover-button buy on" } else { "discover-button buy " },
-                            "data-buy": "", title: "Buy (B)", onclick: move |_| buy1(), "Buy"
+                            "data-buy": "", title: "Buy (B)", onclick: crate::platform::on_ui(move |_| buy1()), "Buy"
                         }
                         input {
                             class: "discover-input discover-note",
                             "data-note": "",
                             placeholder: "Note (N)",
                             value: "{note_value}",
-                            onchange: move |e| note1(e.value()),
+                            onchange: crate::platform::on_ui(move |e: Event<FormData>| note1(e.value())),
                             onkeydown: move |e| e.stop_propagation(),
                         }
                         if last_item.is_some() {
-                            button { class: "discover-button", "data-undo": "", title: "Undo (U)", onclick: move |_| undo1(), "Undo" }
+                            button { class: "discover-button", "data-undo": "", title: "Undo (U)", onclick: crate::platform::on_ui(move |_| undo1()), "Undo" }
                         }
                     }
                 }
@@ -1432,7 +1396,7 @@ fn CrateTracksTab(krate: Crate) -> Element {
                         "data-verdict-badge": vname,
                         title: "{core_crates::explain(*verdict_v)}: click to change or undo",
                         aria_expanded: if verdict_open { "true" } else { "false" },
-                        onclick: toggle_menu(VERDICT_MENU),
+                        onclick: crate::platform::on_ui(toggle_menu(VERDICT_MENU)),
                         "{core_crates::badge(*verdict_v, track_rating)}"
                     }
                     div { class: "discover-row-main",
@@ -1493,7 +1457,7 @@ fn CrateTracksTab(krate: Crate) -> Element {
                                         rsx! {
                                             li { key: "{ci}",
                                                 button { class: "discover-button", "data-pick": "{pick_id}", disabled: p.busy,
-                                                    onclick: move |_| service::pick(&k, c2.clone()),
+                                                    onclick: crate::platform::on_ui(move |_| service::pick(&k, c2.clone())),
                                                     "Use"
                                                 }
                                                 " {who}{cand.title} "
@@ -1522,36 +1486,36 @@ fn CrateTracksTab(krate: Crate) -> Element {
                                 "Listen on Beatport ↗"
                             }
                         } else if *state == CrateItemState::Found && !is_current {
-                            button { class: "discover-button", "data-listen-button": "", disabled: p.busy, onclick: listen, "▶ Listen" }
+                            button { class: "discover-button", "data-listen-button": "", disabled: p.busy, onclick: crate::platform::on_ui(listen), "▶ Listen" }
                         } else if matches!(state, CrateItemState::Pending | CrateItemState::NotFound | CrateItemState::Ambiguous) {
                             button { class: "discover-button", "data-find-menu-toggle": "", aria_expanded: if find_open { "true" } else { "false" },
-                                disabled: p.busy, onclick: toggle_menu(FIND_MENU), "Find ▾"
+                                disabled: p.busy, onclick: crate::platform::on_ui(toggle_menu(FIND_MENU)), "Find ▾"
                             }
                         }
                         button { class: "discover-button subtle", "data-more": "", title: "More", aria_expanded: if more_open { "true" } else { "false" },
-                            onclick: toggle_menu(MORE_MENU), "⋯"
+                            onclick: crate::platform::on_ui(toggle_menu(MORE_MENU)), "⋯"
                         }
                     }
                 }
                 if verdict_open {
                     div { class: "crate-menu crate-verdict-menu", "data-verdict-menu": "",
-                        button { class: if pass1 == Some(Pass1::Skip) { "discover-verdict skip on" } else { "discover-verdict skip " }, "data-set-verdict": "skip", onclick: set_verdict(Pass1::Skip), "✗ Skip" }
-                        button { class: if pass1 == Some(Pass1::Maybe) { "discover-verdict maybe on" } else { "discover-verdict maybe " }, "data-set-verdict": "maybe", onclick: set_verdict(Pass1::Maybe), "? Maybe" }
-                        button { class: if pass1 == Some(Pass1::Like) { "discover-verdict like on" } else { "discover-verdict like " }, "data-set-verdict": "like", onclick: set_verdict(Pass1::Like), "♥ Like" }
+                        button { class: if pass1 == Some(Pass1::Skip) { "discover-verdict skip on" } else { "discover-verdict skip " }, "data-set-verdict": "skip", onclick: crate::platform::on_ui(set_verdict(Pass1::Skip)), "✗ Skip" }
+                        button { class: if pass1 == Some(Pass1::Maybe) { "discover-verdict maybe on" } else { "discover-verdict maybe " }, "data-set-verdict": "maybe", onclick: crate::platform::on_ui(set_verdict(Pass1::Maybe)), "? Maybe" }
+                        button { class: if pass1 == Some(Pass1::Like) { "discover-verdict like on" } else { "discover-verdict like " }, "data-set-verdict": "like", onclick: crate::platform::on_ui(set_verdict(Pass1::Like)), "♥ Like" }
                         DiscoverStars { value: track_rating, on_rate: item_rate }
-                        button { class: if decision == Some(Decision::Buy) { "discover-button buy on" } else { "discover-button buy " }, "data-set-verdict": "buy", onclick: item_buy, "🛒 Buy" }
-                        button { class: if bought { "discover-button on" } else { "discover-button " }, "data-set-verdict": "bought", onclick: item_bought, "✓ Bought" }
+                        button { class: if decision == Some(Decision::Buy) { "discover-button buy on" } else { "discover-button buy " }, "data-set-verdict": "buy", onclick: crate::platform::on_ui(item_buy), "🛒 Buy" }
+                        button { class: if bought { "discover-button on" } else { "discover-button " }, "data-set-verdict": "bought", onclick: crate::platform::on_ui(item_bought), "✓ Bought" }
                         if *verdict_v != CrateVerdict::Unheard {
-                            button { class: "discover-button subtle", "data-verdict-clear": "", title: "Back to unheard", onclick: clear, "Undo: unheard" }
+                            button { class: "discover-button subtle", "data-verdict-clear": "", title: "Back to unheard", onclick: crate::platform::on_ui(clear), "Undo: unheard" }
                         }
                     }
                 }
                 if find_open {
                     div { class: "crate-menu crate-find-menu", "data-find-menu": "",
                         if *state == CrateItemState::Pending {
-                            button { class: "discover-button", "data-find": "", disabled: busy_or_run, title: "Look for its Bandcamp page", onclick: find_it, "Find it for me" }
+                            button { class: "discover-button", "data-find": "", disabled: busy_or_run, title: "Look for its Bandcamp page", onclick: crate::platform::on_ui(find_it), "Find it for me" }
                         } else {
-                            button { class: "discover-button subtle", "data-find-again": "", disabled: p.busy, title: "Look it up again", onclick: find_again, "Find again" }
+                            button { class: "discover-button subtle", "data-find-again": "", disabled: p.busy, title: "Look it up again", onclick: crate::platform::on_ui(find_again), "Find again" }
                         }
                         a { class: "discover-link", "data-bandcamp-search": "", href: core_crates::bandcamp_search_url(item), target: "_blank", rel: "noopener noreferrer",
                             title: "Bandcamp's own search, in a new tab", "Find on Bandcamp ↗"
@@ -1563,7 +1527,7 @@ fn CrateTracksTab(krate: Crate) -> Element {
                             a { class: "discover-link", "data-soundcloud-search": "", href: core_crates::soundcloud_search_url(item), target: "_blank", rel: "noopener noreferrer",
                                 title: "SoundCloud's own search, in a new tab", "Find on SoundCloud ↗"
                             }
-                            button { class: "discover-button", "data-try-soundcloud": "", disabled: p.busy, onclick: try_sc,
+                            button { class: "discover-button", "data-try-soundcloud": "", disabled: p.busy, onclick: crate::platform::on_ui(try_sc),
                                 title: "Ask SoundCloud's oEmbed for the uploader's or the artist's track with this title", "Try SoundCloud"
                             }
                         }
@@ -1573,12 +1537,12 @@ fn CrateTracksTab(krate: Crate) -> Element {
                 if more_open {
                     div { class: "crate-menu crate-more-menu", "data-more-menu": "",
                         if *state != CrateItemState::Owned && *state != CrateItemState::Pending {
-                            button { class: "discover-button subtle", "data-find-again": "", disabled: p.busy, title: "Forget this result and look it up again", onclick: find_again2, "Find again" }
+                            button { class: "discover-button subtle", "data-find-again": "", disabled: p.busy, title: "Forget this result and look it up again", onclick: crate::platform::on_ui(find_again2), "Find again" }
                         }
                         if *state == CrateItemState::Found {
                             {paste_box}
                         }
-                        button { class: "discover-button subtle", "data-remove-item": "", title: "Remove from this list", onclick: remove, "Remove from list" }
+                        button { class: "discover-button subtle", "data-remove-item": "", title: "Remove from this list", onclick: crate::platform::on_ui(remove), "Remove from list" }
                     }
                 }
                 {card}
@@ -1600,7 +1564,7 @@ fn CrateTracksTab(krate: Crate) -> Element {
     };
 
     rsx! {
-        section { class: "crate-tracks", "data-crate-tracks": "", tabindex: "0", onkeydown: on_key, "data-listen": "",
+        section { class: "crate-tracks", "data-crate-tracks": "", tabindex: "0", onkeydown: crate::platform::on_ui(on_key), "data-listen": "",
             p { class: "crate-explainer", "data-crate-explainer": "", "Listen → skip or keep → rate the keepers → buy" }
             nav { class: "crate-filters", aria_label: "Show", "data-crate-filters": "",
                 for f in FILTERS {
@@ -1614,7 +1578,7 @@ fn CrateTracksTab(krate: Crate) -> Element {
                                 class: if filter == f { "crate-filter active" } else { "crate-filter " },
                                 aria_pressed: if filter == f { "true" } else { "false" },
                                 "data-filter": filter_id(f),
-                                onclick: move |_| {
+                                onclick: crate::platform::on_ui(move |_| {
                                     {
                                         let mut s = st.borrow_mut();
                                         s.filter = f;
@@ -1623,7 +1587,7 @@ fn CrateTracksTab(krate: Crate) -> Element {
                                     }
                                     let mut b = bump;
                                     b();
-                                },
+                                }),
                                 "{core_crates::filter_label(f)} "
                                 span { class: "discover-count", "data-filter-count": "{n}", "{n}" }
                             }
@@ -1634,16 +1598,16 @@ fn CrateTracksTab(krate: Crate) -> Element {
             div { class: "discover-toolbar",
                 button { class: "discover-button", "data-find-all": "", disabled: running,
                     title: "Look up every track not looked up yet, one at a time",
-                    onclick: move |_| service::find_all(&id_for_find),
+                    onclick: crate::platform::on_ui(move |_| service::find_all(&id_for_find)),
                     {find_all_text}
                 }
                 if running {
-                    button { class: "discover-button subtle", "data-stop-find": "", onclick: move |_| service::stop_find_all(), "Stop" }
+                    button { class: "discover-button subtle", "data-stop-find": "", onclick: crate::platform::on_ui(move |_| service::stop_find_all()), "Stop" }
                 }
                 label { class: "discover-hint",
                     title: "On: the player stops at the end of each track until you skip, keep or rate it. Off: continuous play moves on, and Just played asks about the track that ended.",
                     input { r#type: "checkbox", "data-wait-verdict": "", checked: wait,
-                        onchange: move |e| {
+                        onchange: crate::platform::on_ui(move |e: Event<FormData>| {
                             let on = e.checked();
                             st_wait.borrow_mut().wait_for_verdict = on;
                             browser::local_set(WAIT_KEY, if on { "1" } else { "0" });
@@ -1651,7 +1615,7 @@ fn CrateTracksTab(krate: Crate) -> Element {
                             offer_to_player(&st_wait, &id);
                             let mut b = bump;
                             b();
-                        },
+                        }),
                     }
                     " wait for my verdict before the next track"
                 }
@@ -1666,16 +1630,16 @@ fn CrateTracksTab(krate: Crate) -> Element {
                 h2 { "Add tracks" }
                 p { class: "discover-hint", "One per line, “Artist - Title”." }
                 textarea { class: "discover-input crate-add", "data-add-tracks": "", rows: "3", value: "{add_text}",
-                    oninput: move |e| {
+                    oninput: crate::platform::on_ui(move |e: Event<FormData>| {
                         st_add.borrow_mut().add_text = e.value();
                         let mut b = bump;
                         b();
-                    },
+                    }),
                     onkeydown: move |e| e.stop_propagation(),
                 }
                 div { class: "discover-toolbar",
                     button { class: "discover-button", "data-add-tracks-button": "", disabled: add_text.trim().is_empty(),
-                        onclick: move |_| {
+                        onclick: crate::platform::on_ui(move |_| {
                             let Some(c) = service::get(&add_id) else { return };
                             let text = st_add2.borrow().add_text.clone();
                             let (added, skipped) = service::add_items(&c, &text);
@@ -1690,7 +1654,7 @@ fn CrateTracksTab(krate: Crate) -> Element {
                             drop(s);
                             let mut b = bump;
                             b();
-                        },
+                        }),
                         "Add"
                     }
                     if let Some(r) = add_result {
@@ -1702,28 +1666,100 @@ fn CrateTracksTab(krate: Crate) -> Element {
     }
 }
 
-/// Binds the SoundCloud widget in the card's iframe; its events come back here.
-async fn attach_widget(st: St, tick: Signal<u64>) {
-    browser::sleep(Duration::ZERO).await;
-    let Some(frame) = frame("[data-soundcloud-widget]") else {
-        return;
-    };
-    let Some(module) = widget_module().await else {
-        st.borrow_mut().widget_error = Some("The SoundCloud player did not load".to_owned());
-        return;
-    };
-    let st2 = Rc::clone(&st);
-    let handler = DotNetRef::new(move |_name, args| {
-        let evt = js::arg_string(args, 0).unwrap_or_default();
-        on_widget(&st2, tick, &evt);
-    });
-    let value = handler.value().clone();
-    st.borrow_mut().widget_ref = Some(handler);
-    if let Some(p) = call_export(&module, "attach", &[frame.into(), value])
-        .and_then(|p| p.dyn_into::<js_sys::Promise>().ok())
-        && let Err(e) = wasm_bindgen_futures::JsFuture::from(p).await
-    {
-        st.borrow_mut().widget_error = Some(browser::js_error_text(&e));
+/// The SoundCloud widget (`soundcloud-widget.js` driving the card's iframe). The web only for now: on
+/// Android the iframe shows, and the card says the in-page controls are not there yet.
+#[cfg(target_arch = "wasm32")]
+mod widget {
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    use dioxus::prelude::*;
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen::prelude::*;
+
+    use super::{St, on_widget};
+    use crate::browser;
+    use crate::js::{self, DotNetRef};
+
+    pub type Handle = DotNetRef;
+
+    pub fn widget_call(name: &str) {
+        let selector = "[data-soundcloud-widget]";
+        let name = name.to_owned();
+        crate::platform::spawn(async move {
+            if let (Some(module), Some(frame)) = (widget_module().await, frame(selector)) {
+                call_export(&module, &name, &[frame.into()]);
+            }
+        });
+    }
+
+    fn frame(selector: &str) -> Option<web_sys::Element> {
+        browser::document().and_then(|d| d.query_selector(selector).ok().flatten())
+    }
+
+    /// `import("/soundcloud-widget.js")`, at run time like the other modules.
+    async fn widget_module() -> Option<JsValue> {
+        let import = js_sys::Function::new_with_args("u", "return import(u)");
+        let promise = import
+            .call1(&JsValue::NULL, &JsValue::from_str("/soundcloud-widget.js"))
+            .ok()?
+            .dyn_into::<js_sys::Promise>()
+            .ok()?;
+        wasm_bindgen_futures::JsFuture::from(promise).await.ok()
+    }
+
+    fn call_export(module: &JsValue, name: &str, args: &[JsValue]) -> Option<JsValue> {
+        let f = js_sys::Reflect::get(module, &JsValue::from_str(name))
+            .ok()?
+            .dyn_into::<js_sys::Function>()
+            .ok()?;
+        let array: js_sys::Array = args.iter().collect();
+        f.apply(module, &array).ok()
+    }
+
+    /// Binds the SoundCloud widget in the card's iframe; its events come back here.
+    pub async fn attach_widget(st: St, tick: Signal<u64>) {
+        browser::sleep(Duration::ZERO).await;
+        let Some(frame) = frame("[data-soundcloud-widget]") else {
+            return;
+        };
+        let Some(module) = widget_module().await else {
+            st.borrow_mut().widget_error = Some("The SoundCloud player did not load".to_owned());
+            return;
+        };
+        let st2 = Rc::clone(&st);
+        let handler = DotNetRef::new(move |_name, args| {
+            let evt = js::arg_string(args, 0).unwrap_or_default();
+            on_widget(&st2, tick, &evt);
+        });
+        let value = handler.value().clone();
+        st.borrow_mut().widget_ref = Some(handler);
+        if let Some(p) = call_export(&module, "attach", &[frame.into(), value])
+            .and_then(|p| p.dyn_into::<js_sys::Promise>().ok())
+            && let Err(e) = wasm_bindgen_futures::JsFuture::from(p).await
+        {
+            st.borrow_mut().widget_error = Some(browser::js_error_text(&e));
+            let mut t = tick;
+            if let Ok(mut v) = t.try_write() {
+                *v += 1;
+            }
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod widget {
+    use dioxus::prelude::*;
+
+    use super::St;
+
+    pub struct Handle;
+
+    pub fn widget_call(_name: &str) {}
+
+    pub async fn attach_widget(st: St, tick: Signal<u64>) {
+        st.borrow_mut().widget_error =
+            Some("SoundCloud previews do not play inside the Android app yet.".to_owned());
         let mut t = tick;
         if let Ok(mut v) = t.try_write() {
             *v += 1;
@@ -1731,6 +1767,9 @@ async fn attach_widget(st: St, tick: Signal<u64>) {
     }
 }
 
+use widget::{attach_widget, widget_call};
+
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 /// From soundcloud-widget.js: ready, play, pause, finish, error.
 fn on_widget(st: &St, tick: Signal<u64>, evt: &str) {
     match evt {

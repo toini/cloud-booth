@@ -39,11 +39,11 @@ pub fn ColumnPicker(
     rsx! {
         div {
             class: "column-picker",
-            onkeydown: move |e: KeyboardEvent| {
+            onkeydown: crate::platform::on_ui(move |e: KeyboardEvent| {
                 if open() && e.key() == Key::Escape {
                     close();
                 }
-            },
+            }),
             button {
                 r#type: "button",
                 class: "column-picker-toggle",
@@ -52,11 +52,11 @@ pub fn ColumnPicker(
                 aria_controls: "column-picker-menu",
                 aria_label: "Columns",
                 title: "Choose the visible columns",
-                onclick: move |_| {
+                onclick: crate::platform::on_ui(move |_| {
                     let now = !open();
                     open.set(now);
                     focus_menu.set(now);
-                },
+                }),
                 // On a phone-narrow header only the icon shows.
                 span { class: "column-picker-icon", aria_hidden: "true", "▥" }
                 span { class: "button-label", "Columns " }
@@ -64,7 +64,7 @@ pub fn ColumnPicker(
             }
             if open() {
                 // Click anywhere outside the menu closes it.
-                div { class: "column-picker-backdrop", onclick: move |_| close() }
+                div { class: "column-picker-backdrop", onclick: crate::platform::on_ui(move |_| close())}
                 div {
                     id: "column-picker-menu",
                     class: "column-picker-menu",
@@ -81,7 +81,7 @@ pub fn ColumnPicker(
                                 "data-col": column.id,
                                 checked: column.visible,
                                 disabled: column.locked,
-                                onchange: move |_| on_toggle.call(column.id),
+                                onchange: crate::platform::on_ui(move |_| on_toggle.call(column.id)),
                             }
                             span { "{column.label}" }
                         }
@@ -89,7 +89,7 @@ pub fn ColumnPicker(
                     button {
                         r#type: "button",
                         class: "column-picker-reset",
-                        onclick: move |_| on_reset.call(()),
+                        onclick: crate::platform::on_ui(move |_| on_reset.call(())),
                         "Reset to default"
                     }
                 }

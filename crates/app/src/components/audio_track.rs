@@ -48,7 +48,7 @@ pub fn AudioTrack(file: RowRef, token: Option<String>) -> Element {
             "data-state": state,
             title: "{label}",
             aria_label: "{label}",
-            onclick: toggle,
+            onclick: crate::platform::on_ui(toggle),
             disabled,
             if state == "loading" {
                 span { class: "play-icon spinner", aria_hidden: "true" }

@@ -14,6 +14,11 @@ const CAST_CONNECTED_ICON: &str = "M1 18v3h3c0-1.66-1.34-3-3-3zm0-4v2c2.76 0 5 2
 /// `CastButton.razor`.
 #[component]
 pub fn CastButton() -> Element {
+    // The Android app has no Cast sender (ADR 20261220-17, "The platform seam"): the system's output
+    // switcher covers it, so the button would only ever say "unavailable".
+    if cfg!(not(target_arch = "wasm32")) {
+        return rsx! {};
+    }
     // Loaded without waiting for a click so an already-running session is
     // rejoined on a reload.
     use_effect(cast::ensure_initialized);
@@ -43,13 +48,13 @@ pub fn CastButton() -> Element {
             "data-cast-state": state,
             title: "{label}",
             aria_label: "{label}",
-            onclick: move |_| {
+            onclick: crate::platform::on_ui(move |_| {
                 if cast::is_connected() {
                     cast::disconnect();
                 } else {
-                    wasm_bindgen_futures::spawn_local(cast::connect());
+                    crate::platform::spawn(cast::connect());
                 }
-            },
+            }),
             svg { view_box: "0 0 24 24", "aria-hidden": "true",
                 path { d: if connected { CAST_CONNECTED_ICON } else { CAST_ICON } }
             }
@@ -63,7 +68,7 @@ pub fn CastButton() -> Element {
 #[component]
 pub fn RemoteToggle() -> Element {
     use_effect(|| {
-        wasm_bindgen_futures::spawn_local(remote_bridge::start());
+        crate::platform::spawn(remote_bridge::start());
     });
     notify::watch_remote();
 
@@ -92,12 +97,12 @@ pub fn RemoteToggle() -> Element {
             "data-remote-connected": if connected { "true" } else { "false" },
             aria_pressed: if enabled { "true" } else { "false" },
             title: "{label}",
-            onclick: move |_| {
-                wasm_bindgen_futures::spawn_local(async {
+            onclick: crate::platform::on_ui(move |_| {
+                crate::platform::spawn(async {
                     remote::set_enabled(!remote::enabled()).await;
                     remote_bridge::evaluate_now().await;
                 });
-            },
+            }),
             span { aria_hidden: "true", "📱" }
             span { class: "remote-toggle-label",
                 if enabled {
@@ -137,7 +142,7 @@ pub fn CastBar() -> Element {
                     class: "cast-bar-transport",
                     title: play_label,
                     aria_label: play_label,
-                    onclick: move |_| cast::play_or_pause(),
+                    onclick: crate::platform::on_ui(move |_| cast::play_or_pause()),
                     if playing {
                         "❚❚"
                     } else {
@@ -152,11 +157,11 @@ pub fn CastBar() -> Element {
                     max: "{max}",
                     step: "1",
                     value: "{position}",
-                    onchange: move |e: Event<FormData>| {
+                    onchange: crate::platform::on_ui(move |e: Event<FormData>| {
                         if let Ok(seconds) = e.value().parse::<f64>() {
                             cast::seek(seconds);
                         }
-                    },
+                    }),
                 }
                 span { class: "cast-bar-time",
                     "{track_time::format(Some(time))} / {track_time::format(Some(duration))}"
@@ -165,7 +170,7 @@ pub fn CastBar() -> Element {
                     class: "cast-bar-transport",
                     title: "Stop",
                     aria_label: "Stop",
-                    onclick: move |_| cast::stop(),
+                    onclick: crate::platform::on_ui(move |_| cast::stop()),
                     "■"
                 }
             } else {
