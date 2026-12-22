@@ -182,8 +182,13 @@ jobs:
         include:
           - device: phone
             profile: pixel_7
+            target: google_apis
           - device: tablet
             profile: pixel_tablet
+            target: google_apis
+          - device: tv
+            profile: tv_1080p
+            target: google-tv
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -218,7 +223,7 @@ jobs:
           ANDROID_APK: ${{ github.workspace }}/apks/target/android/cloud-booth-debug.apk
         with:
           api-level: 36
-          target: google_apis
+          target: ${{ matrix.target }}
           arch: x86_64
           profile: ${{ matrix.profile }}
           cores: 4

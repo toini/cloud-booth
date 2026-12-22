@@ -74,6 +74,7 @@ for (const [name, gapMs] of [['', 3000], [' twice at once', 400]] as const) {
 }
 
 test('a change of the system theme overlay brings the app back on the same page', async ({ app, device }) => {
+  test.skip(await device.isTv(), 'A TV has no navigation bar, so not this overlay either');
   await playing(app, device);
   const at = (await device.session())!.positionMs;
   const overlay = (mode: string) =>

@@ -118,16 +118,17 @@ export class Device {
     const pid = await this.pid(`${APP}:playback`);
     if (!pid) return null;
     const dump = await this.shell('dumpsys media.audio_flinger');
-    const track = new RegExp(`^.*\\byes\\s+${pid}/.*$`, 'm');
+    // The client is `pid/uid` on Android 16 and the pid alone on 14.
+    const track = new RegExp(`^.*\\byes\\s+${pid}[/\\s].*$`, 'm');
     const thread = dump.split(/^(?=Output thread )/m).find((t) => track.test(t));
     if (!thread) return null;
     const row = track.exec(thread)![0];
     // … Server FrmCnt FrmRdy F …: the frames the mixer has consumed, in hex.
     const frames = /\s([0-9A-F]{8})\s+\d+\s+\d+\s+[A-Z]\s/.exec(row);
     if (!frames) throw new Error(`cannot read the frame counter from: ${row}`);
-    const history = thread.split('Signal power history (resolution: 50.0 ms):')[1] ?? '';
+    const history = thread.split(/Signal power history.*:\n/)[1] ?? '';
     const power: number[] = [];
-    for (const line of history.split('\n').slice(1)) {
+    for (const line of history.split('\n')) {
       const values = /^\s*\d\d-\d\d \d\d:\d\d:\d\d\.\d+:(.*)$/.exec(line)?.[1];
       if (values === undefined) break;
       // Silence is written as -inf or left out; brackets and sums mark the signal's edges.
@@ -145,6 +146,16 @@ export class Device {
   /** A media key, as a headset, a keyboard or the lock screen sends it: to the media session, not to the page. */
   mediaKey(key: 'play' | 'pause' | 'play-pause' | 'next' | 'previous'): Promise<string> {
     return this.shell(`cmd media_session dispatch ${key}`);
+  }
+
+  /** A key of the TV's remote: DPAD_DOWN, DPAD_CENTER, BACK … It goes to what has the focus. */
+  key(name: string): Promise<string> {
+    return this.shell(`input keyevent KEYCODE_${name}`);
+  }
+
+  /** Whether this is a TV: the screen is driven with a remote. */
+  async isTv(): Promise<boolean> {
+    return (await this.shell('pm list features')).includes('android.software.leanback');
   }
 
   /** Whether the app's activity is the one in front. */
