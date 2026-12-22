@@ -30,6 +30,7 @@ const server = {
 export default defineConfig({
   testDir: '.',
   testMatch: /auth-session\.spec\.ts/,
+  testIgnore: 'android/**',
   timeout: 120_000,
   expect: { timeout: 20_000 },
   fullyParallel: false,

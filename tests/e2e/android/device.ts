@@ -1,0 +1,163 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { chromium, type Browser, type Page } from '@playwright/test';
+
+const run = promisify(execFile);
+
+export const APP = 'io.github.toini.cloudbooth';
+const ACTIVITY = `${APP}/dev.dioxus.main.MainActivity`;
+
+/** What the system's media controls (lock screen, notification, watch) know about the app's playback. */
+export interface Session {
+  state: string;
+  positionMs: number;
+  title: string;
+}
+
+/** What the mixer plays for the app: frames taken from its AudioTrack, and the output's recent power (dBFS, 50 ms each; none in silence). */
+export interface Output {
+  frames: number;
+  power: number[];
+}
+
+/**
+ * One Android emulator, driven through adb, with the app's WebView as a Playwright page over its DevTools socket.
+ *
+ * Every adb call names the serial, and only emulators are accepted: a developer's own phone or tablet may be
+ * attached to the same adb server, and these tests clear the app's data.
+ */
+export class Device {
+  private browser?: Browser;
+  private forwarded?: string;
+
+  constructor(readonly serial: string) {
+    if (!/^emulator-\d+$/.test(serial)) {
+      throw new Error(`ANDROID_SERIAL must name an emulator (emulator-<port>), not "${serial}"`);
+    }
+  }
+
+  async adb(...args: string[]): Promise<string> {
+    const { stdout } = await run('adb', ['-s', this.serial, ...args], {
+      timeout: 180_000,
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    return stdout;
+  }
+
+  shell(command: string): Promise<string> {
+    return this.adb('shell', command);
+  }
+
+  /** A fresh install's state: no sign-in, no cache, and an empty log. */
+  async reset(): Promise<void> {
+    await this.detach();
+    await this.shell(`pm clear ${APP}`);
+    await this.adb('logcat', '-b', 'all', '-c');
+  }
+
+  /** Starts the app (or brings it to the front) and returns its page. */
+  async launch(extras: Record<string, string> = {}): Promise<Page> {
+    const args = Object.entries(extras).flatMap(([k, v]) => ['--es', k, v]);
+    await this.adb('shell', 'am', 'start', '-W', '-n', ACTIVITY, ...args);
+    return this.attach();
+  }
+
+  /** The UI process's pid ("" when it is not running). The media service is a process of its own. */
+  async pid(process = APP): Promise<string> {
+    return (await this.shell(`pidof ${process} || true`)).trim();
+  }
+
+  /** Connects to the WebView of the running UI process. A restarted app has a new one: attach again. */
+  async attach(timeoutMs = 30_000): Promise<Page> {
+    await this.detach();
+    const deadline = Date.now() + timeoutMs;
+    let last: unknown;
+    while (Date.now() < deadline) {
+      try {
+        const pid = await this.pid();
+        if (!pid) throw new Error('the app is not running');
+        this.forwarded = (await this.adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${pid}`)).trim();
+        // A WebView has no browser contexts, so Playwright's default overrides (downloads, media) are refused.
+        this.browser = await chromium.connectOverCDP(`http://127.0.0.1:${this.forwarded}`, {
+          noDefaults: true,
+          timeout: 10_000,
+        });
+        const page = this.browser.contexts()[0]?.pages()[0];
+        if (!page) throw new Error('the WebView has no page yet');
+        return page;
+      } catch (e) {
+        last = e;
+        await this.detach();
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
+    throw new Error(`could not attach to the app's WebView: ${last}`);
+  }
+
+  async detach(): Promise<void> {
+    await this.browser?.close().catch(() => {});
+    this.browser = undefined;
+    if (this.forwarded) await this.adb('forward', '--remove', `tcp:${this.forwarded}`).catch(() => {});
+    this.forwarded = undefined;
+  }
+
+  /** The app's media session as the system sees it, or null when it has none. */
+  async session(): Promise<Session | null> {
+    const dump = await this.shell('dumpsys media_session');
+    const at = dump.indexOf(`package=${APP}\n`);
+    if (at < 0) return null;
+    const block = dump.slice(at, at + 3000);
+    const state = /state=PlaybackState \{state=([A-Z_]+)\(\d+\), position=(-?\d+)/.exec(block);
+    if (!state) return null;
+    const title = /description=(.*)/.exec(block)?.[1].split(', ')[0] ?? '';
+    return { state: state[1], positionMs: Number(state[2]), title };
+  }
+
+  /** The mixer's view of the app's active AudioTrack, or null when none is playing. */
+  async output(): Promise<Output | null> {
+    const pid = await this.pid(`${APP}:playback`);
+    if (!pid) return null;
+    const dump = await this.shell('dumpsys media.audio_flinger');
+    const track = new RegExp(`^.*\\byes\\s+${pid}/.*$`, 'm');
+    const thread = dump.split(/^(?=Output thread )/m).find((t) => track.test(t));
+    if (!thread) return null;
+    const row = track.exec(thread)![0];
+    // … Server FrmCnt FrmRdy F …: the frames the mixer has consumed, in hex.
+    const frames = /\s([0-9A-F]{8})\s+\d+\s+\d+\s+[A-Z]\s/.exec(row);
+    if (!frames) throw new Error(`cannot read the frame counter from: ${row}`);
+    const history = thread.split('Signal power history (resolution: 50.0 ms):')[1] ?? '';
+    const power: number[] = [];
+    for (const line of history.split('\n').slice(1)) {
+      const values = /^\s*\d\d-\d\d \d\d:\d\d:\d\d\.\d+:(.*)$/.exec(line)?.[1];
+      if (values === undefined) break;
+      // Silence is written as -inf or left out; brackets and sums mark the signal's edges.
+      for (const v of values.matchAll(/-?\d+\.\d+/g)) power.push(Number(v[0]));
+    }
+    return { frames: parseInt(frames[1], 16), power };
+  }
+
+  /** Crashes of the app's processes since the last reset: a Java exception, a Rust panic's abort, a native signal. */
+  async crashes(): Promise<string> {
+    const log = await this.adb('logcat', '-b', 'crash', '-d', '-v', 'brief');
+    return log.includes(APP) ? log : '';
+  }
+
+  /** A media key, as a headset, a keyboard or the lock screen sends it: to the media session, not to the page. */
+  mediaKey(key: 'play' | 'pause' | 'play-pause' | 'next' | 'previous'): Promise<string> {
+    return this.shell(`cmd media_session dispatch ${key}`);
+  }
+
+  /** Whether the app's activity is the one in front. */
+  async inFront(): Promise<boolean> {
+    const dump = await this.shell('dumpsys activity activities');
+    return new RegExp(`(topResumedActivity|ResumedActivity)[=:].*${APP}/`).test(dump);
+  }
+
+  screenshot(): Promise<Buffer> {
+    return run('adb', ['-s', this.serial, 'exec-out', 'screencap', '-p'], {
+      encoding: 'buffer',
+      maxBuffer: 64 * 1024 * 1024,
+      timeout: 30_000,
+    }).then((r) => r.stdout);
+  }
+}
