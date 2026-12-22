@@ -219,3 +219,9 @@ current during a fade, so the app, which had moved on, did not recognise the dec
   `set_end` follow it: a seek during a fade ends the outgoing track at once and moves the incoming one. This holds on Android too.
 - **Turning Continuous off, or leaving gig preview, plans the queue again,** so the engine does not hand over by itself to a track the
   app no longer moves on to.
+
+## Amendment 2026-12-22: a playing track moves to its downloaded copy
+
+A track that starts streaming no longer streams to its end. When its prefetch completes, the page hands the Blob to the decode worker,
+whose reader answers every later read from it (`StreamThenBlob` in `crates/dj-web`). The decoder stays as it is and nothing is
+re-probed, so there is nothing to hear. A track that is reconnecting reads on from the copy at once.
