@@ -225,3 +225,17 @@ current during a fade, so the app, which had moved on, did not recognise the dec
 A track that starts streaming no longer streams to its end. When its prefetch completes, the page hands the Blob to the decode worker,
 whose reader answers every later read from it (`StreamThenBlob` in `crates/dj-web`). The decoder stays as it is and nothing is
 re-probed, so there is nothing to hear. A track that is reconnecting reads on from the copy at once.
+
+## Amendment 2026-12-22: a hidden page hands over to `<audio>`
+
+- **A silent carrier.** While the engine plays, the page's `<audio>` element loops ten seconds of silence. It holds the media keys and the
+  lock screen, keeps the element allowed to play later without a click, and tells when the browser refuses to play without one.
+- **Parked.** When the page is hidden and the browser suspends the `AudioContext`, `<audio>` takes the track over at the engine's
+  position. Tracks then follow each other as on the `<audio>` path, without mixing. When the page shows again the engine takes over.
+  A browser that keeps the context running, as desktop Chrome does, never parks.
+- **`element()` is `null` whenever the engine is on,** parked or not: the element may hold the carrier. The waveform follows
+  `player:time`, and the remembered position (`playback:v1`) follows the new `player:position` event. Until now the position was not
+  saved on the engine path.
+- **Checked in desktop WebKit** (Playwright's, all the engine specs), which also settles the open question of passing the compiled WASM
+  module to a worklet there. **Not checked on an iPhone:** when iOS suspends the context, and whether it lets the element start from a
+  hidden page, need a real device before the engine becomes the default.
