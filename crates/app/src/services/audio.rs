@@ -235,7 +235,8 @@ mod native {
         /// A seek to apply once the planned next file starts (gig preview's load cue).
         next_start: Option<f64>,
         polling: bool,
-        /// The service has been seen on `current`: if it is elsewhere now, it moved by itself.
+        /// The service has been on `current`: if it is elsewhere now, it moved by itself. Until then it may still be on
+        /// the track before, which says nothing.
         reached: bool,
     }
 
@@ -374,7 +375,7 @@ mod native {
         let (current, reached, next, previous, end_at) = with(|o| {
             (
                 o.current.clone(),
-                std::mem::replace(&mut o.reached, file.is_some() && file == o.current),
+                o.reached,
                 o.next
                     .as_ref()
                     .filter(|n| Some(&n.after) == o.current.as_ref())
@@ -390,6 +391,9 @@ mod native {
         // The service moved by itself (the screen may have been off): the track ended, or Next or Previous was
         // pressed outside the app.
         if file.as_deref() != Some(current.as_str()) {
+            if !reached {
+                return;
+            }
             let moved = if file.is_some() && file == previous {
                 with(|o| {
                     o.next = None;
@@ -404,7 +408,7 @@ mod native {
                     o.next_start.take()
                 });
                 Some((if next.1 { "skipped" } else { "ended" }, start))
-            } else if reached && file.is_some() {
+            } else if file.is_some() {
                 // To a track queued before this page started: it shows what the service says.
                 with(|o| o.current.clone_from(&file));
                 report("moved");
@@ -416,7 +420,10 @@ mod native {
                 report(event);
                 // player.rs advanced to the same file: `play` found it already playing. Else adopt it.
                 if with(|o| o.current.as_deref() != file.as_deref()) {
-                    with(|o| o.current.clone_from(&file));
+                    with(|o| {
+                        o.current.clone_from(&file);
+                        o.reached = true;
+                    });
                     report("loading");
                 }
                 if let Some(start) = start.filter(|s| *s > 0.0) {
@@ -425,6 +432,7 @@ mod native {
             }
             return;
         }
+        with(|o| o.reached = true);
 
         let time = seconds(state.position_ms);
         let duration = seconds(state.duration_ms);
@@ -465,6 +473,7 @@ mod native {
     }
 
     fn start_file(file_id: &str, url: &str, at: f64) {
+        with(|o| o.reached = false);
         service::play_files(&[describe(file_id, url)], 0, millis(at), true);
         send_next();
     }
@@ -502,6 +511,7 @@ mod native {
             });
             if playing_file.as_deref() == Some(file_id) {
                 // Already there: the service moved on to it by itself.
+                with(|o| o.reached = true);
                 if let Some(start) = start.filter(|s| *s > 0.0) {
                     service::seek(millis(start));
                 }
@@ -558,6 +568,7 @@ mod native {
             o.end_at = None;
             o.next = None;
             o.previous = None;
+            o.reached = true;
             o.reported.clear();
             o.last_whole_second = -1;
         });
@@ -576,6 +587,7 @@ mod native {
             o.end_at = None;
             o.next = None;
             o.previous = None;
+            o.reached = false;
             o.last_whole_second = -1;
         });
         service::play_files(&[describe(file_id, url)], 0, millis(position), false);
