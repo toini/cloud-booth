@@ -225,6 +225,8 @@ and the Android build renders the web's own pages (`crate::App`).
   again. `OneActivityApp` (the application class, in `android/media`) catches both before the native side runs, and `RestartActivity`,
   in a process of its own, starts the activity in a fresh process, on the same page when it was made again. Releasing
   `ndk_context` ourselves was not enough, because the process still exits with the old activity.
+  Since 2026-12-23 the app ends its process itself, two seconds after tao's event loop: tao's `exit` runs the exit handlers, which took
+  the graphics driver down under threads that still drew, and that aborted. The two seconds let the media service of a paused app stop.
 - **A page that starts joins what the service plays** (`audio::adopt`). It used to load its remembered track, paused, over it, which
   stopped the music after every restart of the UI.
 - **What stays web-only for now.** Cast: the Web Sender SDK does not run in a WebView, so the Cast button does not show and the system
