@@ -11,7 +11,8 @@ name = "tgd_dj_engine"
 
 [dependencies]
 thiserror.workspace = true
-symphonia = { version = "0.6", default-features = false, features = ["mp3", "flac", "aac", "isomp4", "wav", "aiff", "alac", "pcm"] }
+# id3v2: without it the probe searches an MP3's tag for audio, and finds some in cover art and Traktor's own data.
+symphonia = { version = "0.6", default-features = false, features = ["mp3", "flac", "aac", "isomp4", "wav", "aiff", "alac", "pcm", "id3v2"] }
 
 [lints]
 workspace = true

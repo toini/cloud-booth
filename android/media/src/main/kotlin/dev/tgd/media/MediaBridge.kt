@@ -114,6 +114,7 @@ class MediaBridge(private val activity: Activity) {
     /** The UI's state to keep (JSON, the Rust side's business). Returns at once. */
     fun saveUiState(state: String): String {
         uiState = state
+        OneActivityApp.lastUiState = state
         return "ok"
     }
 
@@ -123,8 +124,9 @@ class MediaBridge(private val activity: Activity) {
      */
     fun restoredUiState(): String = guard {
         started.await(5, TimeUnit.SECONDS)
-        val state = restored.orEmpty()
+        val state = restored ?: activity.intent?.getStringExtra(OneActivityApp.EXTRA_UI_STATE).orEmpty()
         restored = null
+        activity.intent?.removeExtra(OneActivityApp.EXTRA_UI_STATE)
         state
     }
 
@@ -301,8 +303,8 @@ class MediaBridge(private val activity: Activity) {
     }
 
     /**
-     * Queues Drive files and starts at one of them: `{"items":[{"id","title","artist"}],"index","startMs","play"}`.
-     * Each becomes `file|<id>` ([BrowseTree.fileItem]); `play` false only loads (a restored track, paused).
+     * Queues Drive files and starts at one of them: `{"items":[{"id","preview","title","artist"}],"index","startMs","play"}`.
+     * Each becomes `file|<id>` ([BrowseTree.fileItem]); one with `preview` streams from that route instead of Drive; `play` false only loads (a restored track, paused).
      */
     fun playFiles(request: String): String = guard {
         val o = JSONObject(request)
@@ -434,8 +436,12 @@ class MediaBridge(private val activity: Activity) {
             val id = item.optString("id").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val title = item.optString("title").ifEmpty { null }
             val artist = item.optString("artist").ifEmpty { null }
+            val preview = if (item.isNull("preview")) null else item.optString("preview").ifEmpty { null }
             MediaItem.Builder()
                 .setMediaId(BrowseTree.FILE_PREFIX + id)
+                .setRequestMetadata(
+                    MediaItem.RequestMetadata.Builder().setMediaUri(preview?.let(android.net.Uri::parse)).build(),
+                )
                 .setMediaMetadata(
                     androidx.media3.common.MediaMetadata.Builder()
                         .setTitle(title)

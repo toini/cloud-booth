@@ -66,6 +66,10 @@ async function timeOpen(page: Page, to: { uuid: string; entries: number }): Prom
 const cacheWritten = (page: Page) =>
   page.waitForEvent('console', { predicate: (m) => m.text().includes('[perf] nml.cache.write'), timeout: 60_000 });
 
+/** Resolves once the file index is built and stored; a playlist opens without waiting for it. */
+const indexWritten = (page: Page) =>
+  page.waitForEvent('console', { predicate: (m) => m.text().includes('[perf] index.build.save'), timeout: 60_000 });
+
 const since = (calls: DriveCall[], from: number) => calls.slice(from);
 const count = (calls: DriveCall[], kind: DriveCall['kind']) => calls.filter((c) => c.kind === kind).length;
 
@@ -76,8 +80,10 @@ test.describe('large collection', () => {
 
   test('switching between two large playlists makes no Drive lookups after the first', async ({ page }) => {
     const calls = await mockDrive(page, largeOptions());
+    const indexed = indexWritten(page);
     await page.goto(`/playlist/${BIG_A.uuid}`);
     await expect(rows(page)).toHaveCount(BIG_A.entries);
+    await indexed;
 
     const before = calls.length;
     const toB = await timeSwitch(page, BIG_B);
@@ -96,14 +102,33 @@ test.describe('large collection', () => {
     await expect(page.locator('#playlist-table tbody .play-button:not([disabled])').first()).toBeVisible();
   });
 
+  test('a playlist opens while the file index is still being built', async ({ page }) => {
+    let finish = () => {};
+    const listing = new Promise<void>((resolve) => { finish = resolve; });
+    const calls = await mockDrive(page, largeOptions({ listing }));
+    const indexed = indexWritten(page);
+    await page.goto(`/playlist/${BIG_A.uuid}`);
+
+    await expect(rows(page)).toHaveCount(BIG_A.entries);
+    await expect(page.locator('#playlist-table tbody .play-button:not([disabled])').first()).toBeVisible();
+    expect(count(calls, 'query')).toBeGreaterThan(1); // its own files, by name
+
+    // The index goes on in the background and answers the next playlist.
+    finish();
+    await indexed;
+    const before = calls.length;
+    await timeSwitch(page, BIG_B);
+    expect(since(calls, before).filter((c) => c.kind !== 'media')).toEqual([]);
+  });
+
   test('a reload reuses the cached collection and file index', async ({ page }) => {
     const calls = await mockDrive(page, largeOptions());
-    const written = cacheWritten(page);
+    const written = Promise.all([cacheWritten(page), indexWritten(page)]);
     await page.goto(`/playlist/${BIG_A.uuid}`);
     await expect(rows(page)).toHaveCount(BIG_A.entries);
+    await written;
     expect(count(calls, 'collection')).toBe(1);
     expect(count(calls, 'list')).toBeGreaterThan(0);
-    await written;
 
     const before = calls.length;
     await page.reload();
@@ -137,8 +162,10 @@ test.describe('large collection', () => {
     // Track 50 is in the collection but not in Drive (every 50th is missing).
     const opts = largeOptions({ changes: [] });
     const calls = await mockDrive(page, opts);
+    const indexed = indexWritten(page);
     await page.goto(`/playlist/${BIG_A.uuid}`);
     await expect(rows(page)).toHaveCount(BIG_A.entries);
+    await indexed;
     const missingBefore = Number(await page.locator('[data-not-playable]').getAttribute('data-not-playable'));
     expect(missingBefore).toBeGreaterThan(0);
 

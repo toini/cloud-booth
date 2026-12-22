@@ -8,6 +8,7 @@ use tgd_core::models::track_date;
 use tgd_core::nml::{COLLECTION_FILE_NAME, Folder, Playlist};
 
 use crate::browser;
+use crate::notify;
 use crate::router::{self, NavLink};
 use crate::services::drive::DriveError;
 use crate::services::{auth, collection, errors};
@@ -70,9 +71,15 @@ pub fn FolderTree() -> Element {
     let mut load = use_signal(|| Load::Loading);
     let mut open_state = use_signal(BTreeMap::<String, bool>::new);
 
-    use_hook(move || {
+    use_effect(move || {
+        let round = notify::watch_reload();
+        load.set(Load::Loading);
         spawn(async move {
-            match collection::get_collection().await {
+            let result = collection::get_collection().await;
+            if round != notify::reload_count() {
+                return; // a newer load answers for this one
+            }
+            match result {
                 Ok(c) => {
                     let folders: Vec<Folder> = c.sidebar_folders().cloned().collect();
                     let root: Vec<Playlist> = c.root_playlists().cloned().collect();

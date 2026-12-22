@@ -184,9 +184,11 @@ impl Engine {
         Ok(())
     }
 
-    /// Moves the playing track to `seconds`. Its deck starts over there (the host feeds it from `seconds`), a fade
-    /// under way is dropped, and the queued track is planned again; its new transition is returned.
+    /// Moves the playing track to `seconds`. Its deck starts over there (the host feeds it from `seconds`), and the
+    /// queued track is planned again; its new transition is returned. During a fade the playing track is the incoming
+    /// one ([`Self::current`]): the outgoing one ends at once.
     pub fn seek(&mut self, seconds: f64) -> Result<Option<Transition>, EngineError> {
+        self.finish_fade();
         let current = self.current.take().ok_or(EngineError::NothingPlaying)?;
         let mut plan = current.plan.clone();
         plan.start = seconds.max(0.0);
@@ -194,7 +196,6 @@ impl Engine {
         slot.deck.set_tempo(current.deck.tempo());
         slot.deck.set_eq(current.deck.eq());
         self.current = Some(slot);
-        self.fade = None;
         match self.next.take() {
             Some(next) => self.enqueue(next.plan).map(Some),
             None => Ok(None),
@@ -202,10 +203,15 @@ impl Engine {
     }
 
     /// Moves the playing track's end point, as when gig preview is turned on or off for it. The queued track is
-    /// planned again; its new transition is returned, and the host feeds it from the new start.
+    /// planned again; its new transition is returned, and the host feeds it from the new start. During a fade it is
+    /// the incoming track's end, and the fade goes on.
     pub fn set_end(&mut self, end: Option<f64>) -> Result<Option<Transition>, EngineError> {
-        if self.fade.is_some() {
-            return Err(EngineError::Fading);
+        if self.fade.is_some()
+            && let Some(next) = self.next.as_mut()
+        {
+            next.plan.end = end;
+            next.deck.set_end(end);
+            return Ok(None);
         }
         let current = self.current.as_mut().ok_or(EngineError::NothingPlaying)?;
         current.plan.end = end;
@@ -272,7 +278,7 @@ impl Engine {
         Some(target.saturating_sub(slot.deck.queued_frames()))
     }
 
-    /// The tracks loaded now: the playing one first.
+    /// The tracks loaded now: the outgoing one first during a fade, else the playing one.
     #[must_use]
     pub fn loaded(&self) -> Vec<TrackId> {
         [self.current.as_ref(), self.next.as_ref()]
@@ -282,9 +288,15 @@ impl Engine {
             .collect()
     }
 
+    /// The playing track. From a fade's first frame it is the incoming one, as [`Event::Started`] says: the host has
+    /// moved on to it, so its position is what a listener sees and a seek is meant for it.
     #[must_use]
     pub fn current(&self) -> Option<TrackId> {
-        self.current.as_ref().map(|s| s.plan.id)
+        let playing = match (&self.fade, &self.next) {
+            (Some(_), Some(next)) => Some(next),
+            _ => self.current.as_ref(),
+        };
+        playing.map(|s| s.plan.id)
     }
 
     /// Where track `id` is, in its own seconds.
@@ -476,6 +488,39 @@ impl Engine {
         }
     }
 
+    /// After a beat-matched fade the incoming track glides back to its own tempo.
+    fn glide_home(&mut self, incoming: &Slot, t: Option<Transition>) {
+        if let Some(t) = t.filter(|t| t.kind == TransitionKind::BeatMatched && t.glide_beats > 0)
+            && let Some(grid) = incoming.plan.grid
+        {
+            let from = incoming.deck.tempo();
+            let seconds = f64::from(t.glide_beats) * grid.beat_length() / ((from + 1.0) / 2.0);
+            self.glide = Some(Ramp {
+                from,
+                to: 1.0,
+                total: (seconds * f64::from(self.out_rate)) as u64,
+                done: 0,
+            });
+        }
+    }
+
+    /// Ends a fade under way now: the outgoing track is dropped and the incoming one plays alone.
+    fn finish_fade(&mut self) {
+        if self.fade.is_none() || self.next.is_none() {
+            return;
+        }
+        self.fade = None;
+        let (Some(ended), Some(next)) = (self.current.take(), self.next.take()) else {
+            return;
+        };
+        self.events.push(Event::Ended {
+            id: ended.plan.id,
+            frame: self.clock,
+        });
+        self.glide_home(&next, ended.transition);
+        self.current = Some(next);
+    }
+
     /// The playing track ended `played` frames into `out`: the next one takes over. In a fade it already plays; in a
     /// gapless transition it starts on the very next frame.
     fn hand_over(&mut self, out: &mut [f32], played: usize, at: u64) {
@@ -491,21 +536,8 @@ impl Engine {
         let Some(mut next) = self.next.take() else {
             return;
         };
-        let t = ended.transition;
         if was_fading {
-            if let Some(t) =
-                t.filter(|t| t.kind == TransitionKind::BeatMatched && t.glide_beats > 0)
-                && let Some(grid) = next.plan.grid
-            {
-                let from = next.deck.tempo();
-                let seconds = f64::from(t.glide_beats) * grid.beat_length() / ((from + 1.0) / 2.0);
-                self.glide = Some(Ramp {
-                    from,
-                    to: 1.0,
-                    total: (seconds * f64::from(self.out_rate)) as u64,
-                    done: 0,
-                });
-            }
+            self.glide_home(&next, ended.transition);
         } else {
             self.events.push(Event::Started {
                 id: next.plan.id,
@@ -853,6 +885,68 @@ mod tests {
         assert!((e.position(1).unwrap() - 30.0).abs() < 1e-9);
         assert!((t.fade_start - 52.0).abs() < 1e-9);
         assert_eq!(e.loaded(), vec![1, 2]);
+    }
+
+    /// An engine two seconds into the 16-beat fade (12 s to 20 s) from track 1 into track 2.
+    fn mid_fade() -> Engine {
+        let mut e = Engine::new(RATE, TransitionOptions::default());
+        e.play(plan(1, 0.0, Some(20.0), Some(120.0)));
+        e.enqueue(plan(2, 0.0, Some(30.0), Some(117.0))).unwrap();
+        run(
+            &mut e,
+            &[(1, clicks(20.0, 120.0, 0)), (2, clicks(40.0, 117.0, 1))],
+            &mut Vec::new(),
+            RATE as usize * 14,
+        );
+        e.drain_events();
+        e
+    }
+
+    #[test]
+    fn during_a_fade_the_incoming_track_is_the_current_one() {
+        let e = mid_fade();
+        assert_eq!(e.current(), Some(2));
+        assert_eq!(e.loaded(), vec![1, 2]);
+        assert!((e.position(2).unwrap() - 2.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn a_seek_during_a_fade_moves_the_incoming_track() {
+        let mut e = mid_fade();
+        assert_eq!(e.seek(25.0).unwrap(), None);
+        assert_eq!(e.loaded(), vec![2]);
+        assert!((e.position(2).unwrap() - 25.0).abs() < 1e-9);
+        let events = e.drain_events();
+        assert!(
+            matches!(events[..], [Event::Ended { id: 1, .. }]),
+            "{events:?}"
+        );
+        // It still glides home from the outgoing tempo.
+        assert!(e.tempo(2).unwrap() > 1.0);
+        e.render(&mut vec![0.0; RATE as usize * 20 * CHANNELS]);
+        assert!((e.tempo(2).unwrap() - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn set_end_during_a_fade_is_the_incoming_tracks() {
+        let mut e = mid_fade();
+        assert_eq!(e.set_end(Some(10.0)).unwrap(), None);
+        assert_eq!(e.loaded(), vec![1, 2]);
+        run(
+            &mut e,
+            &[(1, clicks(20.0, 120.0, 0)), (2, clicks(40.0, 117.0, 1))],
+            &mut vec![(1, 20 * RATE as usize), (2, 0)],
+            RATE as usize * 9,
+        );
+        let ended: Vec<_> = e
+            .drain_events()
+            .into_iter()
+            .filter_map(|ev| match ev {
+                Event::Ended { id, .. } => Some(id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ended, vec![1, 2]);
     }
 
     #[test]
