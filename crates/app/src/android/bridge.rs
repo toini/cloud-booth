@@ -336,10 +336,12 @@ pub fn log(line: &str) {
     let _ = with(|b| ffi::log(b, line));
 }
 
-/// One Drive file to queue.
+/// One Drive file or store preview to queue.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct QueueItem {
     pub id: String,
+    /// A store preview's route on the server; `None` for a Drive file.
+    pub preview: Option<String>,
     pub title: String,
     pub artist: String,
 }

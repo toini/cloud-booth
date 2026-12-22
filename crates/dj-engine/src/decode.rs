@@ -22,6 +22,12 @@ use crate::CHANNELS;
 pub enum DecodeError {
     #[error("the file has no audio track the decoder knows")]
     NoAudioTrack,
+    /// What the file was taken for, and the codec's id in it.
+    #[error("no decoder for {container} audio (codec {codec})")]
+    UnknownCodec {
+        container: &'static str,
+        codec: String,
+    },
     #[error("seek target {0} s is not a time")]
     BadSeek(f64),
     #[error(transparent)]
@@ -106,8 +112,14 @@ impl Decoder {
             .and_then(|p| p.audio())
             .ok_or(DecodeError::NoAudioTrack)?;
         let sample_rate = params.sample_rate.ok_or(DecodeError::NoAudioTrack)?;
-        let decoder = symphonia::default::get_codecs()
-            .make_audio_decoder(params, &AudioDecoderOptions::default())?;
+        let codecs = symphonia::default::get_codecs();
+        if codecs.get_audio_decoder(params.codec).is_none() {
+            return Err(DecodeError::UnknownCodec {
+                container: format.format_info().long_name,
+                codec: params.codec.to_string(),
+            });
+        }
+        let decoder = codecs.make_audio_decoder(params, &AudioDecoderOptions::default())?;
         let duration = track.num_frames.map(|n| n as f64 / f64::from(sample_rate));
         let track_id = track.id;
         let time_base = track.time_base;
@@ -153,6 +165,23 @@ impl Decoder {
         let target = (seconds.max(0.0) * rate).round();
         let landed = (self.seconds_of(seeked.actual_ts.get()) * rate).round();
         self.skip = (target - landed).max(0.0) as usize;
+        Ok(())
+    }
+
+    /// Moves to about `seconds`, reading as little as the container allows. For sampling a picture of the audio,
+    /// not for playing: a file with no seek table (an MP3) lands where its average bit rate says.
+    pub fn seek_near(&mut self, seconds: f64) -> Result<(), DecodeError> {
+        let time =
+            Time::try_from_secs_f64(seconds.max(0.0)).ok_or(DecodeError::BadSeek(seconds))?;
+        self.format.seek(
+            SeekMode::Coarse,
+            SeekTo::Time {
+                time,
+                track_id: Some(self.track_id),
+            },
+        )?;
+        self.decoder.reset();
+        self.skip = 0;
         Ok(())
     }
 

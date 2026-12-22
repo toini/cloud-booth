@@ -38,7 +38,9 @@ pairing and the status.
 - **Landscape from 700px (TV, tablet on its side):** the card widens to 46rem and the QR sits beside the code and the
   hint, so the pairing fits on one screen. On the TV it keeps the safe-area margins. The code never wraps.
 - **After approval** the device leaves the page at its next poll, before the collection is downloaded. `/music` says
-  "Loading your collection…" until it is there.
+  what the load is doing until it is there ("Reading your Drive…", "Downloading your collection…"). After 75 seconds, or when it
+  fails, it offers Retry. The car's sign-in screen closes at approval too, and its media screen shows the loading.
+- **Sign-out** deletes what the device kept of the collection, in the pages' cache and in the media service.
 
 ## Google TV (10-foot)
 
@@ -50,7 +52,8 @@ Built:
 - **Focus.** A 3px `--cb-focus` ring, a shadow and a 2% scale, distinct from the now-playing accent bar. The play
   button's ring has a gap, so it reads against the accent fill.
 - **D-pad order** is spatial (`nav.js`): arrows move to the nearest item in that direction, so the sidebar, the list and
-  the player's buttons form one grid. Entering a list focuses its playing row, else its first row.
+  the player's buttons form one grid. Hidden items (the closed sidebar's) don't count, Left and Right don't jump to another
+  row far above or below, and a button that was disabled while it worked keeps its place. Entering a list focuses its playing row, else its first row.
 - **Focus stays put after play.** Focus that moves with no key press or tap within 600 ms goes back to the item the
   user was on. On the Bravia, focus landed on the player's Previous button after play. The suspected cause is the
   WebView taking focus back when playback starts; it did not reproduce on the emulator, so the guard is still to be
@@ -97,10 +100,13 @@ Cost: a new view and a seekable progress bar.
 ## Web app on these devices
 
 - **Phone (below 641px).** The top bar shows the wordmark alone, so "TRAKTOR" is not cut to "TRAK…".
+- **Playlist table.** The title gets about 2.5 times the width of each other text column, and the table's minimum width
+  follows the columns shown (`table_style` in `playlist.rs`), so hiding columns makes it fit a narrow screen; below that
+  width it scrolls sideways inside its box. A dragged width wins. The expand column is there only when a row can expand.
 - **Spec-pinned.** At 800×1280, `sidebar-layout.spec.ts` pins the drawer below 1000px, the Preview and Columns
   buttons under 34px and the notice under 48px. Larger hit targets there need a spec change, so they are not made.
 - **Proposed.** Below 641px, the playlist table becomes two-line rows (title over artist, with length and play button).
-  At 384px only "C4 202…" of a title fits today. This changes the table's DOM, which a dozen specs read.
+  At 384px only the title fits beside the play button today. This changes the table's DOM, which a dozen specs read.
 
 ## Colour schemes
 

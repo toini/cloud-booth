@@ -1,7 +1,7 @@
 # Google Cloud Run Deployment
 
-> **Status: live on the Rust server** since 2026-12-20, revision `traktor-google-drive-00064-hub` (since 2026-12-22, the web DJ engine), image
-> `gcr.io/traktor-toni-2025/traktor-google-drive:rust-e044911` ([ADR 20261220-17](docs/decisions/20261220-17-rust-rewrite.md),
+> **Status: live on the Rust server** since 2026-12-20, revision `traktor-google-drive-00068-taj` (since 2026-12-22, Discover previews for the Android app), image
+> `gcr.io/traktor-toni-2025/traktor-google-drive:rust-a59c0d8` ([ADR 20261220-17](docs/decisions/20261220-17-rust-rewrite.md),
 > "Strangler"). The last .NET revision, `traktor-google-drive-00056-4h2`, still exists in Cloud Run as a rollback target; its code is in git
 > history (the .NET projects were deleted after the cutover).
 >
@@ -52,9 +52,11 @@ Smoke-test the tagged URL the command prints (`https://rust---traktor-google-dri
 its sign-in screen. Google sign-in only works on
 origins authorized for the OAuth client (GCP project `gdrive-toni-268419`), so test sign-in on the main URL after the move.
 
-Then move traffic, and keep the previous revision's name for rollback:
+Then move traffic, and keep the previous revision's name for rollback. The first command is the test gate: it waits for the
+suite's run of that commit on `master`, and traffic moves only if it passed. A rollback needs no gate.
 
 ```bash
+scripts/require-suite.sh $TAG && \
 gcloud run services update-traffic traktor-google-drive --project traktor-toni-2025 --region europe-north1 \
   --to-revisions=<new revision>=100
 # rollback

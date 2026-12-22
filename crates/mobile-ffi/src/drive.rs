@@ -3,12 +3,15 @@
 //! header, never in the URL.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
+use std::thread;
+use std::time::Duration;
 
 use chrono::{DateTime, FixedOffset};
 use regex::Regex;
 use serde_json::Value;
+use tgd_core::drive_query::{is_rate_limit, split_by_date};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::TgdError;
@@ -19,6 +22,9 @@ pub const COLLECTION_FILE_NAME: &str = "collection.nml";
 pub const FOLDER_MIME: &str = "application/vnd.google-apps.folder";
 /// The id the app shipped with: only a last resort when no file is found by name.
 pub const LEGACY_COLLECTION_FILE_ID: &str = "1yqP8GXUb9qLV8gXRLpvKpyy7DDY7CqAC";
+
+/// Folder lookups in flight together: Drive refuses bursts.
+const LOOKUPS_AT_ONCE: usize = 8;
 
 #[allow(clippy::expect_used)]
 static TRAKTOR_FOLDER: LazyLock<Regex> = LazyLock::new(|| {
@@ -184,10 +190,19 @@ pub struct Drive<'a> {
 
 impl Drive<'_> {
     fn get_json(&self, path_and_query: &str, what: &str) -> Result<Value, TgdError> {
-        let response = self
-            .http
-            .send(HttpRequest::get(format!("{}{path_and_query}", self.base)).bearer(self.token))
-            .map_err(|detail| TgdError::Network { detail })?;
+        let send = || {
+            self.http
+                .send(HttpRequest::get(format!("{}{path_and_query}", self.base)).bearer(self.token))
+                .map_err(|detail| TgdError::Network { detail })
+        };
+        let mut response = send()?;
+        for pause_ms in [500, 1000, 3000] {
+            if !is_rate_limit(response.status, &String::from_utf8_lossy(&response.body)) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(pause_ms));
+            response = send()?;
+        }
         check(response.status, what)?;
         response.json().ok_or_else(|| TgdError::Collection {
             detail: format!("{what}: Drive answered something other than JSON"),
@@ -200,8 +215,27 @@ impl Drive<'_> {
         format!("/drive/v3/files?q={q}&fields={f}{extra}")
     }
 
-    /// A paged files.list.
-    pub fn list_all(&self, query: &str, fields: &str) -> Result<Vec<DriveFile>, TgdError> {
+    /// Every file `query` matches, listed in parts by date, all at once.
+    fn list_all(&self, query: &str, fields: &str) -> Result<Vec<DriveFile>, TgdError> {
+        let parts = split_by_date(query);
+        let lists = thread::scope(|scope| {
+            let lists: Vec<_> = parts
+                .iter()
+                .map(|part| scope.spawn(move || self.list_part(part, fields)))
+                .collect();
+            lists.into_iter().map(join).collect::<Vec<_>>()
+        });
+        // A file saved while the listing runs can move from one part to another and come twice.
+        let mut seen = HashSet::new();
+        let mut all = Vec::new();
+        for files in lists {
+            all.extend(files?.into_iter().filter(|f| seen.insert(f.id.clone())));
+        }
+        Ok(all)
+    }
+
+    /// One listing, page by page.
+    fn list_part(&self, query: &str, fields: &str) -> Result<Vec<DriveFile>, TgdError> {
         let mut all = Vec::new();
         let mut next: Option<String> = None;
         loop {
@@ -232,24 +266,26 @@ impl Drive<'_> {
         }
     }
 
-    /// Every audio file and folder, as `BuildIndexAsync` lists them.
-    pub fn index(&self) -> Result<DriveIndex, TgdError> {
-        let audio = self.list_all(
+    /// Every audio file, as `BuildIndexAsync` lists them.
+    pub fn audio(&self) -> Result<Vec<DriveFile>, TgdError> {
+        self.list_all(
             "mimeType contains 'audio/' and trashed = false",
             "id,name,mimeType,parents",
-        )?;
+        )
+    }
+
+    /// Every folder's id and name.
+    pub fn folders(&self) -> Result<Vec<(String, String)>, TgdError> {
         let folders = self.list_all(
             &format!("mimeType = '{FOLDER_MIME}' and trashed = false"),
             "id,name",
         )?;
-        Ok(DriveIndex::new(
-            audio,
-            folders.into_iter().map(|f| (f.id, f.name)),
-        ))
+        Ok(folders.into_iter().map(|f| (f.id, f.name)).collect())
     }
 
     /// Every `collection.nml`, placed in its folder and ranked best first (`FindFilesNamedAsync`).
-    pub fn collection_candidates(&self, index: &DriveIndex) -> Result<Vec<Candidate>, TgdError> {
+    /// The folders are asked for by id, [`LOOKUPS_AT_ONCE`] at a time, so this waits for no listing.
+    pub fn collection_candidates(&self) -> Result<Vec<Candidate>, TgdError> {
         let query = format!(
             "name = '{}' and trashed = false",
             COLLECTION_FILE_NAME.replace('\'', "\\'")
@@ -267,17 +303,39 @@ impl Drive<'_> {
             .and_then(Value::as_array)
             .map(|a| a.iter().filter_map(DriveFile::from_json).collect())
             .unwrap_or_default();
-        let mut candidates = Vec::with_capacity(files.len());
-        for file in files {
-            let folder = match file.parents.first() {
-                Some(p) => match index.folder_names.get(p) {
-                    Some(name) => Some(name.clone()),
-                    None => self.folder_name(p)?,
-                },
-                None => None,
-            };
-            candidates.push(Candidate::new(file, folder));
+        // A single file needs no ranking, so no folder either.
+        let mut parents: Vec<&str> = if files.len() > 1 {
+            files
+                .iter()
+                .filter_map(|f| f.parents.first().map(String::as_str))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        parents.sort_unstable();
+        parents.dedup();
+        let mut names: HashMap<&str, String> = HashMap::new();
+        for chunk in parents.chunks(LOOKUPS_AT_ONCE) {
+            let found = thread::scope(|scope| {
+                let lookups: Vec<_> = chunk
+                    .iter()
+                    .map(|id| scope.spawn(move || self.folder_name(id)))
+                    .collect();
+                lookups.into_iter().map(join).collect::<Vec<_>>()
+            });
+            for (id, name) in chunk.iter().zip(found) {
+                if let Some(name) = name? {
+                    names.insert(id, name);
+                }
+            }
         }
+        let mut candidates: Vec<Candidate> = files
+            .iter()
+            .map(|file| {
+                let folder = file.parents.first().and_then(|p| names.get(p.as_str()));
+                Candidate::new(file.clone(), folder.cloned())
+            })
+            .collect();
         rank(&mut candidates);
         Ok(candidates)
     }
@@ -308,6 +366,13 @@ impl Drive<'_> {
         check(response.status, "Downloading collection.nml")?;
         Ok(response.body)
     }
+}
+
+/// A scoped thread's result; a panic in it goes on here.
+pub fn join<T>(handle: thread::ScopedJoinHandle<'_, T>) -> T {
+    handle
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
 fn check(status: u16, what: &str) -> Result<(), TgdError> {

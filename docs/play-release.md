@@ -39,7 +39,8 @@ The developer account itself is not named in the repo.
 
 Do this for the car app on its Automotive OS internal-testing track, then for Cloud Booth on internal testing. The files are
 `android/automotive/build/outputs/bundle/release/automotive-release.aab` and `target/android/cloud-booth-release.aab`, both signed
-and built from the same `master` commit.
+and built from the same `master` commit. The workflow's test gate doesn't cover a file uploaded by hand: run
+`scripts/require-suite.sh <commit>` first, and upload only if it says the suite passed.
 
 1. Open the track → Create new release. Under App signing choose "Change app signing key", then the "Export and upload" option for a
    Java keystore. Leave that page open: it links the PEPK tool and shows the encryption key for this app.

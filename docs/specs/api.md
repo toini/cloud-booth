@@ -39,7 +39,7 @@ Every route the server serves, with its guard. The Rust server (`crates/server`)
 | `GET /api/discover/bandcamp/release?url` | Bearer, identified | One release's tracks |
 | `GET /api/discover/discogs/lookup?artist&title&release` | Bearer, identified | Discogs search and ranking (optional `Discogs token=`) |
 | `GET /api/discover/soundcloud/find?url\|artist&title&uploader` | Bearer, identified | SoundCloud oEmbed |
-| `GET\|HEAD /api/proxy/discover/bandcamp/{trackId}?release&probe` | same-site, `drive_token` cookie identified | A 302 to Bandcamp's stream CDN; with `probe=1`, a 200 |
+| `GET\|HEAD /api/proxy/discover/bandcamp/{trackId}?release&probe` | same-site, `drive_token` cookie or Bearer, identified | A 302 to Bandcamp's stream CDN; with `probe=1`, a 200. With Bearer (the Android app), a 200 with the CDN address as `{"url"}`, `no-store` |
 
 The Discogs and SoundCloud rows are served from `Discover/CrateEndpoints.cs`, the rest of `/api/discover/*` from `DiscoverEndpoints.cs`.
 
