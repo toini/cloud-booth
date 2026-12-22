@@ -91,9 +91,38 @@ button:disabled { opacity: 0.4; cursor: default; }
 .sign-in .status { color: var(--text); min-height: 1.4em; }
 .hint { font-size: 0.85rem; }
 .pairing { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin: 0.5rem 0; }
-.pair-code { font-size: 2.4rem; font-weight: 700; letter-spacing: 0.15em; color: var(--text); }
+.pair-code { font-size: 2.4rem; font-weight: 700; letter-spacing: 0.15em; color: var(--text); white-space: nowrap; }
 .pairing .qr { width: min(18rem, 70vw); height: auto; border-radius: 0.4rem; }
 .tv .pairing .qr { width: 16rem; }
+
+/* Landscape (TV, tablet on its side): two columns, so the code and the QR sit side by side on one screen
+   instead of running past its bottom. Left: the brand, the button and the status; right: the code, the QR
+   and its hint.
+   docs/specs/ux-devices.md, "Sign-in by pairing". */
+@media (orientation: landscape) and (min-width: 700px) {
+    .sign-in {
+        max-width: 60rem;
+        min-height: 100vh;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 20rem;
+        grid-auto-rows: min-content;
+        align-content: center;
+        column-gap: 3rem;
+        row-gap: 0.75rem;
+        padding: max(1.5rem, var(--safe-y, 0px)) max(2rem, var(--safe-x, 0px));
+        box-sizing: border-box;
+    }
+    .sign-in > * { grid-column: 1; }
+    .sign-in > .pairing {
+        grid-column: 2;
+        grid-row: 1 / span 6;
+        align-self: center;
+        margin: 0;
+    }
+    .sign-in .primary { justify-self: start; min-width: 14rem; }
+}
+.tv .sign-in .brand { font-size: 2.6rem; }
+.pairing .hint { text-align: center; }
 
 /* --- library: phone column --- */
 

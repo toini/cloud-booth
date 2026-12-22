@@ -27,6 +27,15 @@ Two surfaces render on these devices:
   lift; what is playing is the accent bar on the row's left edge and the title in `--cb-playing`.
 - **Colours come from scheme tokens** (below); status colours (preview yellow, error red, success green) are not themed.
 
+## Sign-in by pairing
+
+The device shows a pairing code and a QR code of `/pair?code=…` (ADR 20261220-52, amendment 2026-12-21).
+
+- **Portrait (phone, tablet upright):** one column: the brand, the Sign in button, then the code, the QR and the hint.
+- **Landscape from 700px (TV, tablet on its side):** two columns, so nothing runs past the bottom of the screen. The
+  left one holds the brand, the button and the status; the right one, 20rem wide, the code, the QR and the hint. On
+  the TV it keeps the safe-area margins. The code never wraps.
+
 ## Google TV (10-foot)
 
 Built:
