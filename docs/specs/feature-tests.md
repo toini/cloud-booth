@@ -57,7 +57,7 @@ How the tests run:
 |---|---|---|---|---|---|
 | Play and pause a track | `app`, `player` | `android/smoke` | `android/smoke` | none | none |
 | Seek | `prefetch` | `android/playback` | `android/playback` | none | none |
-| Seeking far ahead in a long MP3 does not download what it skips | none | `android/playback` (known to fail) | `android/playback` (known to fail) | none | none |
+| Seeking far ahead in a long MP3 does not download what it skips | none | `android/playback` | `android/playback` | none | none |
 | Next and previous | `gig-preview`, `duplicate-rows` | `android/playback`, `android/system` | `android/playback`, `android/system` | none | none |
 | Continuous play | `gig-preview` | `android/playback` | `android/playback` | none | none |
 | Gapless hand-over | `gapless`, `dj-engine` | none | none | none | none |
