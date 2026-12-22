@@ -15,6 +15,7 @@ use crate::browser::{self, Stopwatch, perf};
 use crate::components::audio_track::AudioTrack;
 use crate::components::column_picker::{Choice, ColumnPicker};
 use crate::components::set_detail::SetDetail;
+#[cfg(target_arch = "wasm32")]
 use crate::js;
 use crate::notify;
 use crate::services::drive::{self, DriveError};
@@ -706,11 +707,15 @@ pub fn Playlist(uuid: String) -> Element {
             if let Some(w) = rw.take() {
                 perf("switch.render", w, Some(&format!("{count} rows")));
             }
+            #[cfg(target_arch = "wasm32")]
             let _ = js::call_window(
                 "initResizableTable",
                 &[wasm_bindgen::JsValue::from_str("playlist-table")],
             )
             .await;
+            // table-resize.js is put in the page at start (android/mod.rs).
+            #[cfg(not(target_arch = "wasm32"))]
+            crate::platform::native::run_script("window.initResizableTable?.('playlist-table');");
         });
     });
 
@@ -940,7 +945,7 @@ pub fn Playlist(uuid: String) -> Element {
                             "data-preview-from": from.as_ref().map(|f| f.playlist_index.to_string()),
                             title: "{preview_title}",
                             aria_label: "Preview set",
-                            onclick: start_preview,
+                            onclick: crate::platform::on_ui(start_preview),
                             span { aria_hidden: "true", "▶" }
                             span { class: "button-label", " Preview set" }
                         }
@@ -1150,7 +1155,7 @@ fn TrackRow(
                         class: if open { "expander open" } else { "expander " },
                         title: if open { "Hide the playlist for this set" } else { "Show the playlist for this set" },
                         aria_expanded: if open { "true" } else { "false" },
-                        onclick: move |_| on_toggle_set.call(id.clone()),
+                        onclick: crate::platform::on_ui(move |_| on_toggle_set.call(id.clone())),
                         "▸"
                     }
                 }

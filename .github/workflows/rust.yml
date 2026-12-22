@@ -47,7 +47,12 @@ jobs:
       - name: clippy (crates/app and crates/dj-web, web)
         run: cargo clippy -p app -p tgd-dj-web --target wasm32-unknown-unknown --locked -- -D warnings
       - name: clippy (crates/app, Android)
-        run: cargo clippy -p app --target aarch64-linux-android --no-default-features --features mobile --locked -- -D warnings
+        # reqwest's rustls builds ring's C code for Android: the runner's preinstalled NDK has the clang for it.
+        run: |
+          bin="${ANDROID_NDK_LATEST_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="${bin}/aarch64-linux-android26-clang"
+          export AR_aarch64_linux_android="${bin}/llvm-ar"
+          cargo clippy -p app --target aarch64-linux-android --no-default-features --features mobile --locked -- -D warnings
       - run: cargo test --workspace --locked
 
   web-e2e:

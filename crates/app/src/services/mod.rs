@@ -1,8 +1,13 @@
 //! The .NET client's `Services/`.
 
 pub mod app_data;
+pub mod audio;
 pub mod auth;
 pub mod cache;
+#[cfg(target_arch = "wasm32")]
+pub mod cast;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "cast_native.rs"]
 pub mod cast;
 pub mod collection;
 pub mod crates;
