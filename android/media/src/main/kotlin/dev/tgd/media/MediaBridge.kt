@@ -190,11 +190,12 @@ class MediaBridge(private val activity: Activity) {
     /**
      * Starts pairing this device from a signed-in browser (ADR 20261220-52, amendment 2026-12-21):
      * `{"ok":true,"code","url","qr":[rows of 0/1],"interval"}`. [server] empty means production; another
-     * server is for debug builds. The poll secret stays in the media service. Blocks.
+     * server (and [drive], a fake Drive) is for debug builds. The poll secret stays in the media service. Blocks.
      */
-    fun startPairing(server: String): String = json {
+    fun startPairing(server: String, drive: String): String = json {
         val args = Bundle().apply {
             putString(PlaybackService.KEY_SERVER, server)
+            putString(PlaybackService.KEY_DRIVE, drive)
             putString(PlaybackService.KEY_NAME, deviceName())
         }
         val r = appCommand(PlaybackService.COMMAND_PAIR_START, args)
