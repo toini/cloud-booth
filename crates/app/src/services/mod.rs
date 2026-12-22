@@ -14,6 +14,7 @@ pub mod drive;
 pub mod drive_audio;
 pub mod errors;
 pub mod layout;
+pub mod media_session;
 pub mod memory;
 pub mod player;
 pub mod remote;
