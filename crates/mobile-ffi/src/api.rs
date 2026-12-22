@@ -282,6 +282,28 @@ impl Api<'_> {
         }
     }
 
+    /// Where a store preview streams from: `path` is the server's own preview route (`/api/proxy/discover/…`).
+    /// The address is signed, so it is never logged.
+    pub fn preview_url(&self, access_token: &str, path: &str) -> Result<String, TgdError> {
+        if !path.starts_with(crate::PREVIEW_PATH) {
+            return Err(TgdError::Config {
+                detail: "not a preview".to_owned(),
+            });
+        }
+        let response = self.send(HttpRequest::get(self.url(path)).bearer(access_token))?;
+        match response.status {
+            200..=299 => {}
+            401 => return Err(TgdError::Unauthorized),
+            status => {
+                return Err(TgdError::Server {
+                    status,
+                    code: error_code(&response),
+                });
+            }
+        }
+        str_field(&response.json().unwrap_or_default(), "url")
+    }
+
     /// No `Origin` header: the server then checks the token itself (ADR 20261220-52 note).
     pub fn mint(
         &self,

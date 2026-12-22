@@ -199,6 +199,12 @@ pub async fn cache_get(key: &str) -> Option<Vec<u8>> {
         .flatten()
 }
 
+/// Deletes every cached file.
+pub async fn cache_clear() {
+    let Some(dir) = env().cache_dir else { return };
+    let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(dir.join("idb"))).await;
+}
+
 pub async fn cache_set(key: &str, value: &[u8]) -> bool {
     let Some(path) = cache_path(key) else {
         return false;

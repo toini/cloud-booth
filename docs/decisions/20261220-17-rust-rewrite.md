@@ -233,5 +233,36 @@ and the Android build renders the web's own pages (`crate::App`).
   the player bar draws the cue markers, the preview range and the playhead in SVG, and a tap seeks. A WAV's peaks come from
   `tgd-core::peaks` over range reads, as `waveform.js` takes them over the network (80 windows of 32 KB, four at a time), and are kept in
   the seam's cache. Compressed files wait for the DJ engine's decoders.
+- **Bandcamp previews play in the media service** (added 2026-12-22). The page queues one as `file|<id>` with the server's preview route;
+  the service asks that route with its Bearer token, gets the CDN address, and the DJ engine reads it in ranges as it reads the cast
+  relay. The address is signed: it is never logged or kept. The server that knows Bearer on that route must be live before the app that
+  needs it.
 - **Sign-in on Android** is the `/login` page in `src/android/sign_in.rs`, styled as the web's login card: pairing from a signed-in
   browser (ADR 20261220-52, amendment 2026-12-21) with its code and QR code, plus the development sign-in in debug builds.
+
+## Amendment 2026-12-22: the media library is loaded in parallel and kept on the device
+
+On a real Drive, `mobile-ffi`'s `load_library` took about a minute at every start (Tab S11, build 0.270.0). It listed the audio files,
+listed the folders, found the collection and downloaded it, one request after another, up to three times at once when the car asked for
+several lists, and kept nothing. The phone, tablet and TV pages no longer use it (they load like the web app, whose cached
+collection and file index live in the platform seam's file cache); the media service does, for the car and other media browsers.
+
+- **What does not depend on each other runs at once:** the audio files, the folders, and finding and downloading the collection.
+- **A listing is split by date** (`drive_query::split_by_date`, for the pages too). Its pages come in order, because each needs the token
+  of the one before; its parts, by `modifiedTime`, are read at the same time. When Drive answers with a rate limit, the request waits and
+  is tried again up to three times.
+- **A playlist does not wait for the file index** (the pages, web and Android). On a Tab S11's first start the index took 51 s for 6,054
+  audio files and 6,238 folders, and opening a playlist waited for it, 31 to 41 s. Now a playlist waits 0.6 s for the index, which is
+  enough when the device has it stored, and otherwise asks Drive for its own files by name while the index goes on being built.
+- **One load at a time** in `TgdRepository`.
+- **The device keeps the parsed library** (`LibraryStore`: `library.json` in the app's private files, out of backups, versioned). A start
+  shows it at once and reads Drive again in the background; browsers are told when it changed. An unreadable or older copy is a miss.
+- **A sign-out, or a sign-in as someone else, deletes it**, and a load still running then keeps nothing. The pages' file cache and
+  in-memory collection are cleared at sign-out too; before, they stayed.
+- **The log says how long each step took** (`TgdLibrary` in logcat): step names, milliseconds and counts, never a name or an id.
+
+Against a fake Drive with the same number of files and 7 s per listing page (what 51 s works out to), an Android emulator had a playlist
+playable 1.3 s after the tap and the index ready after 15 s. How Drive itself answers that many listings at once is not measured yet.
+
+Rejected: keeping only the Drive file index and asking Drive for changes, as the pages do. It saves the listing but still needs the
+collection before anything shows, and the car's tree is small enough to keep whole.

@@ -3599,6 +3599,7 @@ dependencies = [
  "qrcode",
  "regex",
  "reqwest",
+ "serde",
  "serde_json",
  "tgd-core",
  "tgd-dj-engine",
