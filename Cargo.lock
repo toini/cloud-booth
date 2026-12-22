@@ -5893,6 +5893,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tgd-dj-web"
+version = "0.1.0"
+dependencies = [
+ "js-sys",
+ "tgd-dj-engine",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
 name = "thiserror"
 version = "1.0.69"
 source = "registry+https://github.com/rust-lang/crates.io-index"

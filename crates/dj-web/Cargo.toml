@@ -1,0 +1,21 @@
+[package]
+name = "tgd-dj-web"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The DJ engine for the web player: a decoder for the worker and the engine for the AudioWorklet, through wasm-bindgen (ADR 20261220-83 §4)."
+
+[lib]
+name = "tgd_dj_web"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+tgd-dj-engine = { path = "../dj-engine" }
+# Pinned: build-web.sh runs the wasm-bindgen CLI of this exact version (CI installs it).
+wasm-bindgen = "=0.2.130"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["Blob", "FileReaderSync", "XmlHttpRequest", "XmlHttpRequestResponseType"] }
+
+[lints]
+workspace = true

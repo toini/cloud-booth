@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/dj-engine", "crates/server", "crates/app", "crates/mobile-ffi"]
+members = ["crates/core", "crates/dj-engine", "crates/dj-web", "crates/server", "crates/app", "crates/mobile-ffi"]
 exclude = ["patches/manganis"]
 
 # manganis 0.7.10 refuses 32-bit Android; the vendored copy drops that one line (patches/manganis/PATCHED.md).

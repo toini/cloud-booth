@@ -1,0 +1,117 @@
+import { test, expect, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { mockDrive, seedToken } from './drive-mock';
+
+/**
+ * The DJ engine path (ADR 20261220-83 §4), on with localStorage
+ * 'player:engine' = 'on': Drive tracks decode in a worker (the Rust decoder in
+ * WASM, over range requests to the stream proxy) and play through an
+ * AudioWorklet running the Rust engine. Hand-overs are planned by the engine,
+ * so their gap is measured in output frames, not in milliseconds of events.
+ */
+
+const PSYTECH = '0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a';
+const GIG = '0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f66';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const playButtons = (page: Page) => page.locator('#playlist-table tbody .play-button');
+const title = (page: Page) => page.locator('.player-title');
+
+type Transition = { from: string; to: string; kind: string; gapMs: number };
+type EngineState = {
+  backend: string;
+  running: string | null;
+  current: { fileId: string; position: number } | null;
+  transitions: Transition[];
+  opens: { fileId: string; ms: number; requests: number }[];
+};
+const engine = (page: Page) =>
+  page.evaluate(async () => (await import('/player.js')).engineState() as EngineState);
+
+async function engineOn(page: Page) {
+  await page.addInitScript(() => localStorage.setItem('player:engine', 'on'));
+}
+
+test('a Drive track plays through the engine, and the next follows on the very next frame', async ({ page }) => {
+  await mockDrive(page, { wavSeconds: 4 });
+  await seedToken(page);
+  await engineOn(page);
+  await page.addInitScript(() => localStorage.setItem('player:continuous-play', '1'));
+  await page.goto(`/playlist/${PSYTECH}`);
+  const firstId = (await playButtons(page).nth(0).getAttribute('data-drive-file-id'))!;
+  const nextId = (await playButtons(page).nth(1).getAttribute('data-drive-file-id'))!;
+  await playButtons(page).first().click();
+
+  await expect.poll(async () => (await engine(page)).backend).toBe('engine');
+  await expect.poll(async () => (await engine(page)).running).toBe('running');
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(0.3);
+  expect((await engine(page)).current?.fileId).toBe(firstId);
+  // No media element plays; the waveform draws without one and follows the engine.
+  expect(await page.evaluate(async () => (await import('/player.js')).element())).toBeNull();
+  await expect(page.locator('.waveform')).toHaveAttribute('data-waveform-state', 'ready');
+
+  await expect.poll(async () => (await engine(page)).transitions.length, { timeout: 15_000 }).toBeGreaterThan(0);
+  const [t] = (await engine(page)).transitions;
+  expect(t).toMatchObject({ from: firstId, to: nextId, kind: 'gapless' });
+  expect(t.gapMs).toBe(0);
+  // The app moved on to the track the engine already plays, without loading it again.
+  await expect(page.locator(`.play-button[data-drive-file-id="${nextId}"]`).first()).toHaveClass(/playing/);
+  await expect.poll(async () => (await engine(page)).current?.fileId).toBe(nextId);
+  const gaps = await page.evaluate(async () => (await import('/player.js')).gaps());
+  expect(gaps[0]).toMatchObject({ from: firstId, to: nextId, gapMs: 0, engine: true });
+  await expect(page.locator('.error-banner')).toHaveCount(0);
+});
+
+test('gig preview beat-matches into the next track at its load cue', async ({ page }) => {
+  // Gig Exit at 136 BPM with a grid, so Gas Chamber (140 BPM, 2.9% away) is within the ±8% a beat-match allows.
+  const nml = readFileSync(join(here, 'fixtures', 'collection.nml'), 'utf8').replace(
+    /(<ENTRY[^>]*TITLE="Gig Exit"[\s\S]*?)<TEMPO BPM="120.000000"><\/TEMPO>/,
+    '$1<TEMPO BPM="136.000000"></TEMPO><CUE_V2 NAME="AutoGrid" DISPL_ORDER="0" TYPE="4" START="100.0" LEN="0.0" REPEATS="-1" HOTCUE="-1"></CUE_V2>',
+  );
+  expect(nml).toContain('BPM="136.000000"');
+  await mockDrive(page, { nml });
+  await seedToken(page);
+  await engineOn(page);
+  await page.goto(`/playlist/${GIG}`);
+  await page.locator('#playlist-table tbody tr', { hasText: 'Gig Exit' }).first().locator('.play-button').click();
+  await expect(title(page)).toContainText('Gig Exit');
+  await page.locator('[data-preview-set]').click();
+  await expect(page.locator('[data-preview-range]')).toHaveAttribute('data-end', '31.5');
+  await expect.poll(async () => (await engine(page)).backend).toBe('engine');
+  // Gas Chamber is queued in the engine once the preview is on.
+  await expect.poll(async () => (await engine(page)).opens.some((o) => o.fileId === 'drive-gig-gas-chamber'))
+    .toBe(true);
+
+  // 16 beats at 136 BPM is a 7 s fade ending on the last beat before 31.5 s: start a little before it.
+  await page.evaluate(async () => (await import('/player.js')).seek(20));
+  await expect.poll(async () => (await engine(page)).transitions.find((t) => t.to === 'drive-gig-gas-chamber'),
+    { timeout: 20_000 }).toBeTruthy();
+  const t = (await engine(page)).transitions.find((x) => x.to === 'drive-gig-gas-chamber')!;
+  expect(t).toMatchObject({ from: 'drive-gig-exit', kind: 'beatmatched' });
+  await expect(title(page)).toContainText('Gas Chamber');
+  // It came in at the load cue (120 s), on a beat of Gas Chamber's grid at or after it.
+  const pos = (await engine(page)).current!;
+  expect(pos.fileId).toBe('drive-gig-gas-chamber');
+  expect(pos.position).toBeGreaterThanOrEqual(120);
+  expect(pos.position).toBeLessThan(135);
+  await expect(page.locator('.error-banner')).toHaveCount(0);
+});
+
+test('turning the engine off sends the next load back to <audio>', async ({ page }) => {
+  await mockDrive(page);
+  await seedToken(page);
+  await engineOn(page);
+  await page.goto(`/playlist/${PSYTECH}`);
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).backend).toBe('engine');
+  // Turning the engine off sends the next load back to the element.
+  await page.evaluate(() => localStorage.setItem('player:engine', 'off'));
+  await playButtons(page).nth(1).click();
+  await expect.poll(async () => (await engine(page)).backend).toBe('audio');
+  await expect.poll(() => page.evaluate(async () => {
+    const a = (await import('/player.js')).element();
+    return a?.currentTime ?? 0;
+  })).toBeGreaterThan(0.3);
+});
