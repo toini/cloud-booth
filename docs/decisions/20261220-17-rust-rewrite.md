@@ -219,6 +219,14 @@ and the Android build renders the web's own pages (`crate::App`).
   `file|<fileId>` media ids (`MediaBridge.playFiles`), with the next one queued in the service (`setNext`) when continuous play or gig
   preview would advance. That way playback goes on with the screen off. The bridge has no callbacks, so a poller reads the service
   four times a second and raises the events `player.js` raised.
+- **One activity per process** (added 2026-12-22, after a crash on a Tab S11). tao aborts when Android creates a second activity in a
+  live process, and ends the process when the first is destroyed. Android does both: a relaunch that clears the task makes the new
+  activity before it destroys the old one, and a configuration change that no manifest can list (a system overlay) makes the activity
+  again. `OneActivityApp` (the application class, in `android/media`) catches both before the native side runs, and `RestartActivity`,
+  in a process of its own, starts the activity in a fresh process, on the same page when it was made again. Releasing
+  `ndk_context` ourselves was not enough, because the process still exits with the old activity.
+- **A page that starts joins what the service plays** (`audio::adopt`). It used to load its remembered track, paused, over it, which
+  stopped the music after every restart of the UI.
 - **What stays web-only for now.** Cast: the Web Sender SDK does not run in a WebView, so the Cast button does not show and the system
   output switcher covers it. The remote hub connection: on Android it reports "not connected"; it needs a native WebSocket and an
   `Origin` the hub accepts. SoundCloud previews in the crate page (`soundcloud-widget.js`). A compressed file's amplitude picture: on Android

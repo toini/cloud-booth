@@ -752,6 +752,7 @@ pub fn load_preferences() {
 
 pub fn set_continuous_play(on: bool) {
     with(|s| s.continuous = on);
+    replan_queue();
     changed();
     browser::local_set(CONTINUOUS_PLAY_KEY, if on { "1" } else { "0" });
 }
@@ -812,7 +813,15 @@ fn leave_preview() {
     if module_ready() {
         audio::set_bounds(None);
     }
+    replan_queue();
     changed();
+}
+
+/// Whether the player moves on by itself changed: the output may have the next track queued already.
+fn replan_queue() {
+    if with(|s| s.prefetching) {
+        plan_prefetch();
+    }
 }
 
 /* ---------- stepping ---------- */
@@ -1140,6 +1149,18 @@ pub async fn cue(file_id: &str, title: Option<String>, is_wav: bool, duration: f
     if with(|s| s.local_file_id.is_some()) {
         return;
     }
+    let playing = audio::adopt().await;
+    if with(|s| s.local_file_id.is_some()) {
+        return; // the user pressed play meanwhile
+    }
+    let adopted = playing.is_some();
+    let (file_id, title, is_wav, duration, position) = match playing {
+        // Its row, and whether it is a WAV, come with the playlist's rows.
+        Some(p) if p.id != file_id => (p.id, Some(p.title), false, p.duration, p.position),
+        Some(p) => (p.id, title, is_wav, p.duration, p.position),
+        None => (file_id.to_owned(), title, is_wav, duration, position),
+    };
+    let file_id = file_id.as_str();
     let url = drive_audio::url_for(file_id);
     with(|s| {
         // The row, if the page already queued it; otherwise offer_queue adopts
@@ -1161,7 +1182,9 @@ pub async fn cue(file_id: &str, title: Option<String>, is_wav: bool, duration: f
     ensure_module();
     changed();
     auth::sync_proxy_cookie().await;
-    audio::cue(file_id, &url, position);
+    if !adopted {
+        audio::cue(file_id, &url, position);
+    }
 }
 
 /// Play whatever is loaded.

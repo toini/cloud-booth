@@ -23,7 +23,8 @@ type Transition = { from: string; to: string; kind: string; gapMs: number };
 type EngineState = {
   backend: string;
   running: string | null;
-  current: { fileId: string; position: number } | null;
+  current: { fileId: string; position: number; id: number } | null;
+  loaded: { id: number; fileId: string }[];
   transitions: Transition[];
   opens: { fileId: string; ms: number; requests: number }[];
 };
@@ -59,6 +60,8 @@ test('a Drive track plays through the engine, and the next follows on the very n
   // The app moved on to the track the engine already plays, without loading it again.
   await expect(page.locator(`.play-button[data-drive-file-id="${nextId}"]`).first()).toHaveClass(/playing/);
   await expect.poll(async () => (await engine(page)).current?.fileId).toBe(nextId);
+  // The track that ended is gone: left behind, it would pass for one still queued.
+  expect((await engine(page)).loaded.map((l) => l.fileId)).not.toContain(firstId);
   const gaps = await page.evaluate(async () => (await import('/player.js')).gaps());
   expect(gaps[0]).toMatchObject({ from: firstId, to: nextId, gapMs: 0, engine: true });
   await expect(page.locator('.error-banner')).toHaveCount(0);
@@ -96,7 +99,50 @@ test('gig preview beat-matches into the next track at its load cue', async ({ pa
   expect(pos.fileId).toBe('drive-gig-gas-chamber');
   expect(pos.position).toBeGreaterThanOrEqual(120);
   expect(pos.position).toBeLessThan(135);
+  // The app took the deck that fades in. Loading the file again would cut the fade off after its first moment.
+  const opened = (s: EngineState) => s.opens.filter((o) => o.fileId === 'drive-gig-gas-chamber').length;
+  await expect.poll(async () => (await engine(page)).loaded.map((l) => l.fileId), { timeout: 15_000 })
+    .not.toContain('drive-gig-exit');
+  const after = await engine(page);
+  expect(opened(after)).toBe(1);
+  expect(after.current!.id).toBe(pos.id);
+  // The outgoing track played its whole fade: about 7 s have gone by since it started.
+  expect(after.current!.position).toBeGreaterThan(126);
   await expect(page.locator('.error-banner')).toHaveCount(0);
+});
+
+test('turning Continuous off mid-track stops at the end instead of handing over', async ({ page }) => {
+  await mockDrive(page, { wavSeconds: 6 });
+  await seedToken(page);
+  await engineOn(page);
+  await page.addInitScript(() => localStorage.setItem('player:continuous-play', '1'));
+  await page.goto(`/playlist/${PSYTECH}`);
+  const firstId = (await playButtons(page).nth(0).getAttribute('data-drive-file-id'))!;
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).loaded.length).toBe(2);
+  await page.locator('[data-continuous-play]').uncheck();
+  await expect.poll(async () => (await engine(page)).loaded.map((l) => l.fileId)).toEqual([firstId]);
+  await expect(page.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play', { timeout: 15_000 });
+  expect((await engine(page)).transitions).toEqual([]);
+});
+
+test('a queued track replaced and asked for again is queued again', async ({ page }) => {
+  await mockDrive(page, { wavSeconds: 30 });
+  await seedToken(page);
+  await engineOn(page);
+  await page.addInitScript(() => localStorage.setItem('player:continuous-play', '1'));
+  await page.goto(`/playlist/${PSYTECH}`);
+  const [a, b, c] = await Promise.all([0, 1, 2].map((i) => playButtons(page).nth(i).getAttribute('data-drive-file-id')));
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).loaded.map((l) => l.fileId)).toEqual([a, b]);
+  const next = (id: string) => page.evaluate(async ([cur, n]) => {
+    const p = await import('/player.js');
+    p.plan({ id: cur }, { id: n, url: `/api/proxy/drive/${n}`, start: 0, auto: true });
+  }, [a!, id]);
+  await next(c!);
+  await expect.poll(async () => (await engine(page)).loaded.map((l) => l.fileId)).toEqual([a, c]);
+  await next(b!);
+  await expect.poll(async () => (await engine(page)).loaded.map((l) => l.fileId)).toEqual([a, b]);
 });
 
 test('turning the engine off sends the next load back to <audio>', async ({ page }) => {

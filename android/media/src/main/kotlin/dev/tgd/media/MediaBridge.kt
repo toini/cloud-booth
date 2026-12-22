@@ -114,6 +114,7 @@ class MediaBridge(private val activity: Activity) {
     /** The UI's state to keep (JSON, the Rust side's business). Returns at once. */
     fun saveUiState(state: String): String {
         uiState = state
+        OneActivityApp.lastUiState = state
         return "ok"
     }
 
@@ -123,8 +124,9 @@ class MediaBridge(private val activity: Activity) {
      */
     fun restoredUiState(): String = guard {
         started.await(5, TimeUnit.SECONDS)
-        val state = restored.orEmpty()
+        val state = restored ?: activity.intent?.getStringExtra(OneActivityApp.EXTRA_UI_STATE).orEmpty()
         restored = null
+        activity.intent?.removeExtra(OneActivityApp.EXTRA_UI_STATE)
         state
     }
 
