@@ -248,6 +248,9 @@ behave as from the player bar. `web-sys` has the API only behind `web_sys_unstab
 uses. While casting or controlling another device the tab gives the media keys up. There are no skip-by-seconds buttons: iOS shows
 those in place of Previous and Next. On Android the Media3 service has its own session (§5).
 
+A track opened while there is no network, or while the server fails, goes to `<audio>` for that load only. A file the engine cannot decode
+stays there.
+
 ## Amendment 2026-12-22: seeking in an MP3
 
 An MP3 has no index, so symphonia's exact seek reads every frame on the way: 72 MB to the middle of an hour at 320 kbit/s.
