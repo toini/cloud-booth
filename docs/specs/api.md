@@ -50,7 +50,7 @@ Every route the server serves, with its guard. The Rust server (`crates/server`)
 | `GET /api/spotify/playlists?offset` | Bearer, identified; a Spotify session | `{page: {items, total, next}, session?}`, 50 at a time. `session` replaces the app's when Spotify replaced its refresh token (a browser gets the cookie again) |
 | `POST /api/spotify/playlist?offset` | same, and *spotify origin* | Body `{id}`: one playlist's tracks, 100 at a time. The id is in the body so that no request log holds it |
 | `GET /api/spotify/liked?offset` | same | Liked tracks, 50 at a time |
-| `GET\|HEAD /api/proxy/discover/bandcamp/{trackId}?release&probe` | same-site, `drive_token` cookie identified | A 302 to Bandcamp's stream CDN; with `probe=1`, a 200 |
+| `GET\|HEAD /api/proxy/discover/bandcamp/{trackId}?release&probe` | same-site, `drive_token` cookie or Bearer, identified | A 302 to Bandcamp's stream CDN; with `probe=1`, a 200. With Bearer (the Android app), a 200 with the CDN address as `{"url"}`, `no-store` |
 
 **Spotify** ([ADR 20261222-46](../decisions/20261222-46-spotify-playlists.md)). *Spotify origin*: an `Origin`, when there is one, must name our
 host; the Android app sends none. The Spotify session is Spotify's refresh token sealed for one Google account, valid 180 days from the

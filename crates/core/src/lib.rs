@@ -3,6 +3,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 pub mod discover;
+pub mod drive_query;
 pub mod models;
 pub mod nml;
 pub mod peaks;

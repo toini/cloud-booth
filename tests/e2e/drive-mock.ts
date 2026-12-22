@@ -181,6 +181,8 @@ export type MockOptions = {
    * many round trips a step makes. Media is not delayed.
    */
   latencyMs?: number;
+  /** Holds back every page of the whole-library listing until this resolves: a Drive too big to index quickly. */
+  listing?: Promise<void>;
   /**
    * Drive's change log, for changes.list. A test pushes to it (after the
    * first load) to model a file added or removed in Drive since.
@@ -192,6 +194,13 @@ export type DriveChange = { fileId: string; removed?: boolean; file?: DriveFileF
 
 /** The account the mock's `about` reports, so the app can key its caches by user. */
 export const FIXTURE_PERMISSION_ID = 'perm-fixture-user';
+
+/** Applies a query's `modifiedTime` bounds. The fixtures carry no date, so the nth file gets one from a spread of years. */
+function modifiedMatches(q: string, n: number): boolean {
+  const modified = `${2010 + (n % 17)}-01-01T00:00:00Z`;
+  return [...q.matchAll(/modifiedTime (>=|<) '([^']+)'/g)].every(([, op, at]) =>
+    op === '<' ? modified < at : modified >= at);
+}
 
 /**
  * Intercepts every outbound call the app makes: the two googleapis.com
@@ -316,9 +325,11 @@ export async function mockDrive(page: Page, opts: MockOptions = {}): Promise<Dri
         // No name in it: the app walking every audio file once, page by page.
         if (!q.includes('name =') && !q.includes("'collection.nml'")) {
           calls.push({ kind: 'list', url });
-          const all: { id: string; name: string }[] = q.includes('application/vnd.google-apps.folder')
+          await opts.listing;
+          const every: { id: string; name: string }[] = q.includes('application/vnd.google-apps.folder')
             ? Object.entries(opts.driveFolders ?? DRIVE_FOLDERS).map(([id, name]) => ({ id, name }))
             : driveFiles;
+          const all = every.filter((_, i) => modifiedMatches(q, i));
           const pageSize = Number(u.searchParams.get('pageSize') ?? '100');
           const from = Number(u.searchParams.get('pageToken') ?? '0') || 0;
           const page = all.slice(from, from + pageSize);

@@ -12,6 +12,8 @@ pub struct Revisions {
     pub errors: Signal<u64>,
     pub player: Signal<u64>,
     pub collection: Signal<u64>,
+    /// The collection must be loaded again: a retry, another file, a sign-out.
+    pub reload: Signal<u64>,
     pub cast: Signal<u64>,
     pub remote: Signal<u64>,
     pub route: Signal<String>,
@@ -59,6 +61,28 @@ pub fn player_changed() {
 
 pub fn collection_changed() {
     bump(|r| r.collection);
+}
+
+/// Components that hold the collection load it again.
+pub fn collection_reload() {
+    bump(|r| r.reload);
+}
+
+/// Subscribes the caller to [`collection_reload`]; the count tells one load from the next.
+pub fn watch_reload() -> u64 {
+    revisions().map_or(0, |r| (r.reload)())
+}
+
+/// [`watch_reload`]'s count, without subscribing.
+pub fn reload_count() -> u64 {
+    revisions().map_or(0, |r| *r.reload.peek())
+}
+
+/// Subscribes the calling component to the collection's loading steps and its arrival.
+pub fn watch_collection() {
+    if let Some(r) = revisions() {
+        let _ = (r.collection)();
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
