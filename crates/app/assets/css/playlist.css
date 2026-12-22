@@ -89,13 +89,11 @@
     border: 1px solid var(--cb-line);
 }
 
-/* Fits the default columns at 1280px (about 970px right of the sidebar), so
-   the page itself never scrolls sideways. Narrower than this, the table
-   scrolls inside .table-responsive instead. */
+/* The page itself never scrolls sideways: when the table is narrower than its
+   columns need, it scrolls inside .table-responsive instead. */
 #playlist-table {
     table-layout: fixed;
-    width: 100%;
-    min-width: 900px;
+    width: 100%; /* its min-width is inline, from the columns shown (table_style in playlist.rs) */
     background-color: var(--cb-bg);
     color: var(--cb-text-soft);
     margin-bottom: 0;
@@ -180,6 +178,9 @@
 #playlist-table tbody tr:hover td {
     background-color: #2b3037;
 }
+
+/* A width the user dragged is inline on the header, and wins. */
+#playlist-table th[data-col="title"] { width: var(--title-width, auto); }
 
 .cell-title {
     color: var(--cb-text);
@@ -402,6 +403,9 @@
     padding-right: 0;
     text-overflow: clip;
 }
+
+/* The td rule above outranks the class: without this a "…" shows beside the ▸. */
+#playlist-table td.col-expand { text-overflow: clip; }
 
 .expander {
     background: none;
