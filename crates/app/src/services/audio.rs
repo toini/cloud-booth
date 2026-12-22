@@ -21,6 +21,15 @@ pub enum Event {
     Buffer(String, f64, bool, Option<String>),
 }
 
+/// What the output already plays when a page starts ([`adopt`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Playing {
+    pub id: String,
+    pub title: String,
+    pub position: f64,
+    pub duration: f64,
+}
+
 /// One file `plan` names: what to download (web) or queue next (Android).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlanItem {
@@ -102,6 +111,12 @@ mod web {
         let _ = js::player_play(file_id, url, js::opt_f64(start), js::opt_f64(stop), rebound).await;
     }
 
+    /// The browser's audio ends with its page: there is never anything to join.
+    #[allow(clippy::unused_async)]
+    pub async fn adopt() -> Option<super::Playing> {
+        None
+    }
+
     pub fn cue(file_id: &str, url: &str, position: f64) {
         let _ = js::player_cue(file_id, url, position);
     }
@@ -174,10 +189,13 @@ mod native {
     use std::rc::Rc;
     use std::time::Duration;
 
-    use super::{Event, PlanItem};
+    use super::{Event, PlanItem, Playing};
 
     /// How often the poller reads the service's state.
     const POLL: Duration = Duration::from_millis(250);
+
+    /// How long a starting page waits for the bridge to reach the service: 5 s.
+    const CONNECT_POLLS: usize = 20;
 
     type Handler = Rc<dyn Fn(Event)>;
 
@@ -251,6 +269,8 @@ mod native {
     mod service {
         #[derive(Default)]
         pub struct PlayerState {
+            pub connected: bool,
+            pub title: String,
             pub media_id: String,
             pub playing: bool,
             pub buffering: bool,
@@ -268,6 +288,7 @@ mod native {
         }
         pub fn player_state() -> PlayerState {
             PlayerState {
+                connected: true,
                 idle: true,
                 ..PlayerState::default()
             }
@@ -422,6 +443,37 @@ mod native {
         } else {
             service::resume();
         }
+    }
+
+    /// What the service is already playing: it runs on without the app, so a page that starts joins it
+    /// instead of loading its remembered track over it. `None` when nothing plays.
+    pub async fn adopt() -> Option<Playing> {
+        let mut state = service::player_state();
+        for _ in 0..CONNECT_POLLS {
+            if state.connected {
+                break;
+            }
+            crate::platform::sleep(POLL).await;
+            state = service::player_state();
+        }
+        let id = file_of(&state.media_id)?.to_owned();
+        if !state.playing && !state.buffering {
+            return None;
+        }
+        ensure_polling();
+        with(|o| {
+            o.current = Some(id.clone());
+            o.end_at = None;
+            o.next = None;
+            o.reported.clear();
+            o.last_whole_second = -1;
+        });
+        Some(Playing {
+            id,
+            title: state.title,
+            position: seconds(state.position_ms),
+            duration: seconds(state.duration_ms),
+        })
     }
 
     pub fn cue(file_id: &str, _url: &str, position: f64) {
