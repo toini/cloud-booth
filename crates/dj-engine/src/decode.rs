@@ -22,6 +22,12 @@ use crate::CHANNELS;
 pub enum DecodeError {
     #[error("the file has no audio track the decoder knows")]
     NoAudioTrack,
+    /// What the file was taken for, and the codec's id in it.
+    #[error("no decoder for {container} audio (codec {codec})")]
+    UnknownCodec {
+        container: &'static str,
+        codec: String,
+    },
     #[error("seek target {0} s is not a time")]
     BadSeek(f64),
     #[error(transparent)]
@@ -106,8 +112,14 @@ impl Decoder {
             .and_then(|p| p.audio())
             .ok_or(DecodeError::NoAudioTrack)?;
         let sample_rate = params.sample_rate.ok_or(DecodeError::NoAudioTrack)?;
-        let decoder = symphonia::default::get_codecs()
-            .make_audio_decoder(params, &AudioDecoderOptions::default())?;
+        let codecs = symphonia::default::get_codecs();
+        if codecs.get_audio_decoder(params.codec).is_none() {
+            return Err(DecodeError::UnknownCodec {
+                container: format.format_info().long_name,
+                codec: params.codec.to_string(),
+            });
+        }
+        let decoder = codecs.make_audio_decoder(params, &AudioDecoderOptions::default())?;
         let duration = track.num_frames.map(|n| n as f64 / f64::from(sample_rate));
         let track_id = track.id;
         let time_base = track.time_base;
