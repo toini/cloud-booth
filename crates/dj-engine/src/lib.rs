@@ -16,6 +16,7 @@ pub mod deck;
 pub mod decode;
 pub mod engine;
 pub mod eq;
+mod mp3;
 pub mod resample;
 pub mod stretch;
 pub mod transition;

@@ -457,6 +457,27 @@ pub async fn fetch(
     Ok((status.as_u16(), reason, bytes))
 }
 
+/// A byte range of a file, `bytes=start-end` (both inclusive): `(status, body)`. 206 is the range, 200 the
+/// whole file (a server that ignores `Range`).
+pub async fn fetch_range(
+    url: &str,
+    token: Option<&str>,
+    start: u64,
+    end: u64,
+) -> Result<(u16, Vec<u8>), String> {
+    let client = client().ok_or_else(|| "no HTTP client".to_owned())?;
+    let mut request = client
+        .get(resolve_url(url))
+        .header(reqwest::header::RANGE, format!("bytes={start}-{end}"));
+    if let Some(token) = token {
+        request = request.bearer_auth(token);
+    }
+    let response = request.send().await.map_err(describe)?;
+    let status = response.status().as_u16();
+    let bytes = response.bytes().await.map_err(describe)?;
+    Ok((status, bytes.to_vec()))
+}
+
 #[allow(clippy::needless_pass_by_value)]
 fn describe(e: reqwest::Error) -> String {
     if e.is_timeout() {
