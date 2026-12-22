@@ -926,6 +926,8 @@ async function engineLoadFailed(fileId, url, startAt, stopAt, e, cueOnly) {
     currentId = null;
     if (cueOnly) cue(fileId, url, startAt);
     else play(fileId, url, startAt, stopAt, false);
+    // The network's fault, not the file's: only this load goes to <audio>.
+    if (!e?.status || e.status >= 500) engineFailed.delete(fileId);
 }
 
 function onEngine(ev) {
