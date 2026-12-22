@@ -798,6 +798,7 @@ pub fn load_preferences() {
 
 pub fn set_continuous_play(on: bool) {
     with(|s| s.continuous = on);
+    replan_queue();
     changed();
     browser::local_set(CONTINUOUS_PLAY_KEY, if on { "1" } else { "0" });
 }
@@ -858,7 +859,15 @@ fn leave_preview() {
     if module_ready() {
         let _ = js::player_set_bounds(JsValue::NULL);
     }
+    replan_queue();
     changed();
+}
+
+/// Whether the player moves on by itself changed: the output may have the next track queued already.
+fn replan_queue() {
+    if with(|s| s.prefetching) {
+        plan_prefetch();
+    }
 }
 
 /* ---------- stepping ---------- */
