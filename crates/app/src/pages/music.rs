@@ -15,6 +15,10 @@ pub fn Music() -> Element {
         collection::list_candidates().await.unwrap_or_default()
     });
     let candidates = candidates.read().clone().unwrap_or_default();
+    // The sidebar's load, shared: this starts no second download. On a TV and a phone the sidebar is closed, so
+    // the page says that the collection is still coming.
+    let load = use_resource(|| async { collection::get_collection().await.is_ok() });
+    let loading = load.read().is_none();
     let resolved = collection::resolved_file_id().unwrap_or_default();
 
     let on_pick = move |e: Event<FormData>| {
@@ -32,11 +36,13 @@ pub fn Music() -> Element {
         div { class: "empty-state",
             span { class: "empty-icon", aria_hidden: "true", "♫" }
             h1 { "Your collection" }
-            p { "Pick a playlist from the sidebar to see its tracks." }
+            p { role: "status",
+                if loading { "Loading your collection…" } else { "Pick a playlist from the sidebar to see its tracks." }
+            }
             if candidates.len() > 1 {
                 div { class: "collection-picker",
                     label { r#for: "collection-select", "Collection file" }
-                    select { id: "collection-select", value: "{resolved}", onchange: on_pick,
+                    select { id: "collection-select", value: "{resolved}", onchange: crate::platform::on_ui(on_pick),
                         for c in candidates.iter() {
                             option { key: "{c.id}", value: "{c.id}", selected: c.id == resolved, "{c.describe()}" }
                         }

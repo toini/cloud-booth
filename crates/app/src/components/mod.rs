@@ -9,4 +9,8 @@ pub mod player_bar;
 pub mod seeds_tab;
 pub mod set_detail;
 pub mod shell;
+#[cfg(target_arch = "wasm32")]
+pub mod waveform;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "waveform_native.rs"]
 pub mod waveform;

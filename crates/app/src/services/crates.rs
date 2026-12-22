@@ -21,7 +21,6 @@ use tgd_core::discover::queue::shortlist_text;
 use tgd_core::discover::state::{Decision, DiscoverEvent, Pass1, TrackState};
 use tgd_core::time::{DateTimeOffset, parse_iso_date};
 
-use crate::browser;
 use crate::notify;
 use crate::services::discover;
 use crate::services::discover_api::CrateApi;
@@ -77,6 +76,7 @@ thread_local! {
 
 /// A short borrow: never call JS or another service inside `f`.
 fn with<R>(f: impl FnOnce(&mut Service) -> R) -> R {
+    crate::platform::check_ui_thread("crates");
     SERVICE.with(|s| f(&mut s.borrow_mut()))
 }
 
@@ -190,7 +190,7 @@ pub fn create(genre: &str, name: &str) -> String {
     let clean = clean_name(name);
     let suffix: String = (0..6)
         .map(|_| {
-            let n = (js_sys::Math::random() * 16.0) as u32 % 16;
+            let n = (crate::platform::random() * 16.0) as u32 % 16;
             char::from_digit(n, 16).unwrap_or('0')
         })
         .collect();
@@ -335,7 +335,7 @@ async fn run_item(
         with(|s| s.in_flight = Some(handle));
     }
     let fut = Abortable::new(work(progress), registration);
-    wasm_bindgen_futures::spawn_local(async move {
+    crate::platform::spawn(async move {
         let result = fut.await;
         let ran = match result {
             Err(_aborted) => {
@@ -400,7 +400,7 @@ pub fn find(key: &str, on_done: impl FnOnce() + 'static) {
         return;
     };
     let key = key.to_owned();
-    wasm_bindgen_futures::spawn_local(async move {
+    crate::platform::spawn(async move {
         let _ = run_item(key, resolve_work(item, None), None, false).await;
         on_done();
     });
@@ -450,7 +450,7 @@ pub fn paste(key: &str, url: &str, on_done: impl FnOnce() + 'static) {
             Ok(Some(r))
         })
     });
-    wasm_bindgen_futures::spawn_local(async move {
+    crate::platform::spawn(async move {
         let _ = run_item(key, work, None, false).await;
         on_done();
     });
@@ -503,7 +503,7 @@ pub fn pick(key: &str, candidate: CrateCandidate) {
         })
     });
     let key = key.to_owned();
-    wasm_bindgen_futures::spawn_local(async move {
+    crate::platform::spawn(async move {
         let _ = run_item(key, work, None, false).await;
     });
 }
@@ -526,7 +526,7 @@ pub fn try_sound_cloud(key: &str) {
         })
     });
     let key = key.to_owned();
-    wasm_bindgen_futures::spawn_local(async move {
+    crate::platform::spawn(async move {
         let _ = run_item(
             key,
             work,
@@ -594,7 +594,7 @@ pub fn find_all(crate_id: &str) {
     }
     with(|s| s.run = Some(run));
     changed();
-    wasm_bindgen_futures::spawn_local(async move {
+    crate::platform::spawn(async move {
         let mut limit: Option<String> = None;
         for item in todo {
             if with(|s| s.run.as_ref().is_some_and(|r| r.cancelled)) {
@@ -829,27 +829,7 @@ pub fn shortlist_links(tracks: &[TrackState]) -> String {
     shortlist_text(tracks)
 }
 
-/// `navigator.clipboard.writeText(text)`. False when the browser refused.
+/// Copies `text` to the clipboard. False when the platform refused.
 pub async fn copy_to_clipboard(text: &str) -> bool {
-    let Some(window) = browser::window() else {
-        return false;
-    };
-    let clipboard = js_sys::Reflect::get(&window, &"navigator".into())
-        .and_then(|n| js_sys::Reflect::get(&n, &"clipboard".into()));
-    let Ok(clipboard) = clipboard else {
-        return false;
-    };
-    let write = js_sys::Reflect::get(&clipboard, &"writeText".into())
-        .ok()
-        .and_then(|f| wasm_bindgen::JsCast::dyn_into::<js_sys::Function>(f).ok());
-    let Some(write) = write else {
-        return false;
-    };
-    let Ok(promise) = write.call1(&clipboard, &text.into()) else {
-        return false;
-    };
-    let Ok(promise) = wasm_bindgen::JsCast::dyn_into::<js_sys::Promise>(promise) else {
-        return false;
-    };
-    wasm_bindgen_futures::JsFuture::from(promise).await.is_ok()
+    crate::platform::imp::copy_to_clipboard(text).await
 }
