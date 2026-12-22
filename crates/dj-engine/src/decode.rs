@@ -168,6 +168,23 @@ impl Decoder {
         Ok(())
     }
 
+    /// Moves to about `seconds`, reading as little as the container allows. For sampling a picture of the audio,
+    /// not for playing: a file with no seek table (an MP3) lands where its average bit rate says.
+    pub fn seek_near(&mut self, seconds: f64) -> Result<(), DecodeError> {
+        let time =
+            Time::try_from_secs_f64(seconds.max(0.0)).ok_or(DecodeError::BadSeek(seconds))?;
+        self.format.seek(
+            SeekMode::Coarse,
+            SeekTo::Time {
+                time,
+                track_id: Some(self.track_id),
+            },
+        )?;
+        self.decoder.reset();
+        self.skip = 0;
+        Ok(())
+    }
+
     /// Appends the next decoded frames to `out` as stereo. Returns `false` at the end of the file.
     pub fn next_block(&mut self, out: &mut Vec<f32>) -> Result<bool, DecodeError> {
         loop {

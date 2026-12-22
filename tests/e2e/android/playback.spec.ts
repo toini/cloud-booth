@@ -81,7 +81,6 @@ test('a WAV gets its waveform, drawn from a few reads', async ({ app, device }) 
 });
 
 test('an MP3 gets its waveform', async ({ app }) => {
-  test.fail(true, 'The app draws a waveform only for WAV files');
   await openPlaylist(app, 'Gig Prep');
   await play(app, 'Gig One');
   await expect(app.locator('.waveform')).not.toContainText('Markers only');

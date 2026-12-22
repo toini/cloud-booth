@@ -65,7 +65,7 @@ How the tests run:
 | Preview set (load cue to exit loop) | `gig-preview`, `dj-engine` | `android/playback` (load cue) | `android/playback` (load cue) | `android/playback` (load cue) | – |
 | WAV, MP3, FLAC, AAC and AIFF files play | `gig-preview` (WAV, one refused file) | `android/playback` (WAV, MP3, FLAC) | `android/playback` (WAV, MP3, FLAC) | `android/playback` (WAV, MP3, FLAC) | none |
 | Waveform of an uncompressed file | `player`, `waveform-sampling` | `android/playback` | `android/playback` | `android/playback` | – |
-| Waveform of a compressed file | `gig-preview` | `android/playback` (known to fail) | `android/playback` (known to fail) | `android/playback` (known to fail) | – |
+| Waveform of a compressed file | `gig-preview` | `android/playback` | `android/playback` | `android/playback` | – |
 | Cue markers and preview range on the waveform | `gig-preview` | none | none | none | – |
 | Prefetch: plays on through a network drop | `prefetch` | none | none | none | none |
 | The last track comes back after a restart | `remember` | none | none | none | – |
