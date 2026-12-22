@@ -408,13 +408,16 @@ test.describe('gig preview from the cache', () => {
     await expect.poll(async () => (await audio(page)).current).toBeGreaterThanOrEqual(0.3);
     await page.evaluate(async () => (await import('/player.js')).seek(31));
 
+    const exit = (await audio(page)).src;
     let last = 0;
     await expect.poll(async () => {
-      const t = await title(page).textContent();
-      if (t?.includes('Gig Exit')) last = Math.max(last, (await audio(page)).current);
-      return t;
+      // Told apart by its file, read with the position: the title can lag behind the audio.
+      const now = await audio(page);
+      if (now.src === exit) last = Math.max(last, now.current);
+      return title(page).textContent();
     }, { timeout: 30_000, intervals: [100] }).toContain('Gas Chamber');
     // Advanced at the bound, not at the end of the 40-second file.
+    expect(last).toBeGreaterThan(31);
     expect(last).toBeLessThan(32.5);
     // Gas Chamber starts at its load cue (120 s).
     await expect.poll(async () => (await audio(page)).current).toBeGreaterThanOrEqual(120);
