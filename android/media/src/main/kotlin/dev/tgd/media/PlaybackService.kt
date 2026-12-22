@@ -295,7 +295,9 @@ class PlaybackService : MediaLibraryService() {
                     if (server != TgdRepository.PROD_SERVER && !isDebuggable()) {
                         return reply.fail("Release builds pair with the production server only.")
                     }
-                    val pairing = repo.startPairing(server, args.getString(KEY_NAME).orEmpty())
+                    // A fake Drive only for a debug run against a local server.
+                    val drive = args.getString(KEY_DRIVE).orEmpty().trim().takeIf { it.isNotEmpty() && server != TgdRepository.PROD_SERVER }
+                    val pairing = repo.startPairing(server, args.getString(KEY_NAME).orEmpty(), drive)
                     reply.putString(KEY_CODE, pairing.code())
                     reply.putString(KEY_URL, pairing.url())
                     reply.putStringArrayList(KEY_QR, ArrayList(pairing.qrRows()))
