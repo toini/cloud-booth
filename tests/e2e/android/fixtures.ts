@@ -72,7 +72,8 @@ export async function expectAudible(device: Device): Promise<void> {
 
 /** Nothing plays: the session is not playing, and its position stands still. */
 export async function expectSilent(device: Device): Promise<void> {
-  await expect.poll(async () => (await device.session())?.state ?? 'NONE').not.toBe('PLAYING');
+  // Buffering is not silence: after a seek the track plays on.
+  await expect.poll(async () => (await device.session())?.state ?? 'NONE').not.toMatch(/PLAYING|BUFFERING/);
   const before = await device.session();
   await new Promise((r) => setTimeout(r, 1500));
   const [after, output] = [await device.session(), await device.output()];
