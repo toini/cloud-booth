@@ -32,8 +32,9 @@ const seek = (page: Page, seconds: number) =>
 const directFor = (calls: DriveCall[], id: string) => calls.filter((c) => isDirect(c) && c.url.includes(`/files/${id}?`));
 
 /** Every route to Drive or the proxy fails, as in a tunnel. Returns the undo. */
-async function dropNetwork(page: Page, match: (u: URL) => boolean = () => true) {
-  const handler = (route: Route) => route.abort('internetdisconnected');
+async function dropNetwork(page: Page, match: (u: URL) => boolean = () => true, only?: 'media') {
+  const handler = (route: Route) =>
+    only && route.request().resourceType() !== only ? route.fallback() : route.abort('internetdisconnected');
   const predicate = (u: URL) => (u.hostname === 'www.googleapis.com' || u.pathname.startsWith('/api/proxy/')) && match(u);
   await page.route(predicate, handler);
   return () => page.unroute(predicate, handler);
@@ -348,6 +349,29 @@ test.describe('streaming a file too big to download', () => {
     await expectPlayingPast(page, 250.5, 30_000);
     expect((await audio(page)).current).toBeLessThan(262);
     await expect(page.locator('[data-network-status]')).toHaveCount(0);
+    await expect(page.locator('.error-banner')).toHaveCount(0);
+  });
+
+  // The network comes back between a reload that failed and the question whether the file is still served.
+  // The reload failed before any data, so the browser calls the file unsupported, and the proxy answers 200.
+  test('a reconnect that fails just as the network returns is not called a bad file', async ({ page }) => {
+    await mockDrive(page, { wavSeconds: 300, maxSliceBytes: 256 * 1024 });
+    await seedToken(page);
+    await page.goto(`/playlist/${RECORDED}`);
+    await page.locator('#playlist-table tbody tr', { hasText: 'Z11-3 2021-09-17' }).first().locator('.play-button').click();
+    await expectPlayingPast(page, 0.3);
+
+    const restore = await dropNetwork(page, () => true, 'media');
+    const reloadFailed = page.evaluate(async () => {
+      const el = (await import('/player.js')).element();
+      await new Promise<void>((done) => el.addEventListener('error', () => {
+        if (el.error?.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED) done();
+      }));
+    });
+    await seek(page, 250);
+    await reloadFailed;
+    await restore();
+    await expectPlayingPast(page, 250.5, 30_000);
     await expect(page.locator('.error-banner')).toHaveCount(0);
   });
 });
