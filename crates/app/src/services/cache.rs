@@ -30,5 +30,15 @@ pub async fn get_bytes(key: &str) -> Option<Vec<u8>> {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn set_bytes(key: &str, value: &[u8]) -> bool {
+    // A load that outlives a sign-out keeps nothing of that account.
+    if crate::services::auth::raw_token().is_none() {
+        return false;
+    }
     crate::platform::native::cache_set(key, value).await
+}
+
+/// Forgets everything kept, for a sign-out: the device may be handed to someone else.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn clear() {
+    crate::platform::native::cache_clear().await;
 }
