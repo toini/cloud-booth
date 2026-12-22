@@ -11,12 +11,16 @@
   const FOCUSABLE = 'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
   const focusable = (el) => el && el.matches && el.matches(FOCUSABLE);
 
+  // The closed sidebar keeps its size but is hidden: focusing something in it does nothing, and the D-pad is stuck.
   const visible = (el) => {
     const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 && !el.disabled;
+    return r.width > 0 && r.height > 0 && !el.disabled && getComputedStyle(el).visibility === 'visible';
   };
 
   const centre = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+
+  // Sideways distance: none to a wide button that spans the place, wherever its centre is.
+  const off = (at, from, to) => (at >= from && at <= to ? 0 : Math.abs((from + to) / 2 - at));
 
   function nearest(from, dir) {
     const a = from.getBoundingClientRect();
@@ -30,10 +34,13 @@
       const dx = cb.x - ca.x;
       const dy = cb.y - ca.y;
       let along, across;
-      if (dir === 'ArrowDown') { if (b.top < a.bottom - 2) continue; along = dy; across = Math.abs(dx); }
-      else if (dir === 'ArrowUp') { if (b.bottom > a.top + 2) continue; along = -dy; across = Math.abs(dx); }
-      else if (dir === 'ArrowRight') { if (b.left < a.right - 2) continue; along = dx; across = Math.abs(dy); }
-      else { if (b.right > a.left + 2) continue; along = -dx; across = Math.abs(dy); }
+      if (dir === 'ArrowDown') { if (b.top < a.bottom - 2) continue; along = dy; across = off(ca.x, b.left, b.right); }
+      else if (dir === 'ArrowUp') { if (b.bottom > a.top + 2) continue; along = -dy; across = off(ca.x, b.left, b.right); }
+      else if (dir === 'ArrowRight') { if (b.left < a.right - 2) continue; along = dx; across = off(ca.y, b.top, b.bottom); }
+      else { if (b.right > a.left + 2) continue; along = -dx; across = off(ca.y, b.top, b.bottom); }
+      // Sideways means sideways: nothing to the left of a centred button is not the logo far above it.
+      const level = b.top < a.bottom && b.bottom > a.top;
+      if ((dir === 'ArrowLeft' || dir === 'ArrowRight') && !level && across > along) continue;
       // Prefer what is straight ahead: sideways distance weighs more than distance along.
       const score = along + across * 3;
       if (score < bestScore) { bestScore = score; best = el; }
@@ -42,6 +49,7 @@
   }
 
   let intentAt = 0;
+  let remembered = null; // where the user left the focus, on a TV
   const firstVisible = (selector) => [...document.querySelectorAll(selector)].find(visible);
 
   const within = (scope) => scope + ' ' + FOCUSABLE.split(', ').join(', ' + scope + ' ');
@@ -78,7 +86,9 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'MediaPlayPause') { dioxus.send('toggle'); e.preventDefault(); return; }
     if (!e.key.startsWith('Arrow')) return;
-    const active = document.activeElement;
+    let active = document.activeElement;
+    // A button that was disabled while it worked (Refresh) lost the focus: go on from it, not from the top.
+    if ((!active || active === document.body) && remembered && remembered.isConnected && visible(remembered)) active = remembered;
     if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;
     if (!focusable(active) || !visible(active)) {
       // A focused container (the opened sidebar takes the focus itself) hands it to its first item.
@@ -99,7 +109,6 @@
 
   // Focus that moves with no key press or tap (on the Bravia, the WebView takes focus back after the media
   // session starts and lands on the player's first button) goes back to where the user left it.
-  let remembered = null;
   const intent = () => { intentAt = Date.now(); };
   document.addEventListener('keydown', intent, true);
   document.addEventListener('pointerdown', intent, true);

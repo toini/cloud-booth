@@ -45,6 +45,8 @@ html, body { -webkit-tap-highlight-color: transparent; }
 }
 .tv small, .tv .text-muted { font-size: max(0.8em, 0.8rem); }
 .tv a[href], .tv button, .tv summary, .tv input, .tv select { min-height: var(--hit); }
+/* The round buttons stay round at that height. */
+.tv .play-button, .tv .player-toggle, .tv .player-step { width: var(--hit); height: var(--hit); }
 .tv :focus-visible,
 .tv :focus {
     outline: none;
