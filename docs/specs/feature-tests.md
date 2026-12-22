@@ -43,7 +43,7 @@ How the tests run:
 | Choosing among several `collection.nml` files | `app` | none | none | none | none |
 | Readable errors when Drive fails | `app` | none | none | none | none |
 | Collection and file index cached and refreshed | `perf`, `app` | none | none | none | none |
-| First start with a large library within its time budget | `perf` | none | none | none | none |
+| First start with a large library within its time budget | `perf` | `android/large-library` | `android/large-library` | `android/large-library` | none |
 | Playlist table: every entry, unresolved ones marked | `app`, `unresolved-entries`, `duplicate-rows` | `android/smoke` (rows only) | `android/smoke` (rows only) | `android/smoke` (rows only) | – |
 | Columns: Rating, Release, BPM, colour, Comment 2, added | `app`, `rating-release`, `bpm` | none | none | none | – |
 | Column picker, widths and headers | `columns`, `resize`, `header-layout` | none | none | none | – |

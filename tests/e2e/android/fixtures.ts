@@ -121,6 +121,7 @@ export const drive = {
   url: (path: string) => `http://127.0.0.1:${process.env.ANDROID_E2E_DRIVE_PORT}/__control/${path}`,
   reset: async () => void (await fetch(drive.url('reset'), { method: 'POST' })),
   delayCollection: async (ms: number) => void (await fetch(drive.url(`nml-delay?ms=${ms}`), { method: 'POST' })),
+  largeLibrary: async () => void (await fetch(drive.url('large-library'), { method: 'POST' })),
   bytesOf: async (id: string) => {
     const all = (await (await fetch(drive.url('requests'))).json()) as { id: string; bytes: number }[];
     return all.filter((r) => r.id === id).reduce((sum, r) => sum + r.bytes, 0);
