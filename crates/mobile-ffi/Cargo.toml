@@ -21,6 +21,7 @@ bindgen = ["uniffi/cli"]
 [dependencies]
 tgd-core = { path = "../core" }
 tgd-dj-engine = { path = "../dj-engine" }
+serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 uniffi = "0.33"

@@ -273,3 +273,13 @@ fn an_mp3_whose_steps_break_off_is_read_instead() {
     assert!(read.load(Ordering::Relaxed) > file.len() as u64 / 2);
     assert_eq!(decode_all(&mut d).len() / 2, 30_000);
 }
+
+#[test]
+fn a_near_seek_after_an_exact_one_lands_near() {
+    let mut d = open("noise-cbr.mp3");
+    let all = decode_all(&mut d).len() / 2;
+    d.seek(3.0).unwrap();
+    d.seek_near(1.0).unwrap();
+    let left = decode_all(&mut d).len() / 2;
+    assert!(left.abs_diff(all - 44_100) < 4_410, "{left} of {all} left");
+}
