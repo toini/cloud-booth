@@ -31,9 +31,29 @@ The developer account itself is not named in the repo.
 6. **First rollout:** a never-published app takes only draft releases through the API (`scripts/play-upload.sh` falls back to a draft),
    so roll out the first release once by hand in Play Console.
 7. **Store listing and App content:** the texts below. Privacy policy: `https://traktor-google-drive-194132977379.europe-north1.run.app/privacy`.
-   Screenshots: the phone app needs phone screenshots, and the TV form factor needs TV screenshots plus the 1280×720 banner. The car
+   Take the screenshots with a made-up library, never a real one. The phone app needs phone screenshots, and the TV form factor needs TV screenshots plus the 1280×720 banner. The car
    needs Android Automotive OS screenshots without any car maker's branding (at least 2 portrait and 2 landscape, sizes as Play Console
    states them).
+
+## The first release, step by step
+
+Do this for the car app on its Automotive OS internal-testing track, then for Cloud Booth on internal testing. The files are
+`android/automotive/build/outputs/bundle/release/automotive-release.aab` and `target/android/cloud-booth-release.aab`, both signed
+and built from the same `master` commit.
+
+1. Open the track → Create new release. Under App signing choose "Change app signing key", then the "Export and upload" option for a
+   Java keystore. Leave that page open: it links the PEPK tool and shows the encryption key for this app.
+2. On the Mac, fetch the key into a private temporary directory: `K=$(mktemp -d)` and
+   `eval "$(GCLOUD_ACCOUNT=<gmail account> scripts/fetch-upload-key.sh "$K")"`.
+3. Export it with the command the page shows, with `--keystore="$K/upload.p12"`, `--alias=upload` and an `--output` inside `$K`.
+   Let the tool ask for the password; never put it on the command line. Whether PEPK reads PKCS12 is untested: try it first with a
+   throwaway keystore, and if it refuses, convert as in step 2 of the list above.
+4. Upload the exported file on the page. Compare the app signing key's SHA-256 with the fingerprint above **before** going on.
+5. Delete the temporary directory (`rm -rf "$K"`). Never copy anything from it into the repo, a log or a chat.
+6. Upload the AAB. Its upload key is the same key, so Play accepts the signature. Check that automatic protection is off.
+7. Release notes, Next, Save, then start the rollout to internal testing.
+8. Install from the opt-in link on one device that already has the sideloaded APK. It must update in place and stay signed in; that
+   proves the signing choice. If it refuses, stop before the other devices.
 
 ## Listing texts
 
