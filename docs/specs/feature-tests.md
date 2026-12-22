@@ -1,0 +1,103 @@
+# Features and the tests that cover them
+
+Every feature of Cloud Booth, by device, with the spec that proves it. This is the checklist for a release: a new
+feature adds its row and its test in the same PR, and `none` is a gap, not an excuse.
+`tests/e2e/check-features.mjs` (run by CI) fails when a spec named here does not exist, or an existing one is not named.
+
+How to read a cell:
+
+- A name is a spec: `player` is `tests/e2e/player.spec.ts`, `android/smoke` is `tests/e2e/android/smoke.spec.ts`.
+- `none`: the device has the feature and no end-to-end test covers it.
+- `–`: the device does not have the feature.
+- `(known to fail)`: the test is there and marked `test.fail()`, because the app has the bug. The fix removes the mark: with it
+  still there, a passing test fails the run.
+- The phone, tablet and TV run the web's pages, but playback, storage, sign-in and Back are Android's own. A web spec
+  therefore proves the pages, never the app: a web spec's name is not repeated in the device columns.
+
+How the tests run:
+
+- **Web:** Playwright in Chromium, with Google mocked (`playwright.config.ts`, `playwright.auth.config.ts`, `playwright.remote.config.ts`).
+- **Phone, tablet:** Playwright drives the installed app's WebView on an emulator, and adb reads what the system sees
+  (`playwright.android.config.ts`). "Plays" means the mixer takes the app's frames at real time, the output is not
+  silent, and the media session's position advances (`expectAudible`).
+- **TV, car:** none yet, checked by hand before a release.
+
+## Sign-in and session
+
+| Feature | Web | Phone | Tablet | TV | Car |
+|---|---|---|---|---|---|
+| Sign in with Google (code popup) | `auth-session` | – | – | – | – |
+| Sign in by pairing: code, QR, approval, then the collection opens | `auth-session` (the approve page) | `android/pairing` | `android/pairing` | none | none |
+| Development sign-in (debug builds) | – | `android/smoke` | `android/smoke` | none | none |
+| Sign out: stops the music, forgets the session | `auth-session` | `android/smoke` | `android/smoke` | none | none |
+| The session renews by itself during playback | `auth-session`, `token-expiry` | none | none | none | none |
+| An expired or revoked session asks to sign in again, and resumes | `auth-session`, `token-expiry`, `app` | none | none | none | none |
+
+## Collection and playlists
+
+| Feature | Web | Phone | Tablet | TV | Car |
+|---|---|---|---|---|---|
+| Folders and playlists from the NML | `app` | `android/smoke` | `android/smoke` | none | none |
+| Choosing among several `collection.nml` files | `app` | none | none | none | none |
+| Readable errors when Drive fails | `app` | none | none | none | none |
+| Collection and file index cached and refreshed | `perf`, `app` | none | none | none | none |
+| First start with a large library within its time budget | `perf` | none | none | none | none |
+| Playlist table: every entry, unresolved ones marked | `app`, `unresolved-entries`, `duplicate-rows` | `android/smoke` (rows only) | `android/smoke` (rows only) | none | – |
+| Columns: Rating, Release, BPM, colour, Comment 2, added | `app`, `rating-release`, `bpm` | none | none | none | – |
+| Column picker, widths and headers | `columns`, `resize`, `header-layout` | none | none | none | – |
+| Sorting, remembered per playlist | `sort` | none | none | none | – |
+| A recording expands to its set's playlist | `app`, `set-detail-entries` | none | none | none | – |
+| Sidebar: docked or drawer, folders remembered | `sidebar-layout`, `remember` | none | none | none | – |
+| Browse tree: Sets, Playlists, Recent | – | – | – | – | none |
+| Search, typed and by voice | – | – | – | – | none |
+
+## Playback
+
+| Feature | Web | Phone | Tablet | TV | Car |
+|---|---|---|---|---|---|
+| Play and pause a track | `app`, `player` | `android/smoke` | `android/smoke` | none | none |
+| Seek | `prefetch` | `android/playback` | `android/playback` | none | none |
+| Seeking far ahead in a long MP3 does not download what it skips | none | `android/playback` (known to fail) | `android/playback` (known to fail) | none | none |
+| Next and previous | `gig-preview`, `duplicate-rows` | `android/playback`, `android/system` | `android/playback`, `android/system` | none | none |
+| Continuous play | `gig-preview` | `android/playback` | `android/playback` | none | none |
+| Gapless hand-over | `gapless`, `dj-engine` | none | none | none | none |
+| Preview set (load cue to exit loop) | `gig-preview`, `dj-engine` | `android/playback` (load cue) | `android/playback` (load cue) | none | – |
+| WAV, MP3, FLAC, AAC and AIFF files play | `gig-preview` (WAV, one refused file) | `android/playback` (WAV, MP3, FLAC) | `android/playback` (WAV, MP3, FLAC) | none | none |
+| Waveform of an uncompressed file | `player`, `waveform-sampling` | `android/playback` | `android/playback` | none | – |
+| Waveform of a compressed file | `gig-preview` | `android/playback` | `android/playback` | none | – |
+| Cue markers and preview range on the waveform | `gig-preview` | none | none | none | – |
+| Prefetch: plays on through a network drop | `prefetch` | none | none | none | none |
+| The last track comes back after a restart | `remember` | none | none | none | – |
+| The player bar stays while browsing | `player` | none | none | none | – |
+
+## The device's own
+
+| Feature | Web | Phone | Tablet | TV | Car |
+|---|---|---|---|---|---|
+| Title and position in the system's media controls | – | `android/smoke` | `android/smoke` | none | none |
+| Media buttons and lock screen: play, pause, next, previous | – | `android/system` (media keys) | `android/system` (media keys) | none | none |
+| Plays on with the screen off or the app in the background | – | `android/system` | `android/system` | none | none |
+| Swiped from Recents: playing goes on, paused stops | – | none (unit: `TaskRemovedTest`) | none (unit: `TaskRemovedTest`) | none | – |
+| The app starts again while it is running | – | `android/system` | `android/system` | none | – |
+| Rotation, split screen and window resize keep the page and the music | – | `android/system` (rotation) | `android/system` (rotation) | – | – |
+| Back goes to the previous page, then leaves the app | – | `android/system` | `android/system` | none | none |
+| System font size | – | none | none | none | – |
+| D-pad navigation and focus | – | – | – | none | – |
+| Layout on this screen size | `sidebar-layout`, `header-layout`, `device-screenshots`, `screenshots` | none | none | none | none |
+
+## Discover and crates
+
+| Feature | Web | Phone | Tablet | TV | Car |
+|---|---|---|---|---|---|
+| Seeds, search, Listen queue, verdicts, shortlist | `discover` | none | none | none | – |
+| Previews play | `discover-play` | none | none | none | – |
+| Decisions saved to Drive and read back | `discover` | none | none | none | – |
+| Crates: lists, find, paste, buy links, verdicts | `crates` | none | none | none | – |
+| A store page opens in the system's browser | `crates` | none | none | none | – |
+
+## Other devices
+
+| Feature | Web | Phone | Tablet | TV | Car |
+|---|---|---|---|---|---|
+| Remote control: see and drive another device | `remote` | none | none | none | – |
+| Cast to a TV | `cast` | – | – | – | – |
