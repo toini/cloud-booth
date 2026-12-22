@@ -117,7 +117,7 @@ function wire(el) {
             report('previewEnd');
         }
         reportProgress(false);
-        if (engineEnabled()) dispatchEvent(new CustomEvent('player:time', { detail: audio.currentTime }));
+        if (engineEnabled()) announceTime(audio.currentTime, false);
         primeIfDue();
     });
     // Seeking past the end is a deliberate "let me hear this bit": the seek wins
@@ -132,11 +132,11 @@ function wire(el) {
         }
     });
     on('durationchange', () => reportProgress(true));
-    on('seeked', () => reportProgress(true));
-    on('playing', () => { retriedAuth = false; settleNetwork(); markPlaying(); report('playing'); });
+    on('seeked', () => { reportProgress(true); settled(); });
+    on('playing', () => { settled(); retriedAuth = false; settleNetwork(); markPlaying(); report('playing'); });
     // Switching tracks pauses the old one on the way; that is not the user pausing.
-    on('pause', () => { if (!switching) report('paused'); });
-    on('ended', () => { markAdvance(); report('ended'); });
+    on('pause', () => { if (!switching) { settled(); report('paused'); } });
+    on('ended', () => { settled(0); markAdvance(); report('ended'); });
     on('error', () => { onError(); });
     return el;
 }
@@ -228,6 +228,21 @@ function takePrimed(fileId, start) {
     // WaveSurfer follows the element that plays.
     dispatchEvent(new CustomEvent('player:element', { detail: audio }));
     return true;
+}
+
+/**
+ * Where the loaded track is, for the waveform's cursor and for remember.js: with
+ * the engine on, neither has an element to follow. `isSettled` marks a start, a
+ * pause, a seek or an end, which are worth remembering at once.
+ */
+function announceTime(position, isSettled) {
+    if (!isSettled) dispatchEvent(new CustomEvent('player:time', { detail: position }));
+    const duration = backend === 'engine' ? engineDuration : audio.duration || 0;
+    dispatchEvent(new CustomEvent('player:position', { detail: { fileId: currentId, position, duration, settled: isSettled } }));
+}
+
+function settled(position) {
+    if (engineEnabled()) announceTime(position ?? (backend === 'engine' ? engineTime : audio.currentTime), true);
 }
 
 /** Tells the waveform sampler which file is loaded, so it can drop work for another. */
@@ -636,6 +651,7 @@ export function pause() {
         wantPlaying = false;
         dj.pause();
         audio.pause();
+        settled();
         report('paused');
         return;
     }
@@ -686,6 +702,7 @@ export function seek(seconds) {
         if (endAt != null && seconds > endAt) { endAt = null; dj.setEnd(null); }
         dj.seek(seconds);
         engineTime = Math.max(0, seconds);
+        settled();
         reportProgress(true);
         return;
     }
@@ -942,6 +959,9 @@ async function playEngine(fileId, url, startAt, stopAt, rebound) {
         announceTrack();
         wantPlaying = true;
         lastWholeSecond = -1;
+        engineTime = now.position;
+        engineDuration = now.duration;
+        settled();
         report('playing');
         reportProgress(true);
         reportBuffer(true);
@@ -965,6 +985,7 @@ async function playEngine(fileId, url, startAt, stopAt, rebound) {
         }
         if (gen !== generation) return;
         engineTime = startAt > 0 ? startAt : 0;
+        settled();
         // Paused, or refused by the browser, while it opened.
         if (!blocked) report(wantPlaying ? 'playing' : 'paused');
         engineUseCache(fileId); // downloaded while it opened
@@ -980,6 +1001,7 @@ async function playEngine(fileId, url, startAt, stopAt, rebound) {
     wantPlaying = true;
     startCarrier();
     dj.resume();
+    settled();
     report('playing');
 }
 
@@ -1041,7 +1063,7 @@ function onEngine(ev) {
             if (ev.fileId !== currentId) return;
             engineTime = ev.position;
             if (ev.duration) engineDuration = ev.duration;
-            dispatchEvent(new CustomEvent('player:time', { detail: engineTime }));
+            announceTime(engineTime, false);
             reportProgress(false);
             if (net === 'buffering') setNet('');
             break;
@@ -1058,6 +1080,7 @@ function onEngine(ev) {
             if (ev.fileId !== currentId) return;
             wantPlaying = false;
             audio.pause();
+            settled(0);
             report(endAt != null ? 'previewEnd' : 'ended');
             break;
         case 'context':

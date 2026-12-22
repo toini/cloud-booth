@@ -16,6 +16,8 @@ Use these words in code, specs and the UI, with these meanings.
 - **Engine path**: the web player playing a Drive track through the DJ engine (a decode worker and an `AudioWorklet`, `crates/dj-web`)
   instead of an `<audio>` element. On with `localStorage` `player:engine` = `on`; Cast, Discover's store streams and files the engine
   cannot open stay on the **`<audio>` path** ([ADR 20261220-83](docs/decisions/20261220-83-rust-dj-engine.md) §4).
+- **Carrier**: the silent loop the `<audio>` element plays while the engine path sounds, so the page keeps the media keys and the lock screen.
+- **Parked**: the engine path while the browser has suspended a hidden page's audio and `<audio>` plays in its place.
 - **Key lock**: a tempo change that keeps the pitch. Without it, tempo changes pitch like a turntable.
 - **Peaks**: the waveform's amplitude buckets, computed from the audio bytes and cached in IndexedDB.
 - **Prefetch**: downloading the next tracks into memory blobs ahead of time, for gapless playback.

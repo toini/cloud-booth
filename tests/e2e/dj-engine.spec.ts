@@ -304,6 +304,34 @@ test('a pause while the track still opens holds it there', async ({ page }) => {
   await expect(page.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play');
 });
 
+test('the position is remembered across a reload, and play goes on from there', async ({ page }) => {
+  await mockDrive(page, { wavSeconds: 60 });
+  await seedToken(page);
+  await engineOn(page);
+  await page.goto(`/playlist/${PSYTECH}`);
+  const id = (await playButtons(page).first().getAttribute('data-drive-file-id'))!;
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('playback:v1') ?? 'null'));
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(0.3);
+  await page.evaluate(async () => (await import('/player.js')).seek(20));
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(20.5);
+
+  // Still playing: leaving the page saves where it was, not the last 5 s step.
+  await page.reload();
+  await expect(page.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play');
+  const left = await saved();
+  expect(left).toMatchObject({ fileId: id, duration: 60 });
+  expect(left.position).toBeGreaterThan(20.4);
+  expect(left.position).toBeLessThan(40);
+
+  await page.locator('.player-toggle').click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(left.position + 0.2);
+  await page.locator('.player-toggle').click();
+  await expect(page.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play');
+  // A pause saves at once.
+  await expect.poll(async () => (await saved()).position).toBeGreaterThan(left.position + 0.2);
+});
+
 test('turning the engine off sends the next load back to <audio>', async ({ page }) => {
   await mockDrive(page);
   await seedToken(page);

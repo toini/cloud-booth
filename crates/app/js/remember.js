@@ -45,28 +45,51 @@ let armed = false;
 function save(force) {
     if (!audio || !fileId || !armed) return;
     if (audio.readyState < 1) return; // HAVE_METADATA: currentTime is meaningless before it
+    store(force, audio.ended ? 0 : audio.currentTime, audio.duration);
+}
+
+function store(force, position, duration) {
     const now = Date.now();
     if (!force && now - lastSave < SAVE_EVERY_MS) return;
 
     const record = read();
     if (!record || record.fileId !== fileId) return;
-    record.position = audio.ended ? 0 : audio.currentTime;
-    if (isFinite(audio.duration) && audio.duration > 0) record.duration = audio.duration;
+    record.position = position;
+    if (isFinite(duration) && duration > 0) record.duration = duration;
     record.savedAt = now;
     write(record);
     lastSave = now;
 }
 
+const watched = new WeakSet();
+
+/** `element` is null with the DJ engine on: the position then comes with player.js's events. */
 function watch(element) {
-    if (!element || element === audio) return;
-    audio = element;
-    audio.addEventListener('timeupdate', () => save(false));
-    audio.addEventListener('pause', () => save(true));
-    audio.addEventListener('ended', () => save(true));
-    audio.addEventListener('seeked', () => { armed = true; save(true); });
-    audio.addEventListener('playing', () => { armed = true; });
-    window.addEventListener('pagehide', () => save(true));
+    audio = element ?? null;
+    if (!element || watched.has(element)) return;
+    watched.add(element);
+    const on = (type, fn) => element.addEventListener(type, () => { if (element === audio) fn(); });
+    on('timeupdate', () => save(false));
+    on('pause', () => save(true));
+    on('ended', () => save(true));
+    on('seeked', () => { armed = true; save(true); });
+    on('playing', () => { armed = true; });
 }
+
+let last = null; // the last position player.js told of: { fileId, position, duration }
+
+addEventListener('player:position', (e) => {
+    if (audio || !fileId || e.detail.fileId !== fileId) return;
+    last = e.detail;
+    // Playing or sought: from here on the position is the listener's own.
+    if (last.settled) armed = true;
+    if (armed) store(last.settled, last.position, last.duration);
+});
+
+window.addEventListener('pagehide', () => {
+    if (audio) save(true);
+    else if (armed && last?.fileId === fileId) store(true, last.position, last.duration);
+});
 
 /**
  * Starts remembering a track. `restored` means the element is being cued to a
