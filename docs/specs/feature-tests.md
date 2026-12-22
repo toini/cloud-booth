@@ -9,6 +9,8 @@ How to read a cell:
 - A name is a spec: `player` is `tests/e2e/player.spec.ts`, `android/smoke` is `tests/e2e/android/smoke.spec.ts`.
 - `none`: the device has the feature and no end-to-end test covers it.
 - `–`: the device does not have the feature.
+- `(known to fail)`: the test is there and marked `test.fail()`, because the app has the bug. The fix removes the mark: with it
+  still there, a passing test fails the run.
 - The phone, tablet and TV run the web's pages, but playback, storage, sign-in and Back are Android's own. A web spec
   therefore proves the pages, never the app: a web spec's name is not repeated in the device columns.
 
@@ -25,7 +27,7 @@ How the tests run:
 | Feature | Web | Phone | Tablet | TV | Car |
 |---|---|---|---|---|---|
 | Sign in with Google (code popup) | `auth-session` | – | – | – | – |
-| Sign in by pairing: code, QR, approval, then the collection opens | `auth-session` (the approve page) | none | none | none | none |
+| Sign in by pairing: code, QR, approval, then the collection opens | `auth-session` (the approve page) | `android/pairing` | `android/pairing` | none | none |
 | Development sign-in (debug builds) | – | `android/smoke` | `android/smoke` | none | none |
 | Sign out: stops the music, forgets the session | `auth-session` | `android/smoke` | `android/smoke` | none | none |
 | The session renews by itself during playback | `auth-session`, `token-expiry` | none | none | none | none |
@@ -54,15 +56,15 @@ How the tests run:
 | Feature | Web | Phone | Tablet | TV | Car |
 |---|---|---|---|---|---|
 | Play and pause a track | `app`, `player` | `android/smoke` | `android/smoke` | none | none |
-| Seek | `prefetch` | none | none | none | none |
-| Seeking far ahead in a long MP3 does not download what it skips | none | none | none | none | none |
-| Next and previous | `gig-preview`, `duplicate-rows` | none | none | none | none |
-| Continuous play | `gig-preview` | none | none | none | none |
+| Seek | `prefetch` | `android/playback` | `android/playback` | none | none |
+| Seeking far ahead in a long MP3 does not download what it skips | none | `android/playback` (known to fail) | `android/playback` (known to fail) | none | none |
+| Next and previous | `gig-preview`, `duplicate-rows` | `android/playback`, `android/system` | `android/playback`, `android/system` | none | none |
+| Continuous play | `gig-preview` | `android/playback` | `android/playback` | none | none |
 | Gapless hand-over | `gapless`, `dj-engine` | none | none | none | none |
-| Preview set (load cue to exit loop) | `gig-preview`, `dj-engine` | none | none | none | – |
-| WAV, MP3, FLAC, AAC and AIFF files play | `gig-preview` (WAV, one refused file) | `android/smoke` (WAV) | `android/smoke` (WAV) | none | none |
-| Waveform of an uncompressed file | `player`, `waveform-sampling` | none | none | none | – |
-| Waveform of a compressed file | `gig-preview` | none | none | none | – |
+| Preview set (load cue to exit loop) | `gig-preview`, `dj-engine` | `android/playback` (load cue) | `android/playback` (load cue) | none | – |
+| WAV, MP3, FLAC, AAC and AIFF files play | `gig-preview` (WAV, one refused file) | `android/playback` (WAV, MP3, FLAC) | `android/playback` (WAV, MP3, FLAC) | none | none |
+| Waveform of an uncompressed file | `player`, `waveform-sampling` | `android/playback` | `android/playback` | none | – |
+| Waveform of a compressed file | `gig-preview` | `android/playback` (known to fail) | `android/playback` (known to fail) | none | – |
 | Cue markers and preview range on the waveform | `gig-preview` | none | none | none | – |
 | Prefetch: plays on through a network drop | `prefetch` | none | none | none | none |
 | The last track comes back after a restart | `remember` | none | none | none | – |
@@ -73,12 +75,12 @@ How the tests run:
 | Feature | Web | Phone | Tablet | TV | Car |
 |---|---|---|---|---|---|
 | Title and position in the system's media controls | – | `android/smoke` | `android/smoke` | none | none |
-| Media buttons and lock screen: play, pause, next, previous | – | none | none | none | none |
-| Plays on with the screen off or the app in the background | – | none | none | none | none |
+| Media buttons and lock screen: play, pause, next, previous | – | `android/system` (media keys) | `android/system` (media keys) | none | none |
+| Plays on with the screen off or the app in the background | – | `android/system` | `android/system` | none | none |
 | Swiped from Recents: playing goes on, paused stops | – | none (unit: `TaskRemovedTest`) | none (unit: `TaskRemovedTest`) | none | – |
-| The app starts again while it is running | – | none | none | none | – |
-| Rotation, split screen and window resize keep the page and the music | – | none | none | – | – |
-| Back goes to the previous page, then leaves the app | – | none | none | none | none |
+| The app starts again while it is running | – | `android/system` | `android/system` | none | – |
+| Rotation, split screen and window resize keep the page and the music | – | `android/system` (rotation) | `android/system` (rotation) | – | – |
+| Back goes to the previous page, then leaves the app | – | `android/system` | `android/system` | none | none |
 | System font size | – | none | none | none | – |
 | D-pad navigation and focus | – | – | – | none | – |
 | Layout on this screen size | `sidebar-layout`, `header-layout`, `device-screenshots`, `screenshots` | none | none | none | none |

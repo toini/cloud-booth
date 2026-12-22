@@ -9,9 +9,13 @@ import { defineConfig } from '@playwright/test';
 // One run drives one emulator. To test two at once, start two runs with different ANDROID_E2E_PORTs.
 const PORT = Number(process.env.ANDROID_E2E_PORT ?? 5401);
 const DRIVE_PORT = PORT + 1;
+const GOOGLE_PORT = PORT + 2;
 // The specs run in a worker process, which inherits these.
 process.env.ANDROID_E2E_SERVER_PORT = String(PORT);
 process.env.ANDROID_E2E_DRIVE_PORT = String(DRIVE_PORT);
+process.env.ANDROID_E2E_GOOGLE_PORT = String(GOOGLE_PORT);
+/** The two tokens fake-google.mjs hands out in turn, so that a renewal changes the token. */
+const TOKENS = ['fixture-access-token', 'renewed-access-token'];
 
 export default defineConfig({
   testDir: './android',
@@ -28,7 +32,13 @@ export default defineConfig({
       command: 'node fake-drive.mjs',
       port: DRIVE_PORT,
       reuseExistingServer: false,
-      env: { FAKE_DRIVE_PORT: String(DRIVE_PORT) },
+      env: { FAKE_DRIVE_PORT: String(DRIVE_PORT), FAKE_DRIVE_TOKEN: TOKENS.join(',') },
+    },
+    {
+      command: 'node fake-google.mjs',
+      port: GOOGLE_PORT,
+      reuseExistingServer: false,
+      env: { FAKE_GOOGLE_PORT: String(GOOGLE_PORT) },
     },
     {
       command: 'cd ../.. && cargo run --release --locked -p server',
@@ -40,8 +50,15 @@ export default defineConfig({
         // The app brings its own pages; the server only has to start.
         STATIC_DIR: 'crates/app/assets',
         ASPNETCORE_ENVIRONMENT: 'Development',
-        RemoteAuth__FakeUsers: 'fixture-access-token=toni',
+        RemoteAuth__FakeUsers: TOKENS.map((t) => `${t}=toni`).join(';'),
+        RemoteAuth__AllowedUsers: 'toni',
         RemoteAuth__TicketSecret: 'e2e-only-ticket-secret-0123456789abcdef',
+        // Pairing needs the code flow: the browser that approves has a session around a Google grant.
+        GoogleOAuth__ClientSecret: 'fake-client-secret',
+        GoogleOAuth__TokenEndpoint: `http://127.0.0.1:${GOOGLE_PORT}/token`,
+        GoogleOAuth__RevokeEndpoint: `http://127.0.0.1:${GOOGLE_PORT}/revoke`,
+        AuthSession__CookieSecret: 'e2e-cookie-secret-that-is-at-least-32-characters',
+        AuthSession__RateLimitPerMinute: '600',
         Drive__FilesEndpoint: `http://127.0.0.1:${DRIVE_PORT}/drive/v3/files`,
       },
     },

@@ -142,6 +142,17 @@ export class Device {
     return log.includes(APP) ? log : '';
   }
 
+  /** A media key, as a headset, a keyboard or the lock screen sends it: to the media session, not to the page. */
+  mediaKey(key: 'play' | 'pause' | 'play-pause' | 'next' | 'previous'): Promise<string> {
+    return this.shell(`cmd media_session dispatch ${key}`);
+  }
+
+  /** Whether the app's activity is the one in front. */
+  async inFront(): Promise<boolean> {
+    const dump = await this.shell('dumpsys activity activities');
+    return new RegExp(`(topResumedActivity|ResumedActivity)[=:].*${APP}/`).test(dump);
+  }
+
   screenshot(): Promise<Buffer> {
     return run('adb', ['-s', this.serial, 'exec-out', 'screencap', '-p'], {
       encoding: 'buffer',
