@@ -16,6 +16,8 @@
 //! - **Lifecycle**: this process exits whenever the activity is destroyed (tao ends with `process::exit`); the
 //!   media service runs in a process of its own and plays on. When the system drops the activity and starts it
 //!   again, the page the user was on comes back from the activity's saved state (`bridge::restored_ui_state`).
+//!   A second activity in this process (a relaunch that clears the task) gets a fresh process: `OneActivityApp` in
+//!   `android/media`.
 //! - **Text size** follows the system font size, live too (the WebView's text zoom, set by `MediaBridge`).
 
 pub mod bridge;

@@ -151,10 +151,10 @@ class SignInActivity : Activity() {
                     when (repo.pollPairing()) {
                         TgdRepository.PairingResult.PENDING -> null
                         TgdRepository.PairingResult.EXPIRED -> "The code expired. Press Sign in for a new one."
+                        // Not after the collection has loaded: the car's media screen loads it, and shows that it does.
                         TgdRepository.PairingResult.SIGNED_IN -> {
-                            val library = repo.loadLibrary(force = true)
                             PlaybackService.signInChanged()
-                            "Signed in: ${library.sets.size} sets, ${library.playableTrackCount} playable tracks."
+                            "Signed in. Your collection is loading."
                         }
                     }
                 } catch (e: Exception) {

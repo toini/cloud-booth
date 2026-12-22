@@ -188,9 +188,15 @@ mod native {
             let _ = crate::android::bridge::sign_out().await;
         }
         sign_out().await;
+        crate::services::cache::clear().await;
+        // Notices about that account's files.
+        crate::services::errors::clear();
     }
 
+    /// No page load clears the app's memory here, so the collection goes too: the next sign-in may be
+    /// someone else's.
     pub async fn sign_out() {
         platform::session_remove(TOKEN_KEY);
+        crate::services::collection::invalidate();
     }
 }

@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::json;
@@ -233,7 +233,8 @@ fn crate_error(store: &str, e: &FetchError) -> Response {
 }
 
 /// `GET|HEAD /api/proxy/discover/bandcamp/{trackId}?release&probe`: a 302 to Bandcamp's stream CDN
-/// (bytes never pass through here), or with `probe=1` the status a media element would hide.
+/// (bytes never pass through here), or with `probe=1` the status a media element would hide. An app has
+/// no cookie: it sends the token as `Bearer`, and gets the address as `{"url"}` to read from itself.
 pub async fn bandcamp_audio(
     State(state): State<Arc<AppState>>,
     Path(track_id): Path<String>,
@@ -247,7 +248,11 @@ pub async fn bandcamp_audio(
     if !is_same_site_or_direct(&headers, &request_host(&headers, &uri)) {
         return web::empty(StatusCode::FORBIDDEN);
     }
-    let token = web::cookie(&headers, "drive_token").filter(|t| !t.trim().is_empty());
+    let bearer = web::authorization(&headers, "Bearer", true).map(str::to_owned);
+    let from_app = bearer.is_some();
+    let token = bearer
+        .or_else(|| web::cookie(&headers, "drive_token"))
+        .filter(|t| !t.trim().is_empty());
     let identified = match token {
         Some(t) => state.identity.identify(&t).await.is_some(),
         None => false,
@@ -275,6 +280,8 @@ pub async fn bandcamp_audio(
     };
     let mut response = if web::query_param(&uri, "probe").as_deref() == Some("1") {
         web::empty(StatusCode::OK)
+    } else if from_app {
+        axum::Json(serde_json::json!({ "url": stream })).into_response()
     } else {
         // The target carries a signed token: logged never, cached never.
         let mut r = web::empty(StatusCode::FOUND);
