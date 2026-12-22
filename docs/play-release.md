@@ -11,9 +11,14 @@ The developer account itself is not named in the repo.
 
 ## Once per app
 
-1. **Create the app:** name as below, app (not game), free.
+1. **Create the app:** name as below, app (not game), free. Accept the Play App Signing terms: they allow our own key (step 2).
+   Turn **automatic protection off**. Its installer check asks people whose copy didn't come from Play to get it there. Google
+   documents it for the APKs Play generates, and doesn't say what happens to APKs we sign and install ourselves. If it comes back on
+   for a release, choose "Turn off protection for this release".
 2. **App signing, before the first release:** in the first internal-testing release, open App signing → "Change app signing key" →
-   "Export and upload a key from Java keystore", and upload the key from Secret Manager (`tgd-android-upload-keystore`), alias
+   the "Export and upload" option for a Java keystore (Play Console's exact label may differ). Don't keep the Google-generated key.
+   Play Console gives the PEPK tool that encrypts the key for upload. Our keystore is PKCS12; if PEPK refuses it, convert a
+   temporary copy to JKS with `keytool -importkeystore`. Upload the key from Secret Manager (`tgd-android-upload-keystore`), alias
    `upload`. Its SHA-256 fingerprint is `DE:86:0B:6D:97:CC:81:97:E1:D9:81:A0:E3:EE:E0:8F:8D:5D:A0:04:9F:1F:DC:CA:81:CD:30:BB:A9:C4:C0:A1`:
    compare it with what Play shows. Doing this before any open-testing or production release keeps the sideloaded APKs updatable.
 3. **Internal testing:** add a tester list holding the Google accounts of Toni's devices (the account on the TV and the car included),
