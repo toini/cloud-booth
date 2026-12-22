@@ -32,8 +32,8 @@ How the tests run:
 | Sign in by pairing: code, QR, approval, then the collection opens | `auth-session` (the approve page) | `android/pairing` | `android/pairing` | `android/pairing` | `android/car` |
 | Development sign-in (debug builds) | – | `android/smoke` | `android/smoke` | `android/smoke` | `android/car` |
 | Sign out: stops the music, forgets the session | `auth-session` | `android/smoke` | `android/smoke` | `android/smoke` | `android/car` |
-| The session renews by itself during playback | `auth-session`, `token-expiry` | none | none | none | none |
-| An expired or revoked session asks to sign in again, and resumes | `auth-session`, `token-expiry`, `app` | none | none | none | none |
+| The session renews by itself during playback | `auth-session`, `token-expiry` | `android/session` | `android/session` | `android/session` | none |
+| An expired or revoked session asks to sign in again, and resumes | `auth-session`, `token-expiry`, `app` | `android/session` (known to fail) | `android/session` (known to fail) | `android/session` (known to fail) | none |
 
 ## Collection and playlists
 
