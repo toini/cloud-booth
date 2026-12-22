@@ -313,12 +313,7 @@ class PlaybackService : MediaLibraryService() {
                     }
                 }
                 COMMAND_SIGN_OUT -> {
-                    mainExecutor.execute {
-                        session?.player?.run {
-                            stop()
-                            clearMediaItems()
-                        }
-                    }
+                    stopPlayback()
                     repo.signOut()
                     signInChanged()
                 }
@@ -383,6 +378,17 @@ class PlaybackService : MediaLibraryService() {
                 player.playbackState != Player.STATE_ENDED
 
         @Volatile private var running: PlaybackService? = null
+
+        /** For a sign-out: stops the music and empties the queue. */
+        fun stopPlayback() {
+            val service = running ?: return
+            service.mainExecutor.execute {
+                service.session?.player?.run {
+                    stop()
+                    clearMediaItems()
+                }
+            }
+        }
 
         /** After a sign-in or sign-out: browsers showing the tree (the car) load it again. */
         fun signInChanged() {

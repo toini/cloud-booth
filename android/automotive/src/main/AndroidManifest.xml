@@ -24,15 +24,19 @@
         <!-- android/media declares the Dioxus activity for Google TV; there is none in this app. -->
         <activity android:name="dev.dioxus.main.MainActivity" tools:node="remove" />
 
-        <!-- Opened by the car's "Sign in" button (PlaybackService.ACTION_SIGN_IN), only while parked. -->
+        <!-- Opened by the car's "Sign in" button (PlaybackService.ACTION_SIGN_IN), and by its settings button for this app
+             (APPLICATION_PREFERENCES, which needs it exported), the only way to sign out. Only while parked. -->
         <activity
             android:name=".SignInActivity"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/sign_in_title"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
             <intent-filter>
                 <action android:name="dev.tgd.media.action.SIGN_IN" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
             </intent-filter>
         </activity>
     </application>
