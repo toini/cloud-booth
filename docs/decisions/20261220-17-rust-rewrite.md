@@ -221,8 +221,9 @@ and the Android build renders the web's own pages (`crate::App`).
   four times a second and raises the events `player.js` raised.
 - **What stays web-only for now.** Cast: the Web Sender SDK does not run in a WebView, so the Cast button does not show and the system
   output switcher covers it. The remote hub connection: on Android it reports "not connected"; it needs a native WebSocket and an
-  `Origin` the hub accepts. SoundCloud previews in the crate page (`soundcloud-widget.js`). The waveform's amplitude picture: on Android
-  the player bar draws the cue markers, the preview range and the playhead in SVG, and a tap seeks. The peaks are follow-up work, using
-  `tgd-core`'s WAV/AIFF peaks and the DJ engine's decoders.
+  `Origin` the hub accepts. SoundCloud previews in the crate page (`soundcloud-widget.js`). A compressed file's amplitude picture: on Android
+  the player bar draws the cue markers, the preview range and the playhead in SVG, and a tap seeks. A WAV's peaks come from
+  `tgd-core::peaks` over range reads, as `waveform.js` takes them over the network (80 windows of 32 KB, four at a time), and are kept in
+  the seam's cache. Compressed files wait for the DJ engine's decoders.
 - **Sign-in on Android** is the `/login` page in `src/android/sign_in.rs`, styled as the web's login card: pairing from a signed-in
   browser (ADR 20261220-52, amendment 2026-12-21) with its code and QR code, plus the development sign-in in debug builds.
