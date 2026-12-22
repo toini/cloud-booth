@@ -2,6 +2,7 @@ package dev.tgd.media
 
 import android.content.Context
 import android.os.SystemClock
+import android.util.Log
 import dev.tgd.ffi.MediaLibrary
 import dev.tgd.ffi.MediaEntryKind
 import dev.tgd.ffi.MediaTrack
@@ -9,6 +10,10 @@ import dev.tgd.ffi.Pairing
 import dev.tgd.ffi.PairingStatus
 import dev.tgd.ffi.TgdClient
 import dev.tgd.ffi.TgdException
+import dev.tgd.ffi.decodeLibrary
+import dev.tgd.ffi.encodeLibrary
+import java.io.File
+import kotlin.concurrent.thread
 
 /** Thrown when there is no usable sign-in: the car shows its sign-in prompt. */
 class SignedOutException : Exception("signed out")
@@ -28,6 +33,14 @@ class TgdRepository private constructor(context: Context) {
 
     @Volatile var library: MediaLibrary? = null
         private set
+
+    /** Called, on a background thread, when a refresh found another library than the device's copy, or a sign-out. */
+    @Volatile var onLibraryChanged: (() -> Unit)? = null
+
+    private val store = LibraryStore(File(context.applicationContext.noBackupFilesDir, "library.json"))
+    private val loading = Any()
+    /** Counts sign-ins and sign-outs, so a load that outlives one keeps nothing. */
+    @Volatile private var generation = 0
 
     private val tickets = HashMap<String, Pair<String, Long>>()
 
@@ -125,9 +138,66 @@ class TgdRepository private constructor(context: Context) {
         call(accessToken(forceRefresh = true))
     }
 
+    /**
+     * The library: from memory, else the copy this device kept (at once, and then read from Drive again in the
+     * background), else from Drive. [force] always reads Drive. One load runs at a time: the car asks for
+     * several lists at once, and each would otherwise list the whole Drive.
+     */
     fun loadLibrary(force: Boolean = false): MediaLibrary {
         if (!force) library?.let { return it }
-        return withToken { client().loadLibrary(it) }.also { library = it }
+        synchronized(loading) {
+            if (!force) {
+                library?.let { return it }
+                readStored()?.let { return it }
+            }
+            return readDrive()
+        }
+    }
+
+    private fun readStored(): MediaLibrary? {
+        val since = generation
+        if (!credentials.isSignedIn) throw SignedOutException()
+        val started = SystemClock.elapsedRealtime()
+        val stored = store.read()?.let(::decodeLibrary) ?: return null
+        synchronized(this) {
+            if (since != generation) return null
+            library = stored
+        }
+        Log.i(TAG, "library: device copy in ${SystemClock.elapsedRealtime() - started} ms")
+        thread(name = "library-refresh") {
+            try {
+                val fresh = synchronized(loading) { if (since == generation) readDrive() else return@thread }
+                if (fresh != stored) onLibraryChanged?.invoke()
+            } catch (e: SignedOutException) {
+                onLibraryChanged?.invoke()
+            } catch (e: Exception) {
+                // Offline, or Drive is slow: the device's copy stays. The class only, never a message.
+                Log.w(TAG, "library: refresh failed (${e.javaClass.simpleName})")
+            }
+        }
+        return stored
+    }
+
+    /** Under [loading]. Keeps the result only if nobody signed in or out meanwhile. */
+    private fun readDrive(): MediaLibrary {
+        val since = generation
+        val loaded = withToken { client().loadLibrary(it) }
+        Log.i(TAG, "library: " + loaded.steps.joinToString { "${it.name} ${it.ms} ms (${it.count})" })
+        val bytes = encodeLibrary(loaded.library)
+        synchronized(this) {
+            if (since == generation) {
+                library = loaded.library
+                bytes?.let(store::write)
+            }
+        }
+        return loaded.library
+    }
+
+    /** Under this object's lock: nothing of the account that was signed in stays, on disk either. */
+    private fun forgetLibrary() {
+        generation++
+        library = null
+        store.delete()
     }
 
     /**
@@ -182,7 +252,7 @@ class TgdRepository private constructor(context: Context) {
         credentials.signOut()
         synchronized(this) {
             accessToken = null
-            library = null
+            forgetLibrary()
         }
         synchronized(tickets) { tickets.clear() }
         if (session != null && c != null) runCatching { c.signOut(session) }
@@ -194,11 +264,13 @@ class TgdRepository private constructor(context: Context) {
         client = null
         clientKey = null
         accessToken = null
-        library = null
+        forgetLibrary()
         synchronized(tickets) { tickets.clear() }
     }
 
     companion object {
+        private const val TAG = "TgdLibrary"
+
         /** The production server: where the release builds pair and play. */
         const val PROD_SERVER = "https://traktor-google-drive-194132977379.europe-north1.run.app"
 

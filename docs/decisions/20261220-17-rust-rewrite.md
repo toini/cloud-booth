@@ -235,3 +235,23 @@ and the Android build renders the web's own pages (`crate::App`).
   the seam's cache. Compressed files wait for the DJ engine's decoders.
 - **Sign-in on Android** is the `/login` page in `src/android/sign_in.rs`, styled as the web's login card: pairing from a signed-in
   browser (ADR 20261220-52, amendment 2026-12-21) with its code and QR code, plus the development sign-in in debug builds.
+
+## Amendment 2026-12-22: the media library is loaded in parallel and kept on the device
+
+On a real Drive, `mobile-ffi`'s `load_library` took about a minute at every start (Tab S11, build 0.270.0). It listed the audio files,
+listed the folders, found the collection and downloaded it, one request after another, up to three times at once when the car asked for
+several lists, and kept nothing. The phone, tablet and TV pages no longer use it (they load like the web app, whose cached
+collection and file index live in the platform seam's file cache); the media service does, for the car and other media browsers.
+
+- **What does not depend on each other runs at once:** the audio files, the folders, and finding and downloading the collection. A
+  listing's own pages still come in order, because each needs the previous page's token. With many audio files that listing is the
+  longest part.
+- **One load at a time** in `TgdRepository`.
+- **The device keeps the parsed library** (`LibraryStore`: `library.json` in the app's private files, out of backups, versioned). A start
+  shows it at once and reads Drive again in the background; browsers are told when it changed. An unreadable or older copy is a miss.
+- **A sign-out, or a sign-in as someone else, deletes it**, and a load still running then keeps nothing. The pages' file cache and
+  in-memory collection are cleared at sign-out too; before, they stayed.
+- **The log says how long each step took** (`TgdLibrary` in logcat): step names, milliseconds and counts, never a name or an id.
+
+Rejected: keeping only the Drive file index and asking Drive for changes, as the pages do. It saves the listing but still needs the
+collection before anything shows, and the car's tree is small enough to keep whole.

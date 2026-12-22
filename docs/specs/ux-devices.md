@@ -38,7 +38,9 @@ pairing and the status.
 - **Landscape from 700px (TV, tablet on its side):** the card widens to 46rem and the QR sits beside the code and the
   hint, so the pairing fits on one screen. On the TV it keeps the safe-area margins. The code never wraps.
 - **After approval** the device leaves the page at its next poll, before the collection is downloaded. `/music` says
-  "Loading your collection…" until it is there.
+  what the load is doing until it is there ("Reading your Drive…", "Downloading your collection…"). After 75 seconds, or when it
+  fails, it offers Retry. The car's sign-in screen closes at approval too, and its media screen shows the loading.
+- **Sign-out** deletes what the device kept of the collection, in the pages' cache and in the media service.
 
 ## Google TV (10-foot)
 

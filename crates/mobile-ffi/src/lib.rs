@@ -12,6 +12,8 @@ mod library;
 mod stream;
 
 use std::sync::Arc;
+use std::thread;
+use std::time::Instant;
 
 use tgd_core::nml::Collection;
 
@@ -21,7 +23,7 @@ pub use library::{
     MediaEntry, MediaEntryKind, MediaFolder, MediaLibrary, MediaPlaylist, MediaTrack,
 };
 
-use crate::drive::{Drive, LEGACY_COLLECTION_FILE_ID};
+use crate::drive::{Drive, DriveIndex, LEGACY_COLLECTION_FILE_ID};
 use crate::http::{Http, ReqwestHttp};
 
 uniffi::setup_scaffolding!();
@@ -80,6 +82,75 @@ fn base_url(value: &str, what: &str) -> Result<String, TgdError> {
         });
     }
     Ok(url.as_str().trim_end_matches('/').to_owned())
+}
+
+/// How long one step of [`TgdClient::load_library`] took, and how many things it read (files, bytes,
+/// tracks). For the device's log: names no file, folder or account.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LoadStep {
+    pub name: String,
+    pub ms: u64,
+    pub count: u64,
+}
+
+impl LoadStep {
+    fn new(name: &str, since: Instant, count: usize) -> Self {
+        Self {
+            name: name.to_owned(),
+            ms: u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX),
+            count: count as u64,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct LoadedLibrary {
+    pub library: MediaLibrary,
+    pub steps: Vec<LoadStep>,
+}
+
+fn timed<T>(
+    name: &str,
+    run: impl FnOnce() -> Result<T, TgdError>,
+    count: impl FnOnce(&T) -> usize,
+) -> Result<(T, LoadStep), TgdError> {
+    let since = Instant::now();
+    let value = run()?;
+    let step = LoadStep::new(name, since, count(&value));
+    Ok((value, step))
+}
+
+/// The best `collection.nml`: its id and bytes.
+fn find_collection(drive: &Drive) -> Result<(String, Vec<u8>, Vec<LoadStep>), TgdError> {
+    let (candidates, find) = timed("find", || drive.collection_candidates(), Vec::len)?;
+    let best = candidates.into_iter().next().map(|c| c.file.id);
+    let fallback = best.is_none();
+    let id = best.unwrap_or_else(|| LEGACY_COLLECTION_FILE_ID.to_owned());
+    let (bytes, download) = timed("download", || drive.download(&id), Vec::len).map_err(|e| {
+        if fallback && matches!(e, TgdError::NotFound) {
+            TgdError::Collection {
+                detail: "No collection.nml in this Drive. Sign in with the account that holds the Traktor collection.".into(),
+            }
+        } else {
+            e
+        }
+    })?;
+    Ok((id, bytes, vec![find, download]))
+}
+
+/// The library as bytes, for the device to keep between starts; `None` if it cannot be written.
+#[uniffi::export]
+#[must_use]
+pub fn encode_library(library: &MediaLibrary) -> Option<Vec<u8>> {
+    library::encode(library)
+}
+
+/// What [`encode_library`] wrote; `None` when it is unreadable or from another version of the app.
+#[uniffi::export]
+#[must_use]
+#[allow(clippy::needless_pass_by_value)] // By value is a ByteArray in Kotlin; a slice is a ByteBuffer.
+pub fn decode_library(bytes: Vec<u8>) -> Option<MediaLibrary> {
+    library::decode(&bytes)
 }
 
 #[derive(uniffi::Object)]
@@ -145,30 +216,46 @@ impl TgdClient {
 
     /// Finds `collection.nml` the way the web app does, downloads and parses it, and resolves every
     /// track to its Drive file.
-    pub fn load_library(&self, access_token: &str) -> Result<MediaLibrary, TgdError> {
+    ///
+    /// The three chains that need nothing from each other run at once: the audio files, the folders, and
+    /// finding and downloading the collection. Each listing's own pages can only be read in order.
+    pub fn load_library(&self, access_token: &str) -> Result<LoadedLibrary, TgdError> {
         let drive = Drive {
             http: self.http.as_ref(),
             base: &self.drive,
             token: access_token,
         };
-        let index = drive.index()?;
-        let candidates = drive.collection_candidates(&index)?;
-        let (file_id, bytes) = match candidates.first() {
-            Some(best) => (best.file.id.clone(), drive.download(&best.file.id)?),
-            None => match drive.download(LEGACY_COLLECTION_FILE_ID) {
-                Ok(bytes) => (LEGACY_COLLECTION_FILE_ID.to_owned(), bytes),
-                Err(TgdError::NotFound) => {
-                    return Err(TgdError::Collection {
-                        detail: "No collection.nml in this Drive. Sign in with the account that holds the Traktor collection.".into(),
-                    });
-                }
-                Err(e) => return Err(e),
+        let total = Instant::now();
+        let (audio, folders, found) = thread::scope(|scope| {
+            let audio = scope.spawn(|| timed("audio", || drive.audio(), Vec::len));
+            let folders = scope.spawn(|| timed("folders", || drive.folders(), Vec::len));
+            let found = find_collection(&drive);
+            (drive::join(audio), drive::join(folders), found)
+        });
+        let ((audio, audio_step), (folders, folders_step)) = (audio?, folders?);
+        let (file_id, bytes, mut steps) = found?;
+        steps.extend([audio_step, folders_step]);
+
+        let (collection, step) = timed(
+            "parse",
+            || {
+                Collection::parse_bytes(&bytes).map_err(|e| TgdError::Collection {
+                    detail: e.to_string(),
+                })
             },
-        };
-        let collection = Collection::parse_bytes(&bytes).map_err(|e| TgdError::Collection {
-            detail: e.to_string(),
-        })?;
-        Ok(library::build(&collection, &index, &file_id))
+            |c| c.collection_tracks().len(),
+        )?;
+        steps.push(step);
+        let (library, step) = timed(
+            "build",
+            || {
+                let index = DriveIndex::new(audio, folders);
+                Ok(library::build(&collection, &index, &file_id))
+            },
+            |l| l.playable_track_count as usize,
+        )?;
+        steps.extend([step, LoadStep::new("total", total, 0)]);
+        Ok(LoadedLibrary { library, steps })
     }
 
     /// A stream URL for one Drive file, minted with the current access token.
@@ -464,11 +551,27 @@ mod tests {
                     "nextPageToken": if url.query().unwrap_or("").contains("pageToken") { serde_json::Value::Null } else { "p2".into() }
                 })),
                 "/drive/v3/files/folder-bk" => json(serde_json::json!({ "name": "Backup" })),
+                "/drive/v3/files/folder-tk-441" => {
+                    json(serde_json::json!({ "name": "Traktor 4.4.1" }))
+                }
                 "/drive/v3/files/nml-v441" => (200, library::tests::FIXTURE.as_bytes().to_vec()),
                 _ => (404, vec![]),
             }
         });
-        let lib = client(&fake).load_library("at-1").unwrap();
+        let loaded = client(&fake).load_library("at-1").unwrap();
+        let names: Vec<&str> = loaded.steps.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "find", "download", "audio", "folders", "parse", "build", "total"
+            ]
+        );
+        let lib = loaded.library;
+        assert_eq!(
+            library::decode(&library::encode(&lib).unwrap()).as_ref(),
+            Some(&lib)
+        );
+        assert_eq!(library::decode(br#"{"v":0}"#), None);
         assert_eq!(lib.collection_file_id, "nml-v441");
         assert_eq!(lib.sets.len(), 1);
         assert_eq!(lib.sets[0].file_id, "drive-z11-3");
@@ -479,7 +582,12 @@ mod tests {
             "never a token in a URL"
         );
         // The folder list was paged.
-        assert_eq!(seen.iter().filter(|s| s.1.contains("folder")).count(), 3);
+        assert_eq!(
+            seen.iter()
+                .filter(|s| s.1.contains("google-apps.folder"))
+                .count(),
+            2
+        );
     }
 
     #[test]
