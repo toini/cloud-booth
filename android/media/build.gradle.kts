@@ -39,6 +39,17 @@ val jnaClasses = layout.buildDirectory.file("jna/classes.jar")
 android.sourceSets["main"].jniLibs.srcDir(layout.buildDirectory.dir("jna/jni"))
 tasks.named("preBuild") { dependsOn(unpackJna) }
 
+// Robolectric's Android runtimes, resolved by Gradle: Robolectric's own download from Maven, during the tests, has no
+// cache in CI and no retry, and failed runs at random. These are the ones Robolectric 4.14.1 asks for: minSdk (8.0),
+// the tests' SDK 34 (14), and its newest (15), which it always loads. A missing one fails the test by name.
+val robolectricRuntimes = listOf("8.0.0_r4-robolectric-r1-i7", "14-robolectric-10818077-i7", "15-robolectric-12650502-i7")
+    // One configuration each: a single one would keep only the highest version.
+    .map { configurations.detachedConfiguration(dependencies.create("org.robolectric:android-all-instrumented:$it")).apply { isTransitive = false } }
+val robolectricJars by tasks.registering(Sync::class) {
+    from(robolectricRuntimes)
+    into(layout.buildDirectory.dir("robolectric"))
+}
+
 dependencies {
     implementation("androidx.media3:media3-session:1.8.0")
     implementation("androidx.media3:media3-exoplayer:1.8.0")
@@ -76,4 +87,7 @@ if (ffiScript.exists() && findProperty("tgd.skipRust") != "true") {
 
 tasks.withType<Test>().configureEach {
     testLogging { events("passed", "skipped", "failed") }
+    dependsOn(robolectricJars)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("robolectric").get().asFile.path)
 }

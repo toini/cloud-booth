@@ -46,6 +46,7 @@ thread_local! {
 }
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    crate::platform::check_ui_thread("collection");
     STATE.with(|s| f(&mut s.borrow_mut()))
 }
 
@@ -145,7 +146,7 @@ async fn load_inner() -> Result<Rc<Collection>, DriveError> {
         // every load after this one too.
         if let Some((file_id, modified)) = with(|s| s.to_cache.take()) {
             let snapshot = CollectionSnapshot::capture(&file_id, modified, &c);
-            wasm_bindgen_futures::spawn_local(write_cache(snapshot));
+            crate::platform::spawn(write_cache(snapshot));
         }
         c
     };

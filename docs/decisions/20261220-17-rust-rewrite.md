@@ -182,3 +182,47 @@ instead of always through `<audio>`. Cast, Discover store streams and browsers w
 Decision 7's sideloading of the phone, tablet and TV build is replaced by the Play internal testing track
 ([20261220-91](20261220-91-ota-updates.md)). Both packages are built, signed with the upload key and uploaded on every merge
 to `master`. `adb install` stays for debug builds.
+
+## Amendment 2026-12-20: the platform seam, so the web pages run on Android
+
+The implementation notes above left the Android app with a small UI of its own, because the web services call the browser.
+Toni asked for the full Cloud Booth UI on the phone, tablet and TV, so the services now reach the browser or the device through one seam,
+and the Android build renders the web's own pages (`crate::App`).
+
+- **`crates/app/src/platform/`** has one API with two implementations, chosen at compile time: `web.rs` (`target_arch = "wasm32"`, the
+  web build's own code moved there unchanged) and `native.rs` (every other target: Android, and the host where `cargo test` runs).
+  It covers spawning tasks, `localStorage`/`sessionStorage`, logging, the clock, timers, HTTP, history, the bytes cache, the clipboard,
+  focus and title. The call sites keep their names (`browser::local_get`, `http::get`, `router::navigate`).
+- **Compile-time, not run-time.** `web-sys`, `js-sys` and `wasm-bindgen` are now wasm32-only dependencies. A browser call that bypasses the
+  seam fails to build for Android, so it never reaches a device as a panic. We chose functions picked by `cfg` over trait objects:
+  there is one implementation per build, and the web build's code and behaviour stay byte for byte as they were.
+- **Native implementations.** Storage is a map loaded from `local-storage.json` in the app's files folder and written through on each
+  change. The WebView's own `localStorage` does not survive an app restart. HTTP is reqwest with rustls on the tokio runtime that
+  dioxus-desktop starts. Relative URLs resolve against the server the device signed in to, and Drive API URLs go to the development Drive
+  stand-in when the sign-in named one. History is a stack in memory: a script takes over the WebView's link clicks, and Android's Back pops
+  the stack (`MediaBridge.setBackEnabled`). The DOM is reached through `document::eval`. The access token comes from the media service's
+  credential store (`MediaBridge.accessToken`).
+- **Event handlers run on the UI thread.** On Android, dioxus-desktop calls event handlers on the WebView's request thread, under a
+  lock, while renders and tasks run on the event-loop thread. The services keep their state in `thread_local!`, so a handler that
+  touched it read and wrote a second, empty copy: the pause button saw a stopped player. Every handler that reaches a service is
+  therefore wrapped in `platform::on_ui`, which is the handler itself on the web and on Android hands a call from another thread to a
+  task on the UI thread. Each service's state accessor carries a tripwire (`platform::check_ui_thread`) that logs
+  `[thread] … touched off the UI thread` once on Android when a handler was missed. We chose the wrapper over moving the state into
+  `Sync` statics, which the `Rc` values in it and the ban on `unsafe` rule out, and over patching dioxus-desktop to send events to the
+  event-loop thread, because the WebView needs the answer (`preventDefault`) synchronously.
+- **The shared pages get the server and a token from the media service.** The service runs in its own `:playback` process and
+  keeps the only copy of the credentials. The pages ask it with two more custom session commands: `ENVIRONMENT` (server and Drive
+  base) and `ACCESS_TOKEN`. Only this app's own controllers (same uid) may send them, as with the sign-in commands. What the activity's
+  saved state keeps is now the page's route, not the place in the browse tree: `router::replace` brings it back on restart.
+- **The player's output is a seam of its own** (`services/audio.rs`). On the web it is `player.js`, unchanged. On Android it is the Media3
+  `PlaybackService`: `PlayerService` (queue, continuous play, gig preview) stays the same Rust, and the output queues Drive files as
+  `file|<fileId>` media ids (`MediaBridge.playFiles`), with the next one queued in the service (`setNext`) when continuous play or gig
+  preview would advance. That way playback goes on with the screen off. The bridge has no callbacks, so a poller reads the service
+  four times a second and raises the events `player.js` raised.
+- **What stays web-only for now.** Cast: the Web Sender SDK does not run in a WebView, so the Cast button does not show and the system
+  output switcher covers it. The remote hub connection: on Android it reports "not connected"; it needs a native WebSocket and an
+  `Origin` the hub accepts. SoundCloud previews in the crate page (`soundcloud-widget.js`). The waveform's amplitude picture: on Android
+  the player bar draws the cue markers, the preview range and the playhead in SVG, and a tap seeks. The peaks are follow-up work, using
+  `tgd-core`'s WAV/AIFF peaks and the DJ engine's decoders.
+- **Sign-in on Android** is the `/login` page in `src/android/sign_in.rs`, styled as the web's login card: pairing from a signed-in
+  browser (ADR 20261220-52, amendment 2026-12-21) with its code and QR code, plus the development sign-in in debug builds.
