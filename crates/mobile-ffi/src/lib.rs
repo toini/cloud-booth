@@ -581,12 +581,12 @@ mod tests {
             seen.iter().all(|s| !s.1.contains("at-1")),
             "never a token in a URL"
         );
-        // The folder list was paged.
+        // Every part of the folder list was paged.
         assert_eq!(
             seen.iter()
                 .filter(|s| s.1.contains("google-apps.folder"))
                 .count(),
-            2
+            2 * tgd_core::drive_query::split_by_date("").len()
         );
     }
 

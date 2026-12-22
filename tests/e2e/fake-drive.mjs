@@ -90,8 +90,13 @@ const json = (res, status, body) => {
 };
 
 function list(q) {
-  const named = /name = '((?:[^'\\]|\\.)*)'/.exec(q)?.[1]?.replace(/\\'/g, "'");
-  if (named) return [...COLLECTIONS, ...AUDIO].filter((f) => f.name === named);
+  const names = [...q.matchAll(/name = '((?:[^'\\]|\\.)*)'/g)].map((m) => m[1].replace(/\\'/g, "'"));
+  if (names.length) return [...COLLECTIONS, ...AUDIO].filter((f) => names.includes(f.name));
+  // The app lists in parts by date; everything here dates from 2024.
+  const modified = '2024-06-01T00:00:00Z';
+  const inPart = [...q.matchAll(/modifiedTime (>=|<) '([^']+)'/g)].every(([, op, at]) =>
+    op === '<' ? modified < at : modified >= at);
+  if (!inPart) return [];
   if (q.includes("mimeType contains 'audio/'")) return AUDIO;
   if (q.includes(`mimeType = '${FOLDER_MIME}'`)) {
     return Object.entries(FOLDERS).map(([id, name]) => ({ id, name, mimeType: FOLDER_MIME }));

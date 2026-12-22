@@ -3,13 +3,15 @@
 //! header, never in the URL.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 use std::thread;
+use std::time::Duration;
 
 use chrono::{DateTime, FixedOffset};
 use regex::Regex;
 use serde_json::Value;
+use tgd_core::drive_query::{is_rate_limit, split_by_date};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::TgdError;
@@ -188,10 +190,19 @@ pub struct Drive<'a> {
 
 impl Drive<'_> {
     fn get_json(&self, path_and_query: &str, what: &str) -> Result<Value, TgdError> {
-        let response = self
-            .http
-            .send(HttpRequest::get(format!("{}{path_and_query}", self.base)).bearer(self.token))
-            .map_err(|detail| TgdError::Network { detail })?;
+        let send = || {
+            self.http
+                .send(HttpRequest::get(format!("{}{path_and_query}", self.base)).bearer(self.token))
+                .map_err(|detail| TgdError::Network { detail })
+        };
+        let mut response = send()?;
+        for pause_ms in [500, 1000, 3000] {
+            if !is_rate_limit(response.status, &String::from_utf8_lossy(&response.body)) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(pause_ms));
+            response = send()?;
+        }
         check(response.status, what)?;
         response.json().ok_or_else(|| TgdError::Collection {
             detail: format!("{what}: Drive answered something other than JSON"),
@@ -204,8 +215,27 @@ impl Drive<'_> {
         format!("/drive/v3/files?q={q}&fields={f}{extra}")
     }
 
-    /// A paged files.list.
-    pub fn list_all(&self, query: &str, fields: &str) -> Result<Vec<DriveFile>, TgdError> {
+    /// Every file `query` matches, listed in parts by date, all at once.
+    fn list_all(&self, query: &str, fields: &str) -> Result<Vec<DriveFile>, TgdError> {
+        let parts = split_by_date(query);
+        let lists = thread::scope(|scope| {
+            let lists: Vec<_> = parts
+                .iter()
+                .map(|part| scope.spawn(move || self.list_part(part, fields)))
+                .collect();
+            lists.into_iter().map(join).collect::<Vec<_>>()
+        });
+        // A file saved while the listing runs can move from one part to another and come twice.
+        let mut seen = HashSet::new();
+        let mut all = Vec::new();
+        for files in lists {
+            all.extend(files?.into_iter().filter(|f| seen.insert(f.id.clone())));
+        }
+        Ok(all)
+    }
+
+    /// One listing, page by page.
+    fn list_part(&self, query: &str, fields: &str) -> Result<Vec<DriveFile>, TgdError> {
         let mut all = Vec::new();
         let mut next: Option<String> = None;
         loop {
