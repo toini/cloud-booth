@@ -82,11 +82,13 @@ thread_local! {
 
 /// A short borrow: never call JS or another service inside `f`.
 fn with<R>(f: impl FnOnce(&mut Store) -> R) -> R {
+    crate::platform::check_ui_thread("discover_store");
     STORE.with(|s| f(&mut s.borrow_mut()))
 }
 
 /// Reads the fold. Keep `f` short and free of calls back into services.
 pub fn with_state<R>(f: impl FnOnce(&DiscoverState) -> R) -> R {
+    crate::platform::check_ui_thread("discover_store");
     STORE.with(|s| f(&s.borrow().state))
 }
 
@@ -103,8 +105,7 @@ pub fn status_detail() -> Option<String> {
 /// `DateTimeOffset.UtcNow`.
 #[must_use]
 pub fn now() -> DateTimeOffset {
-    DateTimeOffset::parse(&String::from(js_sys::Date::new_0().to_iso_string()))
-        .unwrap_or_else(DateTimeOffset::unix_epoch)
+    DateTimeOffset::parse(&crate::platform::iso_now()).unwrap_or_else(DateTimeOffset::unix_epoch)
 }
 
 fn month_file(device: &str, at: DateTimeOffset) -> String {
@@ -114,7 +115,7 @@ fn month_file(device: &str, at: DateTimeOffset) -> String {
 fn new_device_id() -> String {
     (0..10)
         .map(|_| {
-            let n = (js_sys::Math::random() * 16.0) as u32 % 16;
+            let n = (crate::platform::random() * 16.0) as u32 % 16;
             char::from_digit(n, 16).unwrap_or('0')
         })
         .collect()
@@ -235,7 +236,7 @@ pub fn schedule_flush() {
         s.flush_generation += 1;
         s.flush_generation
     });
-    wasm_bindgen_futures::spawn_local(async move {
+    crate::platform::spawn(async move {
         browser::sleep(FLUSH_DELAY).await;
         if with(|s| s.flush_generation) == generation {
             flush().await;

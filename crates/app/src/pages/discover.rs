@@ -82,7 +82,7 @@ pub fn length(seconds: f64) -> String {
 
 /// Plays or pauses a row in the player bar, signing in again when the token is gone.
 pub fn toggle_row(row: Row) {
-    wasm_bindgen_futures::spawn_local(async move {
+    crate::platform::spawn(async move {
         if auth::get_token().await.filter(|t| !t.is_empty()).is_none() {
             let route = router::current();
             auth::handle_expired(Some(&route)).await;
@@ -94,9 +94,12 @@ pub fn toggle_row(row: Row) {
 
 /// Opens a store page in a new tab.
 pub fn open_tab(url: &str) {
+    #[cfg(target_arch = "wasm32")]
     if let Some(w) = browser::window() {
         let _ = w.open_with_url_and_target_and_features(url, "_blank", "noopener");
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::platform::native::open_external(url);
 }
 
 type Entries = Rc<RefCell<HashMap<String, Row>>>;
@@ -266,13 +269,13 @@ pub fn Discover(genre: String, tab: Option<String>) -> Element {
                             button {
                                 class: "discover-button",
                                 "data-copy-links": "",
-                                onclick: move |_| {
+                                onclick: crate::platform::on_ui(move |_| {
                                     let text = crates::shortlist_links(&copy_list);
                                     spawn(async move {
                                         let ok = crates::copy_to_clipboard(&text).await;
                                         crate::components::discover::set_safe(copied, ok);
                                     });
-                                },
+                                }),
                                 "Copy links"
                             }
                             if copied() {
@@ -300,11 +303,11 @@ pub fn Discover(genre: String, tab: Option<String>) -> Element {
                                                     }
                                                 }
                                                 button { class: "discover-button", "data-bought": "",
-                                                    onclick: move |_| service::judge_track(&k1, None, None, None, Some(true)),
+                                                    onclick: crate::platform::on_ui(move |_| service::judge_track(&k1, None, None, None, Some(true))),
                                                     "Bought"
                                                 }
                                                 button { class: "discover-button", "data-remove": "",
-                                                    onclick: move |_| service::judge_track(&k2, None, Some(Decision::Skip), None, None),
+                                                    onclick: crate::platform::on_ui(move |_| service::judge_track(&k2, None, Some(Decision::Skip), None, None)),
                                                     "Remove"
                                                 }
                                             }
@@ -389,18 +392,18 @@ fn LikedRow(track: TrackState, error: Option<String>, on_look_up: EventHandler<S
             div { class: "discover-row-actions",
                 if t.artist.is_none() {
                     // Known only by its URL (starter list): one release-page read on a click.
-                    button { class: "discover-button", "data-look-up": "", onclick: move |_| on_look_up.call(k4.clone()), "Look up" }
+                    button { class: "discover-button", "data-look-up": "", onclick: crate::platform::on_ui(move |_| on_look_up.call(k4.clone())), "Look up" }
                     if let Some(err) = error {
                         span { class: "discover-warn", "{err}" }
                     }
                 }
                 DiscoverStars { value: t.rating, on_rate: move |r: i32| service::judge_track(&k1, Some(r), None, None, None) }
                 button { class: "discover-button buy", "data-buy": "",
-                    onclick: move |_| service::judge_track(&k2, None, Some(Decision::Buy), None, None),
+                    onclick: crate::platform::on_ui(move |_| service::judge_track(&k2, None, Some(Decision::Buy), None, None)),
                     "Buy"
                 }
                 button { class: "discover-button", "data-dont-buy": "",
-                    onclick: move |_| service::judge_track(&k3, None, Some(Decision::Skip), None, None),
+                    onclick: crate::platform::on_ui(move |_| service::judge_track(&k3, None, Some(Decision::Skip), None, None)),
                     "Don't buy"
                 }
                 if let Some(link) = t.track_url.clone().or_else(|| t.release_url.clone()) {
@@ -687,7 +690,7 @@ fn ListenTab(
                     "data-refresh-all": "",
                     disabled: searching,
                     title: "Look on Bandcamp for releases newer than each watched seed's heard-through date",
-                    onclick: move |_| service::refresh_genre(&g),
+                    onclick: crate::platform::on_ui(move |_| service::refresh_genre(&g)),
                     if searching { "Checking…" } else { "Refresh seeds" }
                 }
                 span { class: "discover-hint", "Checks your {plural(seeds.len(), \"watched seed\")} on Bandcamp for new releases." }
@@ -767,7 +770,7 @@ fn ListenTab(
                                 class: if here { "discover-button discover-play-button on" } else { "discover-button discover-play-button " },
                                 "data-play-preview": "",
                                 title: "Play or pause (P)",
-                                onclick: move |_| toggle1(it.clone()),
+                                onclick: crate::platform::on_ui(move |_| toggle1(it.clone())),
                                 if here { "❚❚ Pause" } else { "▶ Play" }
                             }
                             span { class: "discover-hint", "Bandcamp stream · plays in the player bar" }
@@ -776,25 +779,25 @@ fn ListenTab(
                         }
                     }
                     div { class: "discover-verdicts",
-                        button { class: "discover-verdict skip", "data-verdict": "skip", title: "Skip (S)", onclick: move |_| v1(Pass1::Skip), "✕ Skip" }
-                        button { class: "discover-verdict maybe", "data-verdict": "maybe", title: "Maybe (M)", onclick: move |_| v2(Pass1::Maybe), "? Maybe" }
-                        button { class: "discover-verdict like", "data-verdict": "like", title: "Like (L)", onclick: move |_| v3(Pass1::Like), "♥ Like" }
+                        button { class: "discover-verdict skip", "data-verdict": "skip", title: "Skip (S)", onclick: crate::platform::on_ui(move |_| v1(Pass1::Skip)), "✕ Skip" }
+                        button { class: "discover-verdict maybe", "data-verdict": "maybe", title: "Maybe (M)", onclick: crate::platform::on_ui(move |_| v2(Pass1::Maybe)), "? Maybe" }
+                        button { class: "discover-verdict like", "data-verdict": "like", title: "Like (L)", onclick: crate::platform::on_ui(move |_| v3(Pass1::Like)), "♥ Like" }
                     }
                     div { class: "discover-card-extra",
                         DiscoverStars { value: judged.as_ref().and_then(|j| j.rating), on_rate: rate.clone() }
-                        button { class: if buy_on { "discover-button buy on" } else { "discover-button buy " }, "data-buy": "", title: "Buy (B)", onclick: move |_| buy1(), "Buy" }
+                        button { class: if buy_on { "discover-button buy on" } else { "discover-button buy " }, "data-buy": "", title: "Buy (B)", onclick: crate::platform::on_ui(move |_| buy1()), "Buy" }
                         input {
                             class: "discover-input discover-note",
                             "data-note": "",
                             placeholder: "Note (N)",
                             value: "{note_value}",
-                            onchange: move |e| note1(e.value()),
+                            onchange: crate::platform::on_ui(move |e: Event<FormData>| note1(e.value())),
                             onkeydown: move |e| e.stop_propagation(),
                         }
                         a { class: "discover-link", "data-open": "", href: "{open_url}", target: "_blank", rel: "noopener noreferrer", title: "Open on Bandcamp (O)", "Bandcamp ↗" }
-                        button { class: "discover-button", "data-skip-release": "", title: "Skip the whole release (Shift+S)", onclick: move |_| skip1(), "Skip release" }
+                        button { class: "discover-button", "data-skip-release": "", title: "Skip the whole release (Shift+S)", onclick: crate::platform::on_ui(move |_| skip1()), "Skip release" }
                         if has_last {
-                            button { class: "discover-button", "data-undo": "", title: "Undo (U)", onclick: move |_| undo1(), "Undo" }
+                            button { class: "discover-button", "data-undo": "", title: "Undo (U)", onclick: crate::platform::on_ui(move |_| undo1()), "Undo" }
                         }
                     }
                 }
@@ -810,7 +813,7 @@ fn ListenTab(
                             let date = q.release.date.map_or(String::new(), |d| format!("({})", d.format("%Y-%m-%d")));
                             rsx! {
                                 li { key: "{q.track_key}", class: "discover-row", "data-queued": "{q.track_key}",
-                                    onclick: move |_| select(qq.clone()),
+                                    onclick: crate::platform::on_ui(move |_| select(qq.clone())),
                                     span { class: "discover-row-title", "{q.track.artist} – {q.track.title}" }
                                     span { class: "discover-row-meta",
                                         "{q.release.label.clone().unwrap_or_default()} · {q.release.title} {date}"
@@ -825,7 +828,7 @@ fn ListenTab(
     };
 
     rsx! {
-        section { class: "discover-listen", tabindex: "0", onkeydown: on_key, "data-listen": "",
+        section { class: "discover-listen", tabindex: "0", onkeydown: crate::platform::on_ui(on_key), "data-listen": "",
             {refresh_bar}
             RefreshReport { genre: genre.clone() }
             {main}

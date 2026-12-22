@@ -6,6 +6,7 @@ use tgd_core::models::FileEntry;
 
 use crate::browser;
 
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 /// Largest compressed file decoded in the browser for a waveform (ADR 20261018-47 §1).
 pub const COMPRESSED_DECODE_CAP_BYTES: i64 = 150 * 1024 * 1024;
 
@@ -39,6 +40,7 @@ pub fn estimated_bytes(file: &FileEntry) -> Option<i64> {
     }
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 /// Whether a compressed file is small enough to decode for its waveform.
 /// Unknown size: trusted only if it is not set-length.
 #[must_use]
@@ -49,6 +51,7 @@ pub fn can_decode_in_browser(file: &FileEntry) -> bool {
     }
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 /// Drive's own media URL, only for `fetch()`, which can send the token as a header.
 #[must_use]
 pub fn direct_url_for(file_id: &str) -> String {

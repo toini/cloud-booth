@@ -13,19 +13,32 @@ What Cloud Booth looks like on its three target devices, and the colour schemes.
 
 Two surfaces render on these devices:
 
-- **The Android app** (`crates/app/src/android/`): the native experience on all three, a small Dioxus UI over the Media3
-  service (browse tree, player bar). It picks its layout from Android's UI mode and the width: phone column below 720px,
-  sidebar plus list from 720px, `.tv` (10-foot) in TV UI mode.
-- **The web app** (`crates/app/src/`, everything else): the full app (playlist table, waveform, Discover, crates, cast,
-  remote) in a browser. On these devices it is the browser fallback; its layouts are the desktop layout, the docked
-  sidebar from 1000px and the drawer below.
+- **The web app** (`crates/app/src/`): the full app (playlist table, waveform, Discover, crates, cast, remote) in a
+  browser. Its layouts are the desktop layout, the docked sidebar from 1000px and the drawer below.
+- **The Android app** (`crates/app/src/android/`): the same pages and stylesheets in a WebView, with its own sign-in page,
+  playback through the Media3 service, and `shared.css` for what these devices need on top: `.tv` (10-foot) in Android's
+  TV UI mode. What the web section below says of a phone or a tablet holds for the app too.
 
 ## Shared rules
 
-- **Touch targets** are at least 48 CSS px (`--hit` in `android.css`) on touch screens.
+- **Hit targets** are at least 48 CSS px (`--hit` in `shared.css`) on the TV. On touch screens both surfaces keep the web
+  layout's sizes, some of them smaller ("Web app on these devices").
 - **Focus and playing never share one look.** Focus is a ring in `--cb-focus` (light on dark schemes) with a small
   lift; what is playing is the accent bar on the row's left edge and the title in `--cb-playing`.
 - **Colours come from scheme tokens** (below); status colours (preview yellow, error red, success green) are not themed.
+
+## Sign-in by pairing
+
+The device shows a pairing code and a QR code of `/pair?code=…` (ADR 20261220-52, amendment 2026-12-21).
+
+The page is the web's login card (`src/android/sign_in.rs`, styles in `shared.css`): the brand, the Sign in button, the
+pairing and the status.
+
+- **Portrait (phone, tablet upright):** one column: the code, the QR and the hint under the button.
+- **Landscape from 700px (TV, tablet on its side):** the card widens to 46rem and the QR sits beside the code and the
+  hint, so the pairing fits on one screen. On the TV it keeps the safe-area margins. The code never wraps.
+- **After approval** the device leaves the page at its next poll, before the collection is downloaded. `/music` says
+  "Loading your collection…" until it is there.
 
 ## Google TV (10-foot)
 
@@ -33,8 +46,7 @@ Built:
 
 - **Safe area.** Text and focus rings stay inside a 5% overscan margin: 48px at the sides and 27px at the top and bottom
   (`--safe-x`, `--safe-y` on `.tv`). Only backgrounds reach the edge.
-- **Type scale.** Base 24px (48 physical px); titles 1.5em; secondary text (subtitles, crumbs) 0.8em and the player
-  time 0.9em, never below 19 CSS px.
+- **Type scale.** Base 24px (48 physical px); small and muted text 0.8em.
 - **Focus.** A 3px `--cb-focus` ring, a shadow and a 2% scale, distinct from the now-playing accent bar. The play
   button's ring has a gap, so it reads against the accent fill.
 - **D-pad order** is spatial (`nav.js`): arrows move to the nearest item in that direction, so the sidebar, the list and
@@ -43,8 +55,7 @@ Built:
   user was on. On the Bravia, focus landed on the player's Previous button after play. The suspected cause is the
   WebView taking focus back when playback starts; it did not reproduce on the emulator, so the guard is still to be
   confirmed on the Bravia.
-- **Back** goes up one level of the browse tree, then leaves the app (unchanged).
-- **Progress** is a 6px bar inside the safe area.
+- **Back** goes to the previous page, and leaves the app from the first one.
 
 **Proposed: lean-back Now Playing.** A full-screen view after a few seconds of no input while playing, and on the
 remote's Down from the player bar:
@@ -55,19 +66,16 @@ remote's Down from the player bar:
 - **Controls.** D-pad Left and Right seek ±30s, centre toggles play, Back returns to the list. The media keys keep
   working.
 
-Cost: a new view and a `uiIdle` timer in `src/android/mod.rs`, and `PlayerState` needs the queue's next items from
-`MediaBridge`.
+Cost: a new view and a `uiIdle` timer; `services/player.rs` knows the queue.
 
 ## Tablet (Tab S11)
-
-Built: 48px hit targets; the sidebar plus list layout from 720px, both ways up.
 
 **Built in the web layout: three panes in landscape.** A touch tablet at least 1100px wide in landscape
 (`pointer: coarse`, so desktop browsers keep the bottom bar) shows the sidebar at 210px, the list in the middle,
 and the player as a **now-playing panel** on the right, 19rem wide, in place of the bottom bar: the title in full,
 the waveform, a large seek bar and time, then 64px play and 48px previous and next. The panel is the same
-`.player-bar` element, laid out by CSS only, so its classes and ids are unchanged. It is in the web layout because the
-Android app is moving onto the shared web pages.
+`.player-bar` element, laid out by CSS only, so its classes and ids are unchanged. The Android
+app gets it with the shared pages.
 
 **Portrait (800px)** keeps two panes, the list at full width with the player bar at the bottom, and the sidebar as a
 drawer. The web sidebar holds the whole playlist tree, so the tab row first proposed for the Android app's three
@@ -77,17 +85,14 @@ The TV and the tablet show more at once than the phone; their layouts are not th
 
 ## Phone (S26)
 
-Built: 48px hit targets for the transport and Back; the play button 64px wide.
-
 **Proposed: a mini player that expands to Now Playing.**
 
 - **Mini player.** One line (title, play/pause), always within thumb reach at the bottom.
 - **Now Playing.** A tap or swipe up opens it full screen: a large seekable progress bar, ±15/30s, previous and next,
   and the queue. The same view serves the car mount and the booth, where a big play button and a big time readout
   matter most.
-- **Sign out** moves from the bottom of the library list, where a stray tap reaches it, into a small menu on the top bar.
 
-Cost: a new view and a seekable progress bar (`bridge::seek` exists) in `src/android/mod.rs`.
+Cost: a new view and a seekable progress bar.
 
 ## Web app on these devices
 

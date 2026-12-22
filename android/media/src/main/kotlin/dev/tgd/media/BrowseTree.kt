@@ -20,6 +20,9 @@ import dev.tgd.ffi.MediaTrack
  * ```
  *
  * Search results are `track|<fileId>`. Playing an entry queues the rest of its playlist after it.
+ *
+ * The phone/tablet/TV app's own pages queue Drive files directly as `file|<fileId>`, with the title and artist
+ * in the item's metadata ([fileItem]); those are not part of the tree.
  */
 object BrowseTree {
     const val ROOT = "root"
@@ -119,6 +122,25 @@ object BrowseTree {
             .setMediaId(mediaId)
             .setUri(TicketDataSource.uriFor(track.fileId))
             .setMimeType(track.mimeType)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    const val FILE_PREFIX = "file|"
+
+    /** A `file|<fileId>` item a controller sent, made playable; its metadata is the controller's own. */
+    fun fileItem(requested: MediaItem): MediaItem? {
+        val fileId = requested.mediaId.removePrefix(FILE_PREFIX).takeIf {
+            requested.mediaId.startsWith(FILE_PREFIX) && it.isNotEmpty()
+        } ?: return null
+        val metadata = requested.mediaMetadata.buildUpon()
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+            .build()
+        return MediaItem.Builder()
+            .setMediaId(requested.mediaId)
+            .setUri(TicketDataSource.uriFor(fileId))
             .setMediaMetadata(metadata)
             .build()
     }

@@ -117,6 +117,7 @@ dependencies = [
  "js-sys",
  "manganis",
  "regex",
+ "reqwest",
  "serde",
  "serde_json",
  "tgd-core",

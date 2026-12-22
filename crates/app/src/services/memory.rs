@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 use tgd_core::models::playable_item::is_discover_id;
 
 use crate::browser;
-use crate::js;
 use crate::services::{auth, drive, player, remote};
 
 /// The TV's position never reaches the local element, so it is saved from here.
@@ -49,6 +48,7 @@ thread_local! {
 }
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    crate::platform::check_ui_thread("memory");
     STATE.with(|s| f(&mut s.borrow_mut()))
 }
 
@@ -71,7 +71,7 @@ pub fn on_player_changed() {
         // A Cast session without media also reads as none, and must not wipe
         // the local track's record.
         if !player::is_casting() && with(|s| s.remembered_id.take()).is_some() {
-            let _ = js::remember_forget_playback();
+            store::forget();
         }
         return;
     };
@@ -92,7 +92,8 @@ pub fn on_player_changed() {
         return;
     }
 
-    if player::is_casting() {
+    // Android's player is a service the page cannot watch, so its position is saved from here too.
+    if player::is_casting() || cfg!(not(target_arch = "wasm32")) {
         let now = browser::epoch_ms();
         let due = with(|s| {
             let due = now - s.last_cast_save >= CAST_SAVE_INTERVAL_MS;
@@ -102,7 +103,7 @@ pub fn on_player_changed() {
             due
         });
         if due {
-            let _ = js::remember_save_position(player::current_time());
+            store::save_position(player::current_time());
         }
     }
 }
@@ -111,10 +112,9 @@ fn remember(snapshot: &Snapshot, restored: bool) {
     let Ok(json) = serde_json::to_string(snapshot) else {
         return;
     };
-    let element = player::media_element();
-    if let Err(e) = js::remember_playback(&json, &element, restored) {
+    if let Err(e) = store::remember(&json, restored) {
         // Remembering is a convenience; it must never break playback.
-        browser::log(&format!("[PlaybackMemory] {}", browser::js_error_text(&e)));
+        browser::log(&format!("[PlaybackMemory] {e}"));
     }
 }
 
@@ -125,20 +125,19 @@ pub async fn restore() {
         return;
     }
 
-    let raw = match js::remember_read_playback() {
-        Ok(v) => v.as_string(),
+    let raw = match store::read() {
+        Ok(v) => v,
         Err(e) => {
             with(|s| s.restore_done = true);
             browser::log(&format!(
-                "[PlaybackMemory] storage unavailable, not restoring: {}",
-                browser::js_error_text(&e)
+                "[PlaybackMemory] storage unavailable, not restoring: {e}"
             ));
             return;
         }
     };
     let Some(snapshot) = parse(raw.as_deref()) else {
         with(|s| s.restore_done = true);
-        let _ = js::remember_forget_playback();
+        store::forget();
         return;
     };
 
@@ -158,7 +157,7 @@ pub async fn restore() {
                 "[PlaybackMemory] {} is gone from Drive; forgetting it",
                 snapshot.file_id
             ));
-            let _ = js::remember_forget_playback();
+            store::forget();
             return;
         }
         // Token rejected: the page's own load handles sign-in. Keep the record.
@@ -192,6 +191,88 @@ pub async fn restore() {
         snapshot.position,
     )
     .await;
+}
+
+/// The record's storage: `remember.js` on the web, the same key in Rust on Android.
+#[cfg(target_arch = "wasm32")]
+mod store {
+    use crate::browser;
+    use crate::js;
+    use crate::services::player;
+
+    pub fn read() -> Result<Option<String>, String> {
+        js::remember_read_playback()
+            .map(|v| v.as_string())
+            .map_err(|e| browser::js_error_text(&e))
+    }
+
+    pub fn forget() {
+        let _ = js::remember_forget_playback();
+    }
+
+    pub fn remember(json: &str, restored: bool) -> Result<(), String> {
+        let element = player::media_element();
+        js::remember_playback(json, &element, restored).map_err(|e| browser::js_error_text(&e))
+    }
+
+    pub fn save_position(seconds: f64) {
+        let _ = js::remember_save_position(seconds);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod store {
+    use std::cell::RefCell;
+
+    use super::{Snapshot, VERSION, parse};
+    use crate::browser;
+
+    const PLAYBACK_KEY: &str = "playback:v1";
+
+    thread_local! {
+        /// The file whose record this app keeps current, as `remember.js`'s `fileId`.
+        static FILE_ID: RefCell<Option<String>> = const { RefCell::new(None) };
+    }
+
+    pub fn read() -> Result<Option<String>, String> {
+        Ok(browser::local_get(PLAYBACK_KEY))
+    }
+
+    pub fn forget() {
+        crate::platform::check_ui_thread("memory");
+        FILE_ID.with(|f| *f.borrow_mut() = None);
+        browser::local_remove(PLAYBACK_KEY);
+    }
+
+    pub fn remember(json: &str, restored: bool) -> Result<(), String> {
+        let record: Snapshot = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        crate::platform::check_ui_thread("memory");
+        FILE_ID.with(|f| *f.borrow_mut() = Some(record.file_id));
+        if !restored {
+            browser::local_set(PLAYBACK_KEY, json);
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn save_position(seconds: f64) {
+        if !seconds.is_finite() {
+            return;
+        }
+        crate::platform::check_ui_thread("memory");
+        let current = FILE_ID.with(|f| f.borrow().clone());
+        let Some(mut record) = parse(browser::local_get(PLAYBACK_KEY).as_deref()) else {
+            return;
+        };
+        if record.v != VERSION || current.as_deref() != Some(record.file_id.as_str()) {
+            return;
+        }
+        record.position = seconds;
+        record.saved_at = browser::epoch_ms() as i64;
+        if let Ok(json) = serde_json::to_string(&record) {
+            browser::local_set(PLAYBACK_KEY, &json);
+        }
+    }
 }
 
 /// A stored record, if it is this version's and names a file. A finished

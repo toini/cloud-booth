@@ -118,6 +118,7 @@ thread_local! {
 }
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    crate::platform::check_ui_thread("cast");
     STATE.with(|s| f(&mut s.borrow_mut()))
 }
 
@@ -182,6 +183,7 @@ pub fn ensure_initialized() {
         _ => {}
     });
     let value = callbacks.value().clone();
+    crate::platform::check_ui_thread("cast");
     CALLBACKS.with(|c| *c.borrow_mut() = Some(callbacks));
     if let Err(e) = js::cast_init(&value) {
         errors::report(
@@ -391,7 +393,7 @@ fn on_cast_changed(snapshot: &CastSnapshot) {
         revoke_ticket();
     }
     if now_connected && now_state == PlaybackState::Playing {
-        wasm_bindgen_futures::spawn_local(keep_ticket_alive());
+        crate::platform::spawn(keep_ticket_alive());
     }
 
     // Everything but the position is a state change; the position alone is a
