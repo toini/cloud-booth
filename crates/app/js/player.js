@@ -893,6 +893,7 @@ function carrierPaused() {
  * plays on until the page is visible again. No DJ mixing meanwhile. */
 
 let parked = false; // playing through the element because the page is hidden
+let waking = false; // visible again, but the browser has not started the audio yet
 
 function onVisibility() {
     if (!audio) return;
@@ -914,12 +915,13 @@ function parkIfSuspended() {
 /** The page is visible again: the engine takes the track back from the element. */
 async function toEngine() {
     parked = false;
+    waking = false;
     const id = currentId;
     const url = currentUrl;
     if (backend !== 'audio' || !id || stalled || reconnect || !engineEligible(id, url)) return;
     const gen = generation;
-    // Refused (it may need a tap): the element plays this track on, and the engine takes the next one.
-    if (wantPlaying && !(await dj.wake())) return;
+    // Refused (it may need a tap) or slow: the element plays on, and the engine takes over once the audio runs.
+    if (wantPlaying && !(await dj.wake())) { waking = true; return; }
     if (gen === generation) {
         try {
             // Held while it opens; the element plays meanwhile.
@@ -1127,6 +1129,7 @@ async function engineLoadFailed(fileId, url, e) {
 }
 
 function onEngine(ev) {
+    if (ev.type === 'context' && waking && dj.running() && !document.hidden) { toEngine(); return; }
     if (backend !== 'engine') return;
     switch (ev.type) {
         case 'tick':
