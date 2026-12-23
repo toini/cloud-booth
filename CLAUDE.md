@@ -11,10 +11,10 @@ what is correct.
 
 | Path | What it is |
 |---|---|
-| `crates/core` | Pure domain logic: NML parsing, models, set matching, discover logic, remote protocol types, WAV/AIFF peaks. No I/O; builds for wasm32, native and Android |
+| `crates/core` | Pure domain logic: NML parsing, models, set matching, discover logic, remote protocol types, Spotify's answers, WAV/AIFF peaks. No I/O; builds for wasm32, native and Android |
 | `crates/dj-engine` | The DJ playback engine ([ADR 20261220-83](docs/decisions/20261220-83-rust-dj-engine.md)): decoding, gapless, crossfades, EQ, tempo with key lock and beat-matched transitions. PCM in, PCM out, no I/O; builds for wasm32, native and Android. Android plays through it (`mobile-ffi`'s `DjPlayer`); the web player does on the engine path (`crates/dj-web`). `cargo run --release -p tgd-dj-engine --example bench` measures its CPU on a device |
 | `crates/dj-web` | The DJ engine on the web, through wasm-bindgen: `WebDecoder` (symphonia over synchronous range requests to the stream proxy, or the prefetched Blob) for the decode worker, and `WebEngine` for the `AudioWorkletProcessor`. One WASM module for both; `build-web.sh` builds it (always release) with the `wasm-bindgen` CLI into `public/dj/`, next to `js/dj/` (the worker, the worklet and `engine.js`, the page's side). Behind `localStorage` `player:engine` = `on` ([ADR 20261220-83](docs/decisions/20261220-83-rust-dj-engine.md) §4 and its 2026-12-21 amendment) |
-| `crates/server` | axum server: the Drive and Cast stream proxies, auth (`tgd_session` cookie, device sessions, device pairing), cast and remote tickets, the remote WebSocket hub, discover and crates endpoints, and static hosting of the web build |
+| `crates/server` | axum server: the Drive and Cast stream proxies, auth (`tgd_session` cookie, device sessions, device pairing), cast and remote tickets, the remote WebSocket hub, discover and crates endpoints, Spotify's sign-in and lists (`src/spotify/`, [ADR 20261222-46](docs/decisions/20261222-46-spotify-playlists.md)), and static hosting of the web build |
 | `crates/app` | Dioxus UI, one codebase for web (WASM) and Android (phone, tablet, TV). `assets/` is its `public_dir` (the old wwwroot CSS and images, served at the root); `js/` holds the JS glue that stays (player, prefetch, cast, auth, SoundCloud widget, wavesurfer, remember, idb-cache, table-resize, and `dj/` for the DJ engine's worker and worklet), copied unprocessed by `build-web.sh` to the URLs the e2e suite imports. `src/platform/` is the platform seam: `web.rs` (the browser) and `native.rs` (Android and the host); the player's output is `services/audio.rs` (`player.js` on the web, Media3 on Android). `src/android/` is the Android app's frame (Cloud Booth, `io.github.toini.cloudbooth`): it starts `android/media`'s `MediaBridge`, then runs the same pages as the web, with its own sign-in page and `shared.css`; `android/AndroidManifest.xml` replaces dx's template |
 | `crates/mobile-ffi` | UniFFI bindings over `core` plus an API client (device sign-in and pairing, the collection from Drive, cast-ticket stream URLs), and `DjPlayer`: the DJ engine with ranged reads from the cast relay and one decode thread per item, for Kotlin. The one crate allowed `unsafe` (UniFFI's scaffolding). `scripts/build-mobile-ffi.sh` builds its `.so` for arm64-v8a, armeabi-v7a and x86_64 and its Kotlin bindings into `android/media/generated/` (gitignored) |
 | `android/media` | Kotlin Media3 `MediaLibraryService` (browse tree, search, and `EnginePlayer`: a `SimpleBasePlayer` that plays through the DJ engine into an `AudioTrack`, ADR 20261220-83 §5), shared by the phone, TV and car builds. Also the manganis FFI plugin `MediaBridge` for the Dioxus app (sign-in and pairing, the shared pages' environment and access token, `file|<fileId>` queues, playback commands and state, Back, opening store pages), and the TV launcher entry and banner. In that app the service runs in its own `:playback` process, because the UI's process exits with its activity; the UI reaches it only through a `MediaBrowser` and custom session commands. Its `preBuild` runs `scripts/build-mobile-ffi.sh` |
@@ -23,10 +23,11 @@ what is correct.
 | `.github/workflows/android-release.yml` | Every merge to `master` that touches the apps builds, signs and (once the repository variable `PLAY_UPLOAD` is `true`) uploads both AABs to their Play internal tracks; GCP through Workload Identity Federation |
 | `patches/manganis` | manganis 0.7.10 with its 64-bit-only `compile_error!` removed, for 32-bit TVs (`[patch.crates-io]`, see its `PATCHED.md`) |
 | `android/automotive` | The Polestar 2 (AAOS) media app: no launcher activity, only one screen for signing in and out (the car's settings button opens it). `android/` is one Gradle project (wrapper committed) holding both modules |
-| `tests/e2e` | Playwright (plus `fake-google.mjs` and `fake-drive.mjs`, dev-only stand-ins for Google's OAuth and Drive APIs), the behaviour contract, with Google mocked at the network level. Four configs: default, `auth`, `remote`, and `android`, which drives the installed app on an emulator (`android/`: the WebView over its DevTools socket, and adb for the media session, the audio output and the windows) |
-| `.github/workflows/rust.yml` | CI on every pull request and on pushes to `master`: fmt, clippy (host, wasm32 for `crates/app` and `crates/dj-web`, aarch64-linux-android for `crates/app`), tests, the web build with all three Playwright configs under `E2E_SERVER=rust`, the Android Gradle build and `build-android.sh`, then the `android` Playwright config with that APK on a phone and a tablet emulator. Pins the Rust toolchain, dx, wasm-bindgen and cargo-ndk versions; the .NET app has no CI |
+| `tests/e2e` | Playwright (plus `fake-google.mjs`, `fake-drive.mjs` and `fake-spotify.mjs`, dev-only stand-ins for Google's OAuth and Drive APIs and for Spotify), the behaviour contract, with Google mocked at the network level. Five configs: default, `auth`, `remote`, `spotify`, and `android`, which drives the installed app on an emulator (`android/`: the WebView over its DevTools socket, and adb for the media session, the audio output and the windows) |
+| `.github/workflows/rust.yml` | CI on every pull request and on pushes to `master`: fmt, clippy (host, wasm32 for `crates/app` and `crates/dj-web`, aarch64-linux-android for `crates/app`), tests, the web build with the four web Playwright configs under `E2E_SERVER=rust`, the Android Gradle build and `build-android.sh`, then the `android` Playwright config with that APK on a phone, a tablet and a TV emulator, and `android/car.spec.ts` with the car's APK on a car emulator. Pins the Rust toolchain, dx, wasm-bindgen and cargo-ndk versions; the .NET app has no CI |
 | `tests/fixtures` | Recorded store pages and API answers. No test calls a real store |
 | `docs/decisions/` | ADRs (see `README.md` there for naming and lifecycle) |
+| `docs/play-release.md` | The one-time Play Console steps for both apps (our key as the app-signing key, the car's Automotive OS track) and the listing texts |
 | `docs/specs/` | Living specs: what the code does **now** (API, remote protocol, UX per device and colour schemes), and [`feature-tests.md`](docs/specs/feature-tests.md): every feature by device and the test that covers it |
 
 Crates and Android modules are added by the phases of the ADR. This table lists them all ahead of time; a path that doesn't exist yet has not been ported.
@@ -48,12 +49,14 @@ crates/app/build-web.sh [debug]           # web build into target/dx/app/<releas
 gcloud builds submit --config cloudbuild.yaml --substitutions=_TAG=$(git rev-parse --short HEAD)
                                           # prod image from Dockerfile plus the release web build (README-cloudrun.md)
 cd tests/e2e && npx playwright test       # builds the web app, starts cargo run -p server
-                                          # (also with --config playwright.auth.config.ts | playwright.remote.config.ts;
-                                          #  E2E_PORT / AUTH_E2E_PORT / REMOTE_E2E_PORT move the ports)
+                                          # (also with --config playwright.auth.config.ts | playwright.remote.config.ts |
+                                          #  playwright.spotify.config.ts;
+                                          #  E2E_PORT / AUTH_E2E_PORT / REMOTE_E2E_PORT / SPOTIFY_E2E_PORT move the ports)
 ANDROID_SERIAL=emulator-5580 npx playwright test --config playwright.android.config.ts
                                           # in tests/e2e: the app itself, on that emulator (never a real device; its data is cleared).
                                           # ANDROID_APK names the APK (default target/android/cloud-booth-debug.apk), ANDROID_E2E_PORT moves
-                                          # the ports: two emulators run side by side with two of each
+                                          # the ports: two emulators run side by side with two of each.
+                                          # The car: ANDROID_DEVICE=car, on a car emulator, with the :automotive APK as ANDROID_APK
 scripts/build-mobile-ffi.sh [--release]   # mobile-ffi .so for 3 ABIs + Kotlin bindings (Gradle runs it too)
 eval "$(GCLOUD_ACCOUNT=<gmail account> scripts/fetch-upload-key.sh "$(mktemp -d)")"   # upload key, for the two below
 crates/app/build-android.sh release       # with the key: signed target/android/cloud-booth-release.{apk,aab}
@@ -112,6 +115,9 @@ adb, which drops them: set them again after a build), install the APK, then
 - **Secrets:** never log or print tokens, cookies, tickets, device sessions or `Authorization` headers. Never put a Google token in a URL;
   stream URLs carry a cast ticket. Never commit keystores, `.github_token` or client secrets. Toni's personal Play Console account is
   not written into the repo.
+- **Spotify content is never recorded or shown to an AI tool** (Spotify's developer terms IV.4.1, [ADR 20261222-46](docs/decisions/20261222-46-spotify-playlists.md)).
+  Tests use made-up data (`fake-spotify.mjs`); check the real account by status codes, or ask its owner to look. A Spotify track never goes to the
+  player, the DJ engine, waveforms, Cast or a store.
 - **Keep context files true:** if a change adds, removes or renames a crate, module, command or convention, update this file and
   `CONTEXT.md` in the same PR. They state current rules only; history lives in git and the ADRs.
 

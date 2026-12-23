@@ -74,6 +74,7 @@ for (const [name, gapMs] of [['', 3000], [' twice at once', 400]] as const) {
 }
 
 test('a change of the system theme overlay brings the app back on the same page', async ({ app, device }) => {
+  test.skip(await device.isTv(), 'A TV has no navigation bar, so not this overlay either');
   await playing(app, device);
   const at = (await device.session())!.positionMs;
   const overlay = (mode: string) =>
@@ -101,4 +102,7 @@ test('Back returns to the previous page, then leaves the app', async ({ app, dev
   expect(await device.inFront()).toBe(true);
   await device.shell('input keyevent KEYCODE_BACK');
   await expect.poll(() => device.inFront()).toBe(false);
+  // Its process ends a little later. It used to abort in the graphics driver then, which the `device` fixture reports.
+  await device.detach();
+  await expect.poll(() => device.pid()).toBe('');
 });

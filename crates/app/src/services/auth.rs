@@ -103,9 +103,23 @@ pub async fn sign_out() {
 /// "expired" if there was a token: a first-time visitor gets here too.
 pub async fn handle_expired(return_to: Option<&str>) {
     let had_token = raw_token().is_some();
+    ask_to_sign_in(had_token, return_to).await;
+}
+
+/// To the sign-in page and then back here, when the media service found the session ended (Android). Returns whether
+/// it had: `false` leaves the user where they are.
+pub async fn left_signed_out() -> bool {
+    if cfg!(target_arch = "wasm32") || get_token().await.is_some() {
+        return false;
+    }
+    ask_to_sign_in(true, Some(&router::current())).await;
+    true
+}
+
+async fn ask_to_sign_in(expired: bool, return_to: Option<&str>) {
     sign_out().await;
 
-    let mut query = if had_token {
+    let mut query = if expired {
         "?expired=1".to_owned()
     } else {
         String::new()
