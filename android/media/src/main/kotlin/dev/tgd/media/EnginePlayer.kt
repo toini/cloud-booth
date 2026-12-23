@@ -184,6 +184,7 @@ class EnginePlayer(
         }
         if (target == index && loaded && !ended) {
             lastPositionMs = position
+            Log.i(TAG, "seek to $position ms")
             return onWorker { dj.seek(position.toULong()) }
         }
         // The track played to its end and stopped there: another one, asked for, plays.
@@ -275,6 +276,9 @@ class EnginePlayer(
                     } else {
                         loaded = true
                         queuedId = queued
+                        // What follows may have changed while this loaded: with Continuous on, the page names the
+                        // next track right after it starts this one.
+                        syncQueued()
                     }
                     updateOutput()
                 }
