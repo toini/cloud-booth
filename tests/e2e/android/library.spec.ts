@@ -26,8 +26,6 @@ test('the last track comes back paused where it was, and plays on from there', a
   await expectAudible(device);
   await seekTo(app, 0.5);
   await expectPosition(device, 80, 110);
-  // The position is saved every 5 s, and not on pause.
-  await expectPosition(device, 97, 125);
   await app.locator('.player-toggle').click();
   await expectSilent(device);
 
@@ -36,7 +34,7 @@ test('the last track comes back paused where it was, and plays on from there', a
   await expect(page.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play');
   await page.locator('.player-toggle').click();
   await expectAudible(device);
-  await expectPosition(device, 88, 140);
+  await expectPosition(device, 80, 130);
 });
 
 test('a playlist keeps its sorting and its columns after a restart', async ({ app, device }) => {

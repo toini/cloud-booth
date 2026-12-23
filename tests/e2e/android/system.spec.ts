@@ -100,14 +100,7 @@ async function swipeAway(device: Device): Promise<void> {
   await device.detach();
 }
 
-/**
- * The app often aborts when its UI process exits: graphics threads still run while exit() destroys their mutexes.
- * Nobody sees it, and the music is another process. Remove with the fix.
- */
-const EXIT_CRASH = /mutex/;
-
 test('swiped away from Recents while it plays, the music goes on, and the app comes back to it', async ({ app, device }) => {
-  device.knownCrash = EXIT_CRASH;
   await playing(app, device);
   await swipeAway(device);
   await expectAudible(device);
@@ -116,7 +109,6 @@ test('swiped away from Recents while it plays, the music goes on, and the app co
 });
 
 test('swiped away from Recents while paused, it leaves nothing running', async ({ app, device }) => {
-  device.knownCrash = EXIT_CRASH;
   await playing(app, device);
   await app.locator('.player-toggle').click();
   await expectSilent(device);

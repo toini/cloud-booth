@@ -34,7 +34,7 @@ How the tests run:
 | Development sign-in (debug builds) | – | `android/smoke` | `android/smoke` | `android/smoke` | `android/car` |
 | Sign out: stops the music, forgets the session | `auth-session` | `android/smoke` | `android/smoke` | `android/smoke` | `android/car` |
 | The session renews by itself during playback | `auth-session`, `token-expiry` | `android/session` | `android/session` | `android/session` | none |
-| An expired or revoked session asks to sign in again, and resumes | `auth-session`, `token-expiry`, `app` | `android/session` (known to fail) | `android/session` (known to fail) | `android/session` (known to fail) | none |
+| An expired or revoked session asks to sign in again, and resumes | `auth-session`, `token-expiry`, `app` | `android/session` | `android/session` | `android/session` | none |
 
 ## Collection and playlists
 

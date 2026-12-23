@@ -37,7 +37,6 @@ test('when the token runs out, the music goes on and the next track plays with a
 });
 
 test('a revoked session asks to sign in again', async ({ paired: page }) => {
-  test.fail(true, 'The app only says "Playback failed"');
   await google.revokeAll();
   await sleep(TOKEN_S - 55); // the app has to renew by now
   await play(page, 'Gamma Echo');

@@ -31,9 +31,6 @@ const STATES = ['NONE', 'STOPPED', 'PAUSED', 'PLAYING', 'FAST_FORWARDING', 'REWI
  * attached to the same adb server, and these tests clear the app's data.
  */
 export class Device {
-  /** Aborts with this message are a bug of the app's that is known and reported; any other crash fails the test. */
-  knownCrash?: RegExp;
-
   private browser?: Browser;
   private forwarded?: string;
 
@@ -168,12 +165,7 @@ export class Device {
   /** Crashes of the app's processes since the last reset: a Java exception, a Rust panic's abort, a native signal. */
   async crashes(): Promise<string> {
     const log = await this.adb('logcat', '-b', 'crash', '-d', '-v', 'brief');
-    if (!log.includes(this.app)) return '';
-    const aborts = [...log.matchAll(/Abort message: (.*)/g)].map((m) => m[1]);
-    const signals = log.match(/Fatal signal/g)?.length ?? 0;
-    const known = this.knownCrash && aborts.length > 0 && aborts.length >= signals
-      && aborts.every((a) => this.knownCrash!.test(a)) && !log.includes('FATAL EXCEPTION');
-    return known ? '' : log;
+    return log.includes(this.app) ? log : '';
   }
 
   /** A media key, as a headset, a keyboard or the lock screen sends it: to the media session, not to the page. */
