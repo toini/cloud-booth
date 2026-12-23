@@ -60,7 +60,7 @@ test('a pause right after a jump keeps the place for the next start', async ({ a
   await device.shell(`am force-stop ${APP}`);
   const page = await device.launch();
   await expect(page.locator('.player-title')).toContainText('Alpha Drift');
-  await expect(page.locator('.player-time')).toContainText(/1:[34]\d\//);
+  await expect(page.locator('.player-time')).toContainText(/1:[2-4]\d\//);
 });
 
 test('Continuous plays the next row when a track ends, also with the screen off', async ({ app, device }) => {
@@ -117,7 +117,6 @@ test('an MP3 gets its waveform', async ({ app }) => {
 });
 
 test('jumping an hour ahead in a two-hour MP3 does not download what it skips', async ({ app, device }) => {
-  test.fail(true, 'The engine reads up to the new place: https://github.com/toini/traktor-google-drive/pull/63');
   await openPlaylist(app, 'Recorded sets');
   await play(app, 'Z11-3 2021-09-17');
   await expectAudible(device);

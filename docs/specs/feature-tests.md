@@ -52,7 +52,8 @@ How the tests run:
 | A recording expands to its set's playlist | `app`, `set-detail-entries` | `android/library` | `android/library` | `android/library` | – |
 | Sidebar: docked or drawer, folders remembered | `sidebar-layout`, `remember` | `android/library` | `android/library` | `android/library` | – |
 | Browse tree: Sets, Playlists, Recent | – | – | – | – | `android/car` |
-| Search, typed and by voice | – | – | – | – | `android/car` (typed) |
+| Search page: tracks and playlists by name and metadata, a track plays, a playlist opens | `search` | `android/search` | `android/search` | `android/search` | – |
+| Search, typed and by voice, in the car | – | – | – | – | `android/car` (typed) |
 
 ## Playback
 
@@ -60,7 +61,7 @@ How the tests run:
 |---|---|---|---|---|---|
 | Play and pause a track | `app`, `player` | `android/smoke` | `android/smoke` | `android/smoke` | `android/car` |
 | Seek | `prefetch` | `android/playback` | `android/playback` | `android/playback` | none |
-| Seeking far ahead in a long MP3 does not download what it skips | none | `android/playback` (known to fail) | `android/playback` (known to fail) | `android/playback` (known to fail) | none |
+| Seeking far ahead in a long MP3 does not download what it skips | none | `android/playback` | `android/playback` | `android/playback` | none |
 | Next and previous | `gig-preview`, `duplicate-rows` | `android/playback`, `android/system` | `android/playback`, `android/system` | `android/playback`, `android/system` | `android/car` (next) |
 | Continuous play | `gig-preview` | `android/playback` | `android/playback` | `android/playback` | `android/car` |
 | Gapless hand-over | `gapless`, `dj-engine` | none | none | none | none |

@@ -35,6 +35,9 @@ const MAX_CONSECUTIVE_FAILURES: u32 = 3;
 /// How long "Preview stopped: …" stays in the player bar.
 const STOPPED_REASON_SHOWN_FOR: Duration = Duration::from_secs(8);
 
+/// Starts the queue id of search results, which are no playlist (services/search.rs).
+pub const SEARCH_QUEUE_PREFIX: &str = "search:";
+
 /// A playlist row. Compared by identity (`Rc::ptr_eq`): a playlist can list
 /// the same Drive file twice, and only the copy that was played is "current".
 pub type Row = Rc<FileEntry>;
@@ -411,7 +414,7 @@ pub fn has_queue() -> bool {
 /// The playlist whose rows the queue holds, if any.
 #[must_use]
 pub fn queue_playlist_uuid() -> Option<String> {
-    with(|s| s.queue_playlist.clone())
+    with(|s| s.queue_playlist.clone()).filter(|q| !q.starts_with(SEARCH_QUEUE_PREFIX))
 }
 
 #[must_use]
@@ -623,6 +626,9 @@ fn adopt_offer_for(file: &Row) {
         s.offer_playlist.is_some()
             && s.offer_playlist != s.queue_playlist
             && contains(&s.offer, file)
+            // Pausing the queue's own row is no new pick: search results share a track's row from one query to
+            // the next, and the queue stays the results it was played from.
+            && !(contains(&s.queue, file) && s.file.as_ref().is_some_and(|f| Rc::ptr_eq(f, file)))
     });
     if adopt {
         adopt_offer(Some(file));

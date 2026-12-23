@@ -155,6 +155,9 @@ build taught us, beyond the spike:
   session commands, which only the app's own uid may send. A new sign-in flow on the phone/TV must go through
   those commands too, never write `CredentialStore` from the UI process. `onTaskRemoved` plays on while playing and
   stops the service when paused (`TaskRemovedTest`).
+- **A start could stay a white page** (2026-12-23). tao read its messages only when `ALooper` reported a wake, and `ALooper` reports
+  only the lifecycle event when both land in one poll. The page's "initialize" then waited for a wake that never came. We vendor
+  tao 0.34.8 with upstream's fix (`patches/tao`, see its `PATCHED.md`), because Dioxus 0.7 can't use the version that has it.
 - **Configuration changes stay in the activity.** Re-creating the activity would end the process (above). The
   manifest's `configChanges` lists every change Android can report, so rotation, density and font size during playback
   keep the UI and the playback. When the system drops the activity anyway ("Don't keep activities", or the process is
@@ -238,6 +241,9 @@ and the Android build renders the web's own pages (`crate::App`).
   (`services/sampled_peaks.rs`, since 2026-12-22): four worker threads ask the page's task for 64 KB blocks, because the token lives there,
   and jump with `Decoder::seek_near`, which may land a little off. An exact seek reads a variable bit rate MP3 up to the target. For a
   one-hour file this reads 2 to 6% of an MP3, 3 to 5% of an M4A and 8 to 14% of a FLAC. The picture is kept in the seam's cache.
+  A FLAC over 5 MB goes another way (same day, after a six-minute one took over 75 seconds): it has no index, so the decoder searched for
+  each point with several reads one after another. Now 15 reads spread over the file map time to bytes, and each point is one read of 64 KB
+  (more when the frames are long) decoded by itself behind a copy of the header, read again if it fell outside its bar.
 - **Bandcamp previews play in the media service** (added 2026-12-22). The page queues one as `file|<id>` with the server's preview route;
   the service asks that route with its Bearer token, gets the CDN address, and the DJ engine reads it in ranges as it reads the cast
   relay. The address is signed: it is never logged or kept. The server that knows Bearer on that route must be live before the app that
