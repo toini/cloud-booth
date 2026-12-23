@@ -450,7 +450,9 @@ pub fn disconnect() {
 
 /// Opens a socket with a fresh ticket and joins the room.
 async fn start() -> Result<(), String> {
-    let ticket = fetch_ticket().await.ok_or_else(|| "no ticket".to_owned())?;
+    let ticket = fetch_ticket()
+        .await
+        .map_err(|e| format!("no ticket: {e}"))?;
     // Switched off (or idled out) while the ticket was on its way: stay off,
     // or a socket nobody wants would keep a Cloud Run instance billed (§2.1).
     stopped()?;
@@ -955,27 +957,25 @@ fn tick() {
 
 /// Trades this tab's Google token for a one-minute ticket. The token goes in a
 /// header, never in a URL; the ticket is what the WebSocket URL carries.
-async fn fetch_ticket() -> Option<String> {
+async fn fetch_ticket() -> Result<String, String> {
     #[derive(Deserialize)]
     struct TicketResponse {
         ticket: String,
     }
-    let token = auth::current_token().await?;
+    let token = auth::current_token().await.ok_or("not signed in")?;
     // A browser names its origin by itself.
     #[cfg(target_arch = "wasm32")]
-    let response = http::post(TICKET_PATH, &token).await.ok()?;
+    let response = http::post(TICKET_PATH, &token).await?;
     #[cfg(not(target_arch = "wasm32"))]
     let response = {
-        let origin = crate::platform::native::server_origin()?;
+        let origin = crate::platform::native::server_origin().ok_or("no server")?;
         let header = Some(("Origin", origin.as_str()));
-        http::send_with("POST", TICKET_PATH, Some(&token), None, header)
-            .await
-            .ok()?
+        http::send_with("POST", TICKET_PATH, Some(&token), None, header).await?
     };
     if !response.ok() {
-        return None;
+        return Err(format!("HTTP {}", response.status));
     }
     serde_json::from_slice::<TicketResponse>(&response.body)
-        .ok()
         .map(|t| t.ticket)
+        .map_err(|_| "an unreadable answer".to_owned())
 }
