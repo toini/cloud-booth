@@ -647,7 +647,7 @@ fn url_for(file: &FileEntry) -> String {
 
 /// What the DJ engine needs of a track to mix into or out of it (ADR 20261220-83 §3): its tempo and the start of
 /// its beatgrid cue (`CUE_V2 TYPE="4"`), in ms.
-fn grid_of(track: Option<&tgd_core::nml::Track>) -> (Option<f64>, Option<f64>) {
+pub(crate) fn grid_of(track: Option<&tgd_core::nml::Track>) -> (Option<f64>, Option<f64>) {
     let Some(t) = track else {
         return (None, None);
     };

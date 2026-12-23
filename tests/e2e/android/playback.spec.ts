@@ -1,5 +1,5 @@
 import { APP } from './device';
-import { drive, expect, expectAudible, expectPosition, expectSilent, openPlaylist, play, row, seekTo, test } from './fixtures';
+import { drive, expect, expectAudible, expectMix, expectPosition, expectSilent, openPlaylist, play, row, seekTo, test } from './fixtures';
 
 /** The player on Android: the page's controls against the media service that really plays. */
 
@@ -169,4 +169,33 @@ test('with Continuous on, the next track follows without a break in the sound', 
   // Nor does it start over: the page follows the player, and must not take that for a second press on the row.
   const log = await device.shell('logcat -d -v brief -s EnginePlayer:I');
   expect(log.slice(log.lastIndexOf('started '))).not.toContain('seek to');
+});
+
+test('a preview set mixes two tracks with a beatgrid on the beat, and the second one plays on', async ({ app, device }) => {
+  await openPlaylist(app, 'Beat Mix');
+  await app.locator('[data-preview-set]').click();
+  await expectMix(device, 'Mix One', 'Mix Two', 7.6);
+});
+
+test('with Continuous on, the same two tracks follow each other without a mix', async ({ app, device }) => {
+  await openPlaylist(app, 'Beat Mix');
+  await play(app, 'Mix One');
+  await app.locator('[data-continuous-play]').check();
+  const title = async () => (await device.session())?.title;
+  await expect.poll(title).toBe('Mix One');
+  await expect.poll(title, { timeout: 80_000, intervals: [300] }).toBe('Mix Two');
+  // The whole of the first track, 40 seconds: a mix would begin at 32.
+  expect((await device.output())?.frames ?? 0, 'frames played').toBeGreaterThan(39 * 48_000);
+  await expectAudible(device);
+});
+
+test('a preview set with a track that has no beatgrid follows without a break', async ({ app, device }) => {
+  await openPlaylist(app, 'Gig Prep');
+  await play(app, 'Gig Two'); // 40 seconds long
+  await expectAudible(device);
+  await app.locator('[data-preview-set]').click();
+  await expect.poll(async () => (await device.session())?.title, { timeout: 80_000 }).toBe('Gig Three');
+  await new Promise((r) => setTimeout(r, 2500));
+  expect(await device.breaks()).toEqual([]);
+  expect(await device.shell('logcat -d -s EnginePlayer')).not.toMatch(/(CROSSFADE|BEAT_MATCHED) from/);
 });

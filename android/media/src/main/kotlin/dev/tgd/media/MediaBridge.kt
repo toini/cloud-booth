@@ -332,6 +332,20 @@ class MediaBridge(private val activity: Activity) {
         }
     }
 
+    /** Where the playing file stops (`{"id","endMs"}`, null for its own end), as when a preview set starts or ends. */
+    fun setEnd(request: String): String = guard {
+        val o = JSONObject(request)
+        val id = BrowseTree.FILE_PREFIX + o.optString("id")
+        command {
+            val item = it.currentMediaItem?.takeIf { playing -> playing.mediaId == id } ?: return@command
+            val extras = Bundle(item.mediaMetadata.extras ?: Bundle.EMPTY)
+            extras.remove(BrowseTree.EXTRA_END_MS)
+            if (!o.isNull("endMs")) extras.putLong(BrowseTree.EXTRA_END_MS, o.getLong("endMs"))
+            val metadata = item.mediaMetadata.buildUpon().setExtras(extras).build()
+            it.replaceMediaItem(it.currentMediaItemIndex, item.buildUpon().setMediaMetadata(metadata).build())
+        }
+    }
+
     /** Opens an http(s) page (a store's) in the system's browser. */
     fun openUrl(url: String): String = guard {
         if (!url.startsWith("https://") && !url.startsWith("http://")) return@guard "error: not a web address"
@@ -431,6 +445,16 @@ class MediaBridge(private val activity: Activity) {
         "ok"
     }
 
+    /** What the player needs to know of a queued file: when it plays, which part of it, and how it is mixed. */
+    private fun extrasOf(item: JSONObject) = Bundle().apply {
+        putBoolean(BrowseTree.EXTRA_WAITS, item.optBoolean("waits"))
+        putBoolean(BrowseTree.EXTRA_MIX, item.optBoolean("mix"))
+        if (!item.isNull("bpm")) putDouble(BrowseTree.EXTRA_BPM, item.getDouble("bpm"))
+        if (!item.isNull("gridMs")) putDouble(BrowseTree.EXTRA_GRID_MS, item.getDouble("gridMs"))
+        if (!item.isNull("startMs")) putLong(BrowseTree.EXTRA_START_MS, item.getLong("startMs"))
+        if (!item.isNull("endMs")) putLong(BrowseTree.EXTRA_END_MS, item.getLong("endMs"))
+    }
+
     private fun fileItems(array: JSONArray?): List<MediaItem> {
         if (array == null) return emptyList()
         return (0 until array.length()).mapNotNull { i ->
@@ -450,7 +474,7 @@ class MediaBridge(private val activity: Activity) {
                         .setDisplayTitle(title)
                         .setArtist(artist)
                         .setSubtitle(artist)
-                        .setExtras(Bundle().apply { putBoolean(BrowseTree.EXTRA_WAITS, item.optBoolean("waits")) })
+                        .setExtras(extrasOf(item))
                         .build(),
                 )
                 .build()

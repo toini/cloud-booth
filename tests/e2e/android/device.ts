@@ -157,7 +157,7 @@ export class Device {
       const values = /^\s*\d\d-\d\d \d\d:\d\d:\d\d\.\d+:(.*)$/.exec(line)?.[1];
       if (values === undefined) break;
       // Silence is written as -inf or left out; brackets and sums mark the signal's edges.
-      for (const v of values.matchAll(/-?\d+\.\d+/g)) power.push(Number(v[0]));
+      for (const v of values.replace(/sum\(.*/, '').matchAll(/-(?:inf|\d+\.\d+)/g)) power.push(v[0] === '-inf' ? -Infinity : Number(v[0]));
     }
     return { frames: parseInt(frames[1], 16), power };
   }
