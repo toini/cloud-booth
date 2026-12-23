@@ -15,6 +15,7 @@
 //   POST expire-token?index=  that token is refused from now on, as an hour-old one is
 //   POST fail?status=   every Drive answer is this error
 //   POST discover-collection  collection.nml is discover-collection.nml, the web's Discover fixture
+//   POST edit-collection  Traktor saved collection.nml again: a newer date, and "Psytech 2024" has " (edited)" after its name
 //   POST large-library  6,054 audio files and 6,238 folders, and answers as slow as Drive's for a library that size
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -45,6 +46,8 @@ const COLLECTIONS = [
   { id: 'nml-v441', parents: ['folder-tk-441'], modifiedTime: '2026-07-27T10:00:00.000Z' },
   { id: 'nml-v40', parents: ['folder-tk-40'], modifiedTime: '2025-06-01T10:00:00.000Z' },
 ].map((c) => ({ ...c, name: 'collection.nml', mimeType: 'application/xml' }));
+const live = COLLECTIONS.find((c) => c.id === 'nml-v441');
+const LIVE_DATE = live.modifiedTime;
 // drive-mock.ts's DRIVE_FILES.
 const AUDIO = [
   ['drive-alpha-sets', 'alpha.wav', 'audio/wav', 'folder-sets'],
@@ -191,6 +194,7 @@ createServer((req, res) => {
     failStatus = 0;
     expiredToken = null;
     nml = NML;
+    live.modifiedTime = LIVE_DATE;
     appData.clear();
     return json(res, 200, {});
   }
@@ -209,6 +213,11 @@ createServer((req, res) => {
   }
   if (path === '/__control/discover-collection') {
     nml = nmlFixture('discover-collection.nml');
+    return json(res, 200, {});
+  }
+  if (path === '/__control/edit-collection') {
+    nml = Buffer.from(NML.toString('utf8').replaceAll('NAME="Psytech 2024"', 'NAME="Psytech 2024 (edited)"'));
+    live.modifiedTime = '2026-08-01T10:00:00.000Z';
     return json(res, 200, {});
   }
   if (path === '/__control/large-library') {

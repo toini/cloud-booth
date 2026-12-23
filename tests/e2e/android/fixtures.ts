@@ -128,11 +128,12 @@ export async function expectAudible(device: Device): Promise<void> {
 export async function expectSilent(device: Device): Promise<void> {
   // Buffering is not silence: after a seek the track plays on.
   await expect.poll(async () => (await device.session())?.state ?? 'NONE').not.toMatch(/PLAYING|BUFFERING/);
-  const before = await device.session();
+  const [before, heard] = [await device.session(), await device.output()];
   await new Promise((r) => setTimeout(r, 1500));
   const [after, output] = [await device.session(), await device.output()];
   expect(after?.positionMs).toBe(before?.positionMs);
-  expect(output, 'an audio track is still active').toBeNull();
+  // Android 13 can keep a paused track in its list of active ones: what counts is that it takes no more sound.
+  if (output) expect(output.frames, 'the audio output still takes sound').toBe(heard?.frames);
 }
 
 /** The table row of a track, by its title. */
@@ -164,6 +165,8 @@ export const drive = {
   /** Which of the two tokens the app used last, and the end of one of them. */
   tokenInUse: async () => ((await (await fetch(drive.url('token'))).json()) as { index: number }).index,
   expireToken: async (index: number) => void (await fetch(drive.url(`expire-token?index=${index}`), { method: 'POST' })),
+  /** Traktor saved the collection again, with "Psytech 2024" renamed. */
+  editCollection: async () => void (await fetch(drive.url('edit-collection'), { method: 'POST' })),
   largeLibrary: async () => void (await fetch(drive.url('large-library'), { method: 'POST' })),
   discoverCollection: async () => void (await fetch(drive.url('discover-collection'), { method: 'POST' })),
   bytesOf: async (id: string) => {

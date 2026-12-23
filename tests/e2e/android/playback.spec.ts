@@ -127,3 +127,19 @@ test('jumping an hour ahead in a two-hour MP3 does not download what it skips', 
   // Half of the file is 29 MB; a minute of audio around the new place is 0.5 MB.
   expect(await drive.bytesOf('drive-z11-3')).toBeLessThan(10_000_000);
 });
+
+test('the waveform shows Traktor\'s cues and loops, and what a preview plays', async ({ app }) => {
+  // Drawn in Rust (waveform_native.rs), so the shapes are known by their colours.
+  const drawn = (fill: string) => app.locator(`.waveform-canvas rect[fill="${fill}"]`);
+  await openPlaylist(app, 'Gig Prep');
+  await play(app, 'Gig One');
+  await expect(drawn('rgba(76,175,80,0.3)'), 'loops').toHaveCount(2);
+  await expect(drawn('#4caf50'), 'cues').toHaveCount(1);
+  await expect(drawn('#ffb300'), 'load cues').toHaveCount(1);
+  await expect(drawn('rgba(255,255,255,0.08)'), 'the preview range').toHaveCount(0);
+
+  await app.locator('[data-preview-set]').click();
+  await row(app, 'Gas Chamber').locator('.play-button').click();
+  await expect(app.locator('[data-preview-range]')).toHaveAttribute('data-start', '120');
+  await expect(drawn('rgba(255,255,255,0.08)'), 'the preview range').toHaveCount(1);
+});
