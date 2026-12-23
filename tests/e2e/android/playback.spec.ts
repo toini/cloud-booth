@@ -38,6 +38,22 @@ test('Next on a headset or the lock screen goes to the next track, without Conti
   await expectAudible(device);
 });
 
+test('a track reached with Next outside the app comes back under its own name', async ({ app, device }) => {
+  await openPlaylist(app, 'Psytech 2024');
+  await play(app, 'Alpha Drift');
+  // By then the page has told the service which track comes next.
+  await expectPosition(device, 2, 60);
+  await device.mediaKey('next');
+  await expect(app.locator('.player-title')).toContainText('Beta Pulse');
+  await expectPosition(device, 2, 60);
+  await app.locator('.player-toggle').click();
+  await expect(app.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play');
+  await device.detach();
+  await device.shell(`am force-stop ${APP}`);
+  const page = await device.launch();
+  await expect(page.locator('.player-title')).toContainText('Beta Pulse');
+});
+
 test('without Continuous the music stops at the end of the track', async ({ app, device }) => {
   await openPlaylist(app, 'Psytech 2024');
   await play(app, 'Alpha Drift');

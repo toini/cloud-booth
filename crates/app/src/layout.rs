@@ -63,6 +63,8 @@ pub fn MainLayout(children: Element) -> Element {
         }
     });
 
+    #[cfg(not(target_arch = "wasm32"))]
+    use_effect(move || crate::platform::native::drawer_opened(drawer_open()));
     use_effect(move || {
         if focus_sidebar() {
             focus_sidebar.set(false);
