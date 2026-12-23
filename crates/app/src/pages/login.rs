@@ -8,7 +8,7 @@ use crate::services::auth;
 
 #[component]
 pub fn Login() -> Element {
-    use_hook(|| browser::set_title("Sign in · Traktor"));
+    use_hook(|| browser::set_title("Sign in · Cloud Booth"));
     let mut busy = use_signal(|| false);
     let mut failed = use_signal(|| false);
     let expired = router::query("expired").is_some_and(|v| !v.is_empty());
@@ -33,7 +33,7 @@ pub fn Login() -> Element {
         div { class: "login-shell",
             div { class: "login-card",
                 div { class: "login-brand",
-                    span { class: "login-logo", "TRAKTOR" }
+                    span { class: "login-logo", "CLOUD BOOTH" }
                     span { class: "login-sub", "Google Drive" }
                 }
                 p { class: "login-lead", "Stream your Traktor collection straight from Drive." }

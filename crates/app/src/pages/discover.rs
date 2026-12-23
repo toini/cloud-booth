@@ -136,7 +136,7 @@ pub fn Discover(genre: String, tab: Option<String>) -> Element {
     {
         let g = genre.clone();
         use_effect(use_reactive!(|g| browser::set_title(&format!(
-            "Discover {g} · Traktor"
+            "Discover {g} · Cloud Booth"
         ))));
     }
     notify::watch_discover();

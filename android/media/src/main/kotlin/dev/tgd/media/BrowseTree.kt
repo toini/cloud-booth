@@ -37,7 +37,7 @@ object BrowseTree {
     /** On an item the player stops before: Next goes to it, the end of the one before it does not (Continuous off). */
     const val EXTRA_WAITS = "dev.tgd.waits"
 
-    fun root(): MediaItem = folder(ROOT, "Traktor", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+    fun root(): MediaItem = folder(ROOT, "Cloud Booth", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
 
     private fun categories() = listOf(
         folder(SETS, "Sets", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
