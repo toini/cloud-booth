@@ -82,12 +82,13 @@ Built:
 - **D-pad order** is spatial (`nav.js`): arrows move to the nearest item in that direction, so the sidebar, the list and
   the player's buttons form one grid. Hidden items (the closed sidebar's) don't count, Left and Right don't jump to another
   row far above or below, and a button that was disabled while it worked keeps its place. Entering a list focuses its playing row, else its first row.
+  The open drawer keeps the focus until Back, « or a pick closes it.
   Down from the last row enters the player bar at play/pause, and Up from the first row reaches the buttons above the list.
 - **Focus stays put after play.** Focus that moves with no key press or tap within 600 ms goes back to the item the
   user was on. On the Bravia, focus landed on the player's Previous button after play. The suspected cause is the
   WebView taking focus back when playback starts; it did not reproduce on the emulator, so the guard is still to be
   confirmed on the Bravia.
-- **Back** goes to the previous page, and leaves the app from the first one.
+- **Back** closes the open drawer, else goes to the previous page, and leaves the app from the first one.
 
 **Proposed: lean-back Now Playing.** A full-screen view after a few seconds of no input while playing, and on the
 remote's Down from the player bar:
