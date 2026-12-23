@@ -118,6 +118,7 @@ dependencies = [
  "manganis",
  "regex",
  "reqwest",
+ "rustix",
  "serde",
  "serde_json",
  "tgd-core",

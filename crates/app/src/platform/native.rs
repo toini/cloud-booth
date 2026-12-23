@@ -439,6 +439,7 @@ pub async fn fetch(
     url: &str,
     token: Option<&str>,
     body: Option<(&str, &str)>,
+    header: Option<(&str, &str)>,
 ) -> Result<(u16, String, Vec<u8>), String> {
     let client = client().ok_or_else(|| "no HTTP client".to_owned())?;
     let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
@@ -450,6 +451,9 @@ pub async fn fetch(
         request = request
             .header(reqwest::header::CONTENT_TYPE, content_type)
             .body(text.to_owned());
+    }
+    if let Some((name, value)) = header {
+        request = request.header(name, value);
     }
     // Never the URL in the message: a Drive URL can carry a file id, and errors are shown.
     let response = request.send().await.map_err(describe)?;

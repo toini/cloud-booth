@@ -21,6 +21,8 @@ pub struct Revisions {
     pub discover: Signal<u64>,
     /// `CrateService.Changed`: its own progress, plus every Discover change.
     pub crates: Signal<u64>,
+    /// The Spotify connection, its lists or a sign-in in progress changed.
+    pub spotify: Signal<u64>,
 }
 
 thread_local! {
@@ -130,6 +132,17 @@ pub fn discover_changed() {
 /// A crate lookup's progress changed.
 pub fn crates_changed() {
     bump(|r| r.crates);
+}
+
+pub fn spotify_changed() {
+    bump(|r| r.spotify);
+}
+
+/// Subscribes the calling component (or memo) to Spotify.
+pub fn watch_spotify() {
+    if let Some(r) = revisions() {
+        let _ = (r.spotify)();
+    }
 }
 
 /// Subscribes the calling component (or memo) to Discover.

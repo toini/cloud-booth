@@ -28,3 +28,4 @@ pub mod remote;
 pub mod remote_bridge;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod sampled_peaks;
+pub mod spotify;

@@ -10,7 +10,8 @@ Every route the server serves, with its guard. The Rust server (`crates/server`)
 
 **Development-only seams** (the server refuses to start with them anywhere else): `RemoteAuth:FakeUsers`,
 `GoogleOAuth:TokenEndpoint`/`RevokeEndpoint`, and `Drive:FilesEndpoint`, which points the media relays at a fake Drive
-(`tests/e2e/fake-drive.mjs`, used by the Android emulator run).
+(`tests/e2e/fake-drive.mjs`, used by the Android emulator run), and `Spotify:AuthorizeEndpoint`/`TokenEndpoint`/`ApiBase`
+(`tests/e2e/fake-spotify.mjs`).
 
 **Middleware:** forwarded headers (Cloud Run), static files, a 30/min per-IP rate limit (`AuthSession:RateLimitPerMinute`, rightmost `X-Forwarded-For`) on every `/api/auth/*` route except `config`, and fallback to `index.html` with `Cache-Control: no-cache`. *(Rust server)* A file dx named after its content hash (`*-dxh<hex>.*`, the wasm, JS and CSS bundles) is served with `Cache-Control: public, max-age=31536000, immutable`; `index.html` keeps `no-cache`, and the unhashed JS glue (`player.js`, `auth.js`, …) gets no `Cache-Control`, so it is revalidated.
 
@@ -39,7 +40,23 @@ Every route the server serves, with its guard. The Rust server (`crates/server`)
 | `GET /api/discover/bandcamp/release?url` | Bearer, identified | One release's tracks |
 | `GET /api/discover/discogs/lookup?artist&title&release` | Bearer, identified | Discogs search and ranking (optional `Discogs token=`) |
 | `GET /api/discover/soundcloud/find?url\|artist&title&uploader` | Bearer, identified | SoundCloud oEmbed |
+| `GET /api/spotify/config` | none | `{available: bool}`: true when `Spotify:ClientId`, `ClientSecret` and `RedirectUri` are configured. Every other Spotify route answers `503 spotify_unavailable` without them |
+| `GET /api/spotify/status` | Bearer, identified | `{connected, expires_at}` for this browser's or device's Spotify session. Asks Spotify nothing |
+| `POST /api/spotify/connect` | *spotify origin*; Bearer, identified; rate limit | Starts a sign-in (10 minutes, in memory, at most 32, else `503 busy`). Returns `{authorize_url, poll_secret, code, expires_in, interval}`; `code` is the six-digit number the confirmation page shows. A browser also gets the `tgd_spotify_link` cookie |
+| `GET /api/spotify/callback?state&code\|error` | the `state` of a sign-in in progress; rate limit | Spotify's redirect, answered with an HTML page. The browser that started the sign-in finishes it at once; any other gets a page with the six-digit number and a form |
+| `POST /api/spotify/approve` | `Origin` naming this host, rate limit | That form. Exchanges the code and finishes the sign-in |
+| `POST /api/spotify/collect` | *spotify origin*; Bearer, identified | Body `{poll_secret}`. `{status: "pending" \| "connected" \| "failed", reason?, session?}`, `reason` one of `denied`, `exchange_failed`, `expired`. A browser gets its session as the `tgd_spotify` cookie, the Android app in `session` |
+| `POST /api/spotify/disconnect` | *spotify origin*; Bearer, identified | Deletes the cookie and forgets the access token. `204` |
+| `GET /api/spotify/playlists?offset` | Bearer, identified; a Spotify session | `{page: {items, total, next}, session?}`, 50 at a time. `session` replaces the app's when Spotify replaced its refresh token (a browser gets the cookie again) |
+| `POST /api/spotify/playlist?offset` | same, and *spotify origin* | Body `{id}`: one playlist's tracks, 100 at a time. The id is in the body so that no request log holds it |
+| `GET /api/spotify/liked?offset` | same | Liked tracks, 50 at a time |
 | `GET\|HEAD /api/proxy/discover/bandcamp/{trackId}?release&probe` | same-site, `drive_token` cookie or Bearer, identified | A 302 to Bandcamp's stream CDN; with `probe=1`, a 200. With Bearer (the Android app), a 200 with the CDN address as `{"url"}`, `no-store` |
+
+**Spotify** ([ADR 20261222-46](../decisions/20261222-46-spotify-playlists.md)). *Spotify origin*: an `Origin`, when there is one, must name our
+host; the Android app sends none. The Spotify session is Spotify's refresh token sealed for one Google account, valid 180 days from the
+sign-in: the `tgd_spotify` cookie (HttpOnly, Secure, SameSite=Strict, path `/api/spotify`), or the app's `X-Spotify-Session` header.
+Answers are `no-store`, and nothing Spotify sends is kept or logged. The list routes refuse with `{error, retry_after?}`: `409 not_connected`
+or `reconnect` (the grant ended), `403 spotify_forbidden`, `404 not_found`, `429 quota` or `rate_limited`, `502 upstream`.
 
 The Discogs and SoundCloud rows are served from `Discover/CrateEndpoints.cs`, the rest of `/api/discover/*` from `DiscoverEndpoints.cs`.
 

@@ -175,7 +175,7 @@ createServer((req, res) => {
   if (path === '/drive/v3/about') {
     return json(res, 200, { user: { permissionId: 'toni', emailAddress: 'toni@example.com' } });
   }
-  // Discover's own files (appDataFolder), kept until this process ends.
+  // Discover's own files (appDataFolder), kept until the next reset.
   if (path.startsWith('/upload/drive/v3/files')) {
     const chunks = [];
     req.on('data', (c) => chunks.push(c));

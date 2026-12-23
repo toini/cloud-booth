@@ -16,6 +16,12 @@ pub fn encode(bytes: &[u8]) -> String {
     ENGINE.encode(bytes)
 }
 
+/// Standard base64 with padding, for a Basic `Authorization` header.
+#[must_use]
+pub fn standard(bytes: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
 /// `None` for anything that is not base64url (C#'s `FormatException`).
 #[must_use]
 pub fn decode(s: &str) -> Option<Vec<u8>> {
