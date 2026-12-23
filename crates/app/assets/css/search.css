@@ -1,0 +1,127 @@
+/* The header's way to the search, drawn as a box, and the search page (pages/search.rs). */
+
+.top-row[b-layout] a.search-link {
+    flex: 0 1 17rem;
+    min-width: 2.25rem;
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0 0.6rem 0 0.75rem;
+    padding: 0 0.6rem;
+    overflow: hidden;
+    border: 1px solid var(--cb-line-strong);
+    border-radius: 4px;
+    background: var(--cb-deep);
+    color: var(--cb-muted);
+    font-size: 13px;
+    font-weight: 400;
+}
+
+.top-row[b-layout] a.search-link:hover,
+.top-row[b-layout] a.search-link.active {
+    border-color: var(--cb-accent);
+    color: var(--cb-text-soft);
+    text-shadow: none;
+}
+
+.search-link svg { flex: 0 0 auto; width: 18px; height: 18px; fill: currentColor; }
+.search-link-label { overflow: hidden; text-overflow: ellipsis; }
+
+/* A phone's header is full: the box gets a row of its own, except on the search page, which has the real one. */
+@media (max-width: 640.98px) {
+    /* `main`: main-layout.css comes later, with a fixed height. */
+    main .top-row[b-layout] {
+        flex-wrap: wrap;
+        height: auto;
+        min-height: 3.5rem;
+        padding-top: 0.55rem;
+        padding-bottom: 0.55rem;
+        row-gap: 0.55rem;
+    }
+
+    main .top-row[b-layout] a.search-link {
+        order: 1;
+        flex: 1 0 100%;
+        height: 40px;
+        margin: 0;
+        font-size: 15px;
+    }
+
+    main .top-row[b-layout] a.search-link.active { display: none; }
+}
+
+.search-page { max-width: 60rem; padding: 1rem 0 2rem; }
+
+.search-input {
+    width: 100%;
+    height: 48px;
+    padding: 0 1rem;
+    border: 1px solid var(--cb-line-strong);
+    border-radius: 6px;
+    background: var(--cb-deep);
+    color: var(--cb-text);
+    /* Under 16px, iOS zooms the page in on focus. */
+    font-size: 17px;
+}
+
+.search-input:focus { outline: none; border-color: var(--cb-accent); }
+.search-input::placeholder { color: var(--cb-muted); }
+
+/* A TV's keyboard, or a phone's on its side, leaves half a screen: the box, not the player, while typing. */
+@media (max-height: 340px) {
+    body:has(.search-input:focus) .player-bar { display: none; }
+}
+
+.search-status { margin: 0.75rem 0; color: var(--cb-muted); font-size: 14px; }
+.search-heading { margin: 1.25rem 0 0.25rem; color: var(--cb-text-soft); font-size: 14px; font-weight: 600; }
+
+.search-list { margin: 0; padding: 0; list-style: none; }
+.search-list li { border-bottom: 1px solid var(--cb-line); }
+
+.search-track, .search-playlist-link {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 52px;
+    padding: 0.35rem 0.5rem;
+}
+
+.search-playlist-link { color: inherit; text-decoration: none; }
+.search-playlist-link:hover { background: var(--cb-deep-3); color: inherit; }
+.search-playlist-link:focus-visible { outline: 2px solid var(--cb-accent); outline-offset: -2px; }
+
+.search-track .play-button { flex: 0 0 auto; width: 38px; height: 38px; }
+.search-track .missing-marker, .search-icon { flex: 0 0 38px; text-align: center; }
+.search-icon { color: var(--cb-accent); }
+
+.search-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.search-title, .search-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-title { color: var(--cb-text); }
+.search-detail { color: var(--cb-muted); font-size: 0.85em; }
+.search-track.currently-playing { box-shadow: inset 3px 0 0 var(--cb-playing); }
+.search-track.currently-playing .search-title { color: var(--cb-playing); }
+
+.search-facts {
+    flex: 0 0 auto;
+    display: flex;
+    gap: 0.9rem;
+    color: var(--cb-text-2);
+    font-size: 0.85em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.search-stars { color: #ff6600; } /* Traktor's rating orange, as in the playlist table */
+.search-more { margin-top: 0.75rem; }
+
+.search-hints { margin-top: 1rem; color: var(--cb-text-2); }
+.search-hints dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.4rem 1rem; }
+.search-hints dt, .search-hints dd { margin: 0; font-weight: 400; }
+.search-hints code { color: var(--cb-accent-soft); }
+
+@media (max-width: 640.98px) {
+    /* The title gets the width: tempo and key stay, stacked. */
+    .search-facts { flex-direction: column; gap: 0; align-items: flex-end; }
+    .search-stars, .search-length { display: none; }
+}
