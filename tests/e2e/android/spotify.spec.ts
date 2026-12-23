@@ -18,7 +18,12 @@ async function open(page: Page, name: string): Promise<void> {
 /** The system browser took over; back to the app, which kept running. */
 async function returnFromBrowser(device: Device): Promise<void> {
   await expect.poll(() => device.inFront(), 'a browser opened').toBe(false);
-  await device.launch();
+  // On a fresh emulator Chrome opens its first-run screen a moment later, over an app that came back too soon.
+  await expect(async () => {
+    if (!(await device.inFront())) await device.launch();
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(await device.inFront(), 'the app stays in front').toBe(true);
+  }).toPass({ timeout: 60_000 });
 }
 
 test('connects through a browser, lists, survives a restart, stores nothing, disconnects', async ({ app, device }) => {
