@@ -53,7 +53,8 @@ its sign-in screen. Google sign-in only works on
 origins authorized for the OAuth client (GCP project `gdrive-toni-268419`), so test sign-in on the main URL after the move.
 
 Then move traffic, and keep the previous revision's name for rollback. The first command is the test gate: it waits for the
-suite's run of that commit on `master`, and traffic moves only if it passed. A rollback needs no gate.
+suite's run of that commit on `master`, and traffic moves only if it passed. A rollback needs no gate. If GitHub started no run for the commit, start one with
+`gh workflow run rust.yml --ref master`, which tests the newest commit of `master`; an older one can't get a run any more.
 
 ```bash
 scripts/require-suite.sh $TAG && \
