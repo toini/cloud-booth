@@ -24,6 +24,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read # the test gate reads the suite's result
   id-token: write
 
 env:
@@ -98,11 +99,29 @@ jobs:
           path: target/android/
           retention-days: 30
 
+      # The suite tests the debug build of this commit: the signed one refuses the development sign-in.
+      - name: The suite passed on this commit
+        if: (github.event_name == 'push' && vars.PLAY_UPLOAD == 'true') || (github.event_name == 'workflow_dispatch' && inputs.upload)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/require-suite.sh "$GITHUB_SHA" 40
+
+      # The first token may have run out during the build and the wait.
+      - id: play
+        name: A fresh token for Play
+        if: (github.event_name == 'push' && vars.PLAY_UPLOAD == 'true') || (github.event_name == 'workflow_dispatch' && inputs.upload)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.RELEASE_SA }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+
       - name: Upload to Play
         # Pushes upload only once the Play apps exist: the repository variable PLAY_UPLOAD is "true".
         if: (github.event_name == 'push' && vars.PLAY_UPLOAD == 'true') || (github.event_name == 'workflow_dispatch' && inputs.upload)
         env:
-          PLAY_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
+          PLAY_ACCESS_TOKEN: ${{ steps.play.outputs.access_token }}
         run: |
           name="$(git rev-list --count HEAD) ($(git rev-parse --short HEAD))"
           scripts/play-upload.sh io.github.toini.cloudbooth target/android/cloud-booth-release.aab "$TRACK_APP" "$name"

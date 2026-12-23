@@ -1159,7 +1159,11 @@ pub async fn cue(file_id: &str, title: Option<String>, is_wav: bool, duration: f
     let (file_id, title, is_wav, duration, position) = match playing {
         // Its row, and whether it is a WAV, come with the playlist's rows.
         Some(p) if p.id != file_id => (p.id, Some(p.title), false, p.duration, p.position),
-        Some(p) => (p.id, title, is_wav, p.duration, p.position),
+        // The saved title can be the track before it.
+        Some(p) => {
+            let title = Some(p.title).filter(|t| !t.is_empty()).or(title);
+            (p.id, title, is_wav, p.duration, p.position)
+        }
         None => (file_id.to_owned(), title, is_wav, duration, position),
     };
     let file_id = file_id.as_str();
@@ -1186,6 +1190,11 @@ pub async fn cue(file_id: &str, title: Option<String>, is_wav: bool, duration: f
     auth::sync_proxy_cookie().await;
     if !adopted {
         audio::cue(file_id, &url, position);
+    }
+    // Next outside the app works from here on, once the track's playlist is here. Not on the web, where planning
+    // downloads files: a restored track may never be played.
+    if cfg!(not(target_arch = "wasm32")) {
+        plan_prefetch();
     }
 }
 
@@ -1346,12 +1355,13 @@ fn on_playback_state_changed(state: &str, file_id: Option<String>) {
             "playing" => PlaybackState::Playing,
             // A set that just finished is exactly the one you want to scrub back into.
             "paused" | "ended" => PlaybackState::Paused,
+            "skipped" | "skippedBack" | "moved" => PlaybackState::Loading,
             "unauthorized" => PlaybackState::Unauthorized,
             "error" | "blocked" => PlaybackState::Error,
             _ => PlaybackState::Idle,
         };
 
-        if state == "ended" {
+        if matches!(state, "ended" | "skipped" | "skippedBack" | "moved") {
             s.local_time = 0.0;
         } else if state == "idle" {
             s.local_file_id = None;
@@ -1417,6 +1427,21 @@ fn on_playback_state_changed(state: &str, file_id: Option<String>) {
             ),
         ),
         "ended" if preview || continuous => advance(),
+        "skipped" => advance(),
+        "moved" => {
+            with(|s| {
+                s.file = s.queue.iter().find(|f| f.drive_file_id == id).cloned();
+                if let Some(f) = &s.file {
+                    s.last_index = index_in(&s.queue, f);
+                }
+                s.title = Some(audio::title());
+                s.current_url = Some(drive_audio::url_for(&id));
+                s.is_wav = false;
+                s.range = None;
+            });
+            plan_prefetch();
+        }
+        "skippedBack" => crate::platform::spawn(previous()),
         _ => {}
     }
 
