@@ -155,11 +155,19 @@ export async function expectMix(device: Device, first: string, second: string, f
 
   const positions: number[] = [];
   let quietest = before;
+  // The level is one value a second on newer Android, which hides a short hole. breaks() sees every 50 ms, but only the last ten
+  // seconds: once in the middle and once at the end.
+  let checkedMiddle = false;
   while ((await played()) < at + 12) { // the mix lasts 8
     positions.push((await device.session())?.positionMs ?? -1);
     quietest = Math.min(quietest, ...(await level()));
+    if (!checkedMiddle && (await played()) > at + 6) {
+      checkedMiddle = true;
+      expect(await device.breaks(), 'holes in the first half of the mix').toEqual([]);
+    }
     await new Promise((r) => setTimeout(r, 500));
   }
+  expect(await device.breaks(), 'holes in the second half of the mix').toEqual([]);
   expect(quietest - before, 'how far the level drops in the mix, in dB').toBeGreaterThan(-3);
   expect(positions, 'the position only grows').toEqual([...positions].sort((a, b) => a - b));
   expect(positions[0] / 1000, 'where the second track came in').toBeGreaterThanOrEqual(from);
