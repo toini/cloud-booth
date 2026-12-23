@@ -82,12 +82,13 @@ Built:
 - **D-pad order** is spatial (`nav.js`): arrows move to the nearest item in that direction, so the sidebar, the list and
   the player's buttons form one grid. Hidden items (the closed sidebar's) don't count, Left and Right don't jump to another
   row far above or below, and a button that was disabled while it worked keeps its place. Entering a list focuses its playing row, else its first row.
+  The open drawer keeps the focus until Back, « or a pick closes it.
   Down from the last row enters the player bar at play/pause, and Up from the first row reaches the buttons above the list.
 - **Focus stays put after play.** Focus that moves with no key press or tap within 600 ms goes back to the item the
   user was on. On the Bravia, focus landed on the player's Previous button after play. The suspected cause is the
   WebView taking focus back when playback starts; it did not reproduce on the emulator, so the guard is still to be
   confirmed on the Bravia.
-- **Back** goes to the previous page, and leaves the app from the first one.
+- **Back** closes the open drawer, else goes to the previous page, and leaves the app from the first one.
 
 **Proposed: lean-back Now Playing.** A full-screen view after a few seconds of no input while playing, and on the
 remote's Down from the player bar:
@@ -128,7 +129,8 @@ Cost: a new view and a seekable progress bar.
 
 ## Web app on these devices
 
-- **Phone (below 641px).** The top bar shows the wordmark alone, so "TRAKTOR" is not cut to "TRAK…".
+- **Top bar.** "CLOUD BOOTH" is never cut short. Below 880px (a phone, a tablet in portrait) it stands alone, without
+  "Music Collection".
 - **Playlist table.** The title gets about 2.5 times the width of each other text column, and the table's minimum width
   follows the columns shown (`table_style` in `playlist.rs`), so hiding columns makes it fit a narrow screen; below that
   width it scrolls sideways inside its box. A dragged width wins. The expand column is there only when a row can expand.
@@ -174,4 +176,5 @@ An adaptive icon, `android/media/src/main/res/mipmap-anydpi-v26/cb_launcher.xml`
 under "Your apps"): a graphite record with a Traktor-blue label, a small cloud cut into the label and an orange tonearm, on `#151515`
 (the `traktor` scheme's colours; no cloud silhouette, which reads as SoundCloud's mark), drawn on the 108dp grid inside the 66dp safe zone,
 with a monochrome layer for themed icons. It has its own name because the generated app's `ic_launcher` would win over a library's.
-The TV banner (`tv_banner.png`) is unchanged.
+The TV banner (`tv_banner.png`, 320x180) shows the same record and colours next to the name; it is rendered from
+[`tv-banner.svg`](tv-banner.svg).

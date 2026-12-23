@@ -120,7 +120,8 @@ main > article[b-layout] {
     outline-offset: 1px;
 }
 
-.link-button[b-layout] {
+/* A button that reads as text, on any page: no [b-layout], which only the layout's own elements carry. */
+.link-button {
     background: none;
     border: none;
     padding: 0;
@@ -131,7 +132,7 @@ main > article[b-layout] {
     white-space: nowrap;
 }
 
-.link-button:hover[b-layout] {
+.link-button:hover {
     color: var(--cb-accent-hover);
 }
 
@@ -169,6 +170,7 @@ main > article[b-layout] {
 /* The top bar's own wordmark stands in for the sidebar's while that is hidden. */
 .top-row-brand .top-brand-logo[b-layout] {
     display: none;
+    flex-shrink: 0;
     margin: 0;
     color: var(--cb-accent);
     font-size: 15px;
@@ -208,8 +210,10 @@ main > article[b-layout] {
     .top-row[b-layout] a, .top-row[b-layout] .btn-link {
         margin-left: 0;
     }
+}
 
-    /* A phone: the wordmark alone, so "TRAKTOR" is not cut to "TRAK…" next to the remote and cast buttons. */
+/* A phone, or a tablet in portrait: the wordmark alone, next to the search box, the remote and cast buttons. */
+@media (max-width: 879.98px) {
     .brand-text[b-layout] {
         display: none;
     }

@@ -1,10 +1,10 @@
 // The DJ engine's decode worker (ADR 20261220-83 §4). It opens each track
 // with the Rust decoder (WebDecoder, in WASM) over the stream proxy, read with
-// synchronous range requests, or over the prefetched Blob, and posts decoded
-// frames straight to the audio worklet through a MessageChannel, as fast as the
+// synchronous range requests, or over the prefetched Blob (from the start, or
+// from the moment its download completes), and posts decoded frames straight to the audio worklet through a MessageChannel, as fast as the
 // engine asks for them.
 //
-// From the page:     init {module, port} · open {id, url, blob} · close {id} · retry {id}
+// From the page:     init {module, port} · open {id, url, blob} · blob {id, blob} · close {id} · retry {id}
 // To the page:       opened {id, rate, duration, ms, requests} · failed {id, status, message}
 //                    · net {id, state}   ('' | 'reconnecting')
 // From the worklet:  start {id, gen, at} · wants {id, gen, n, got} · drop {id}
@@ -27,20 +27,28 @@ self.onmessage = (e) => {
             break;
         case 'open': open(m); break;
         case 'close': close(m.id); break;
+        case 'blob': useBlob(m); break;
         case 'retry': {
             const t = tracks.get(m.id);
-            if (t) { t.waitingAuth = false; reopen(m.id, t); }
+            if (t && !t.dec) { t.waitingAuth = false; reopen(m.id, t); }
             break;
         }
     }
 };
 
-function decoderFor(t) {
-    // The prefetched copy needs no network; a Blob that fails falls back to the stream.
-    if (t.blob) {
-        try { return WebDecoder.openBlob(t.blob, null); } catch { t.blob = null; }
-    }
-    return WebDecoder.openUrl(t.url, null);
+// The prefetched copy needs no network; a Blob that cannot be read falls back to the stream.
+const decoderFor = (t) => WebDecoder.openUrl(t.url, t.blob, null);
+
+/** The file has been downloaded: read on from the copy, without the network. */
+function useBlob({ id, blob }) {
+    const t = tracks.get(id);
+    if (!t) return;
+    t.blob = blob;
+    if (t.dec) { t.dec.useBlob(blob); return; }
+    // Waiting for the network, or for a sign-in, to read on: neither matters now.
+    clearTimeout(t.retry?.timer);
+    t.waitingAuth = false;
+    reopen(id, t);
 }
 
 function open({ id, url, blob }) {

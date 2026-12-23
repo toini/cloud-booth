@@ -410,6 +410,14 @@ pub fn nav_back() -> bool {
     })
 }
 
+/// Back closes an open drawer, also on the first page, where it would leave the app.
+pub fn drawer_opened(open: bool) {
+    #[cfg(target_os = "android")]
+    crate::android::bridge::set_back_enabled(open || nav_can_go_back());
+    #[cfg(not(target_os = "android"))]
+    let _ = open;
+}
+
 #[cfg_attr(not(target_os = "android"), allow(dead_code))] // Android calls it (android/mod.rs)
 /// Whether there is an entry to go back to.
 #[must_use]
