@@ -1,3 +1,4 @@
+import { APP } from './device';
 import { drive, expect, expectAudible, expectPosition, expectSilent, openPlaylist, play, row, seekTo, test } from './fixtures';
 
 /** The player on Android: the page's controls against the media service that really plays. */
@@ -44,6 +45,22 @@ test('without Continuous the music stops at the end of the track', async ({ app,
   await seekTo(app, 0.98);
   await expectSilent(device);
   expect((await device.session())?.title).toBe('Alpha Drift');
+});
+
+test('a pause right after a jump keeps the place for the next start', async ({ app, device }) => {
+  await openPlaylist(app, 'Psytech 2024');
+  await play(app, 'Alpha Drift');
+  // The file's own length, not the one Traktor has: the press is a fraction of it.
+  await expect(app.locator('.player-time')).toContainText('/3:00');
+  await seekTo(app, 0.5);
+  await expectPosition(device, 85, 100);
+  await app.locator('.player-toggle').click();
+  await expect(app.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play');
+  await device.detach();
+  await device.shell(`am force-stop ${APP}`);
+  const page = await device.launch();
+  await expect(page.locator('.player-title')).toContainText('Alpha Drift');
+  await expect(page.locator('.player-time')).toContainText(/1:[34]\d\//);
 });
 
 test('Continuous plays the next row when a track ends, also with the screen off', async ({ app, device }) => {

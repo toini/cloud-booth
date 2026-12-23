@@ -70,7 +70,7 @@ How the tests run:
 | Waveform of a compressed file | `gig-preview` | `android/playback` | `android/playback` | `android/playback` | – |
 | Cue markers and preview range on the waveform | `gig-preview` | none | none | none | – |
 | Prefetch: plays on through a network drop | `prefetch` | none | none | none | none |
-| The last track comes back after a restart | `remember` | none | none | none | – |
+| The last track comes back after a restart | `remember` | `android/playback` | `android/playback` | none | – |
 | The player bar stays while browsing | `player` | none | none | none | – |
 
 ## The device's own
