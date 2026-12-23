@@ -62,14 +62,17 @@
     return toggle && visible(toggle) ? toggle : nearestOf(from, dir, (el) => !inPage(el));
   }
 
+  // A found track is a whole row with one small button at its edge: Down from the search box must not pass it by.
+  const box = (el) => (el.closest('.search-track') || el).getBoundingClientRect();
+
   function nearestOf(from, dir, wanted) {
-    const a = from.getBoundingClientRect();
+    const a = box(from);
     const ca = centre(a);
     let best = null;
     let bestScore = Infinity;
     for (const el of document.querySelectorAll(FOCUSABLE)) {
       if (el === from || !wanted(el) || !visible(el)) continue;
-      const b = el.getBoundingClientRect();
+      const b = box(el);
       const cb = centre(b);
       const dx = cb.x - ca.x;
       const dy = cb.y - ca.y;
@@ -109,7 +112,8 @@
     if (!document.querySelector('.tv')) return;
     const active = document.activeElement;
     if (!force && focusable(active) && visible(active)) return;
-    const row = () => firstVisible('main .currently-playing button, main .currently-playing a')
+    const row = () => firstVisible('main .search-input')
+      || firstVisible('main .currently-playing button, main .currently-playing a')
       || firstVisible(within('main article.content tbody'));
     const el = row() || firstVisible(within('main')) || firstVisible(FOCUSABLE);
     if (el) focusQuietly(el);
