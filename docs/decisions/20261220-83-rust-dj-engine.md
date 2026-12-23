@@ -220,6 +220,15 @@ current during a fade, so the app, which had moved on, did not recognise the dec
 - **Turning Continuous off, or leaving gig preview, plans the queue again,** so the engine does not hand over by itself to a track the
   app no longer moves on to.
 
+## Amendment 2026-12-22: a playing track moves to its downloaded copy
+
+A track that starts streaming no longer streams to its end. When its prefetch completes, the page hands the Blob to the decode worker,
+whose reader answers every later read from it (`StreamThenBlob` in `crates/dj-web`). The decoder stays as it is and nothing is
+re-probed, so there is nothing to hear. A track that is reconnecting reads on from the copy at once.
+
+A track opened while there is no network, or while the server fails, goes to `<audio>` for that load only. A file the engine cannot decode
+stays there.
+
 ## Amendment 2026-12-22: seeking in an MP3
 
 An MP3 has no index, so symphonia's exact seek reads every frame on the way: 72 MB to the middle of an hour at 320 kbit/s.

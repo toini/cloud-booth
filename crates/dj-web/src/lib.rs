@@ -18,7 +18,7 @@ use tgd_dj_engine::{
 };
 use wasm_bindgen::prelude::*;
 
-use crate::fetch::{BlobFetch, XhrFetch};
+use crate::fetch::{Local, StreamThenBlob};
 use crate::reader::{BlockReader, Fetch};
 
 /// Bytes per range request. A minute of a 320 kbps MP3 is about 2.4 MB; 512 KB is 13 s of it, or 3 s of WAV.
@@ -29,11 +29,13 @@ const BLOCK: u64 = 512 * 1024;
 pub struct WebDecoder {
     decoder: Decoder,
     requests: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    local: Local,
     scratch: Vec<f32>,
 }
 
 fn open<F: Fetch + Send + Sync + 'static>(
     fetch: F,
+    local: Local,
     extension: Option<String>,
 ) -> Result<WebDecoder, JsError> {
     let reader = BlockReader::open(fetch, BLOCK).map_err(|e| JsError::new(&e.to_string()))?;
@@ -44,25 +46,32 @@ fn open<F: Fetch + Send + Sync + 'static>(
     Ok(WebDecoder {
         decoder,
         requests,
+        local,
         scratch: Vec::new(),
     })
 }
 
 #[wasm_bindgen]
 impl WebDecoder {
-    /// Opens the file behind the stream proxy URL `url`. `extension` (`"mp3"`, ...) is a hint for the probe.
+    /// Opens the file behind the stream proxy URL `url`, or its downloaded copy when `blob` is given. `extension`
+    /// (`"mp3"`, ...) is a hint for the probe.
     #[wasm_bindgen(js_name = openUrl)]
-    pub fn open_url(url: String, extension: Option<String>) -> Result<WebDecoder, JsError> {
-        open(XhrFetch { url }, extension)
-    }
-
-    /// Opens a prefetched file.
-    #[wasm_bindgen(js_name = openBlob)]
-    pub fn open_blob(
-        blob: web_sys::Blob,
+    pub fn open_url(
+        url: String,
+        blob: Option<web_sys::Blob>,
         extension: Option<String>,
     ) -> Result<WebDecoder, JsError> {
-        open(BlobFetch::new(blob), extension)
+        let local = Local::default();
+        if let Some(blob) = blob {
+            local.set(blob);
+        }
+        open(StreamThenBlob::new(url, local.clone()), local, extension)
+    }
+
+    /// The file has been downloaded whole: every read from now on comes from `blob`.
+    #[wasm_bindgen(js_name = useBlob)]
+    pub fn use_blob(&self, blob: web_sys::Blob) {
+        self.local.set(blob);
     }
 
     #[wasm_bindgen(js_name = sampleRate)]
