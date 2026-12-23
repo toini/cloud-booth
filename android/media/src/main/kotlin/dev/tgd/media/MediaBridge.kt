@@ -388,6 +388,8 @@ class MediaBridge(private val activity: Activity) {
      */
     fun state(): String {
         val s = snapshot
+        // Another controller (a headset, the lock screen) may have moved it: read the position again for the next call.
+        if (s.playing) activity.runOnUiThread { controller?.takeIf { it.isDone }?.let { f -> runCatching { capture(f.get()) } } }
         val position = if (s.playing) s.positionMs + (SystemClock.elapsedRealtime() - s.at) else s.positionMs
         return JSONObject()
             .put("connected", s.connected)
@@ -448,6 +450,7 @@ class MediaBridge(private val activity: Activity) {
                         .setDisplayTitle(title)
                         .setArtist(artist)
                         .setSubtitle(artist)
+                        .setExtras(Bundle().apply { putBoolean(BrowseTree.EXTRA_WAITS, item.optBoolean("waits")) })
                         .build(),
                 )
                 .build()
