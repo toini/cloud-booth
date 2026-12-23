@@ -146,19 +146,21 @@ export async function expectMix(device: Device, first: string, second: string, f
   const played = async () => ((await device.output())?.frames ?? 0) / 48_000;
   await expect.poll(title).toBe(first);
   await expect.poll(played, { timeout: 80_000 }).toBeGreaterThan(28);
+  const level = async () => (await device.output())?.power.slice(-10) ?? [-Infinity];
+  const before = Math.min(...(await level())); // depends on the device's volume
   await expect.poll(title, { timeout: 20_000, intervals: [200] }).toBe(second);
   const at = await played();
   expect(at, 'seconds played when the mix began').toBeGreaterThan(31.5);
   expect(at, 'seconds played when the mix began').toBeLessThan(35);
 
   const positions: number[] = [];
-  let quietest = 0;
+  let quietest = before;
   while ((await played()) < at + 12) { // the mix lasts 8
     positions.push((await device.session())?.positionMs ?? -1);
-    quietest = Math.min(quietest, ...((await device.output())?.power.slice(-60) ?? [-Infinity]));
+    quietest = Math.min(quietest, ...(await level()));
     await new Promise((r) => setTimeout(r, 500));
   }
-  expect(quietest, 'the quietest moment of the mix, in dB').toBeGreaterThan(-24);
+  expect(quietest - before, 'how far the level drops in the mix, in dB').toBeGreaterThan(-3);
   expect(positions, 'the position only grows').toEqual([...positions].sort((a, b) => a - b));
   expect(positions[0] / 1000, 'where the second track came in').toBeGreaterThanOrEqual(from);
   expect(positions[0] / 1000, 'where the second track came in').toBeLessThan(from + 3);
