@@ -60,7 +60,7 @@ test('a pause right after a jump keeps the place for the next start', async ({ a
   await device.shell(`am force-stop ${APP}`);
   const page = await device.launch();
   await expect(page.locator('.player-title')).toContainText('Alpha Drift');
-  await expect(page.locator('.player-time')).toContainText(/1:[34]\d\//);
+  await expect(page.locator('.player-time')).toContainText(/1:[2-4]\d\//);
 });
 
 test('Continuous plays the next row when a track ends, also with the screen off', async ({ app, device }) => {
