@@ -226,6 +226,9 @@ A track that starts streaming no longer streams to its end. When its prefetch co
 whose reader answers every later read from it (`StreamThenBlob` in `crates/dj-web`). The decoder stays as it is and nothing is
 re-probed, so there is nothing to hear. A track that is reconnecting reads on from the copy at once.
 
+A track opened while there is no network, or while the server fails, goes to `<audio>` for that load only. A file the engine cannot decode
+stays there.
+
 ## Amendment 2026-12-22: a hidden page hands over to `<audio>`
 
 - **A silent carrier.** While the engine plays, the page's `<audio>` element loops ten seconds of silence. It holds the media keys and the
@@ -239,9 +242,6 @@ re-probed, so there is nothing to hear. A track that is reconnecting reads on fr
 - **Checked in desktop WebKit** (Playwright's, all the engine specs), which also settles the open question of passing the compiled WASM
   module to a worklet there. **Not checked on an iPhone:** when iOS suspends the context, and whether it lets the element start from a
   hidden page, need a real device before the engine becomes the default.
-
-A track opened while there is no network, or while the server fails, goes to `<audio>` for that load only. A file the engine cannot decode
-stays there.
 
 ## Amendment 2026-12-22: seeking in an MP3
 
