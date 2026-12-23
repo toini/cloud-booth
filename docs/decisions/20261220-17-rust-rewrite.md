@@ -155,6 +155,9 @@ build taught us, beyond the spike:
   session commands, which only the app's own uid may send. A new sign-in flow on the phone/TV must go through
   those commands too, never write `CredentialStore` from the UI process. `onTaskRemoved` plays on while playing and
   stops the service when paused (`TaskRemovedTest`).
+- **A start could stay a white page** (2026-12-23). tao read its messages only when `ALooper` reported a wake, and `ALooper` reports
+  only the lifecycle event when both land in one poll. The page's "initialize" then waited for a wake that never came. We vendor
+  tao 0.34.8 with upstream's fix (`patches/tao`, see its `PATCHED.md`), because Dioxus 0.7 can't use the version that has it.
 - **Configuration changes stay in the activity.** Re-creating the activity would end the process (above). The
   manifest's `configChanges` lists every change Android can report, so rotation, density and font size during playback
   keep the UI and the playback. When the system drops the activity anyway ("Don't keep activities", or the process is
