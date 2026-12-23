@@ -54,7 +54,7 @@ pub fn CratePage(genre: String, crate_id: String, tab: Option<String>) -> Elemen
     }
     let krate = service::get(&crate_id).filter(|c| c.genre == genre);
     browser::set_title(&format!(
-        "{} · Discover {genre} · Traktor",
+        "{} · Discover {genre} · Cloud Booth",
         krate.as_ref().map_or("List", |c| c.name.as_str())
     ));
 

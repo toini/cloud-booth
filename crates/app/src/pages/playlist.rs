@@ -675,7 +675,7 @@ pub fn Playlist(uuid: String) -> Element {
                 loaded.with_mut(|l| l.error = Some("Playlist not found.".to_owned()));
                 return;
             };
-            browser::set_title(&format!("{} · Traktor", playlist.name));
+            browser::set_title(&format!("{} · Cloud Booth", playlist.name));
             loaded.with_mut(|l| l.name = Some(playlist.name.clone()));
 
             let Some(token) = auth::get_token().await.filter(|t| !t.is_empty()) else {
@@ -778,7 +778,7 @@ pub fn Playlist(uuid: String) -> Element {
 
     let l = loaded.read().clone();
     if l.name.is_none() {
-        browser::set_title("Playlist · Traktor");
+        browser::set_title("Playlist · Cloud Booth");
     }
     let s = sort();
     let vis = visible.read().clone();
