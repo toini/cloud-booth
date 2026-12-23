@@ -33,8 +33,8 @@ How the tests run:
 | Sign in by pairing: code, QR, approval, then the collection opens | `auth-session` (the approve page) | `android/pairing` | `android/pairing` | `android/pairing` | `android/car` |
 | Development sign-in (debug builds) | – | `android/smoke` | `android/smoke` | `android/smoke` | `android/car` |
 | Sign out: stops the music, forgets the session | `auth-session` | `android/smoke` | `android/smoke` | `android/smoke` | `android/car` |
-| The session renews by itself during playback | `auth-session`, `token-expiry` | none | none | none | none |
-| An expired or revoked session asks to sign in again, and resumes | `auth-session`, `token-expiry`, `app` | none | none | none | none |
+| The session renews by itself during playback | `auth-session`, `token-expiry` | `android/session` | `android/session` | `android/session` | none |
+| An expired or revoked session asks to sign in again, and resumes | `auth-session`, `token-expiry`, `app` | `android/session` | `android/session` | `android/session` | none |
 
 ## Collection and playlists
 
@@ -42,17 +42,18 @@ How the tests run:
 |---|---|---|---|---|---|
 | Folders and playlists from the NML | `app` | `android/smoke` | `android/smoke` | `android/smoke` | `android/car` |
 | Choosing among several `collection.nml` files | `app` | none | none | none | none |
-| Readable errors when Drive fails | `app` | none | none | none | none |
+| Readable errors when Drive fails | `app` | `android/library` | `android/library` | `android/library` | none |
 | Collection and file index cached and refreshed | `perf`, `app` | none | none | none | none |
-| First start with a large library within its time budget | `perf` | none | none | none | none |
+| First start with a large library within its time budget | `perf` | `android/large-library` | `android/large-library` | `android/large-library` | none |
 | Playlist table: every entry, unresolved ones marked | `app`, `unresolved-entries`, `duplicate-rows` | `android/smoke` (rows only) | `android/smoke` (rows only) | `android/smoke` (rows only) | – |
 | Columns: Rating, Release, BPM, colour, Comment 2, added | `app`, `rating-release`, `bpm` | none | none | none | – |
-| Column picker, widths and headers | `columns`, `resize`, `header-layout` | none | none | none | – |
-| Sorting, remembered per playlist | `sort` | none | none | none | – |
-| A recording expands to its set's playlist | `app`, `set-detail-entries` | none | none | none | – |
-| Sidebar: docked or drawer, folders remembered | `sidebar-layout`, `remember` | none | none | none | – |
+| Column picker, widths and headers | `columns`, `resize`, `header-layout` | `android/library` (picker) | `android/library` (picker) | `android/library` (picker) | – |
+| Sorting, remembered per playlist | `sort` | `android/library` | `android/library` | `android/library` | – |
+| A recording expands to its set's playlist | `app`, `set-detail-entries` | `android/library` | `android/library` | `android/library` | – |
+| Sidebar: docked or drawer, folders remembered | `sidebar-layout`, `remember` | `android/library` | `android/library` | `android/library` | – |
 | Browse tree: Sets, Playlists, Recent | – | – | – | – | `android/car` |
-| Search, typed and by voice | – | – | – | – | `android/car` (typed) |
+| Search page: tracks and playlists by name and metadata, a track plays, a playlist opens | `search` | `android/search` | `android/search` | `android/search` | – |
+| Search, typed and by voice, in the car | – | – | – | – | `android/car` (typed) |
 
 ## Playback
 
@@ -62,29 +63,29 @@ How the tests run:
 | Seek | `prefetch` | `android/playback` | `android/playback` | `android/playback` | none |
 | Seeking far ahead in a long MP3 does not download what it skips | none | `android/playback` | `android/playback` | `android/playback` | none |
 | Next and previous | `gig-preview`, `duplicate-rows` | `android/playback`, `android/system` | `android/playback`, `android/system` | `android/playback`, `android/system` | `android/car` (next) |
-| Continuous play | `gig-preview` | `android/playback` | `android/playback` | `android/playback` | none |
+| Continuous play | `gig-preview` | `android/playback` | `android/playback` | `android/playback` | `android/car` |
 | Gapless hand-over | `gapless`, `dj-engine` | none | none | none | none |
 | Preview set (load cue to exit loop) | `gig-preview`, `dj-engine` | `android/playback` (load cue) | `android/playback` (load cue) | `android/playback` (load cue) | – |
 | WAV, MP3, FLAC, AAC and AIFF files play | `gig-preview` (WAV, one refused file) | `android/playback` (WAV, MP3, FLAC) | `android/playback` (WAV, MP3, FLAC) | `android/playback` (WAV, MP3, FLAC) | `android/car` (WAV, MP3) |
 | Waveform of an uncompressed file | `player`, `waveform-sampling` | `android/playback` | `android/playback` | `android/playback` | – |
 | Waveform of a compressed file | `gig-preview` | `android/playback` | `android/playback` | `android/playback` | – |
 | Cue markers and preview range on the waveform | `gig-preview` | none | none | none | – |
-| Prefetch: plays on through a network drop | `prefetch`, `dj-engine` | none | none | none | none |
-| The last track comes back after a restart | `remember` | `android/playback` | `android/playback` | none | – |
-| The player bar stays while browsing | `player` | none | none | none | – |
+| Prefetch: plays on through a network drop | `prefetch`, `dj-engine` | `android/library` | `android/library` | none | `android/car` |
+| The last track comes back after a restart | `remember` | `android/library`, `android/playback` | `android/library`, `android/playback` | `android/library`, `android/playback` | – |
+| The player bar stays while browsing | `player` | `android/library` | `android/library` | `android/library` | – |
 
 ## The device's own
 
 | Feature | Web | Phone | Tablet | TV | Car |
 |---|---|---|---|---|---|
 | Title and position in the system's media controls | – | `android/smoke` | `android/smoke` | `android/smoke` | `android/car` |
-| Media buttons and lock screen: play, pause, next, previous | `media-session` | `android/system` (media keys) | `android/system` (media keys) | `android/system` (media keys) | none |
-| Plays on with the screen off or the app in the background | – | `android/system` | `android/system` | `android/system` | none |
-| Swiped from Recents: playing goes on, paused stops | – | none (unit: `TaskRemovedTest`) | none (unit: `TaskRemovedTest`) | none | – |
+| Media buttons and lock screen: play, pause, next, previous | `media-session` | `android/system` (media keys) | `android/system` (media keys) | `android/system` (media keys) | `android/car` |
+| Plays on with the screen off or the app in the background | – | `android/system` | `android/system` | `android/system` | `android/car` |
+| Swiped from Recents: playing goes on, paused stops | – | `android/system` | `android/system` | `android/system` | – |
 | The app starts again while it is running | – | `android/system` | `android/system` | `android/system` | – |
-| Rotation, split screen and window resize keep the page and the music | – | `android/system` (rotation) | `android/system` (rotation) | – | – |
+| Rotation, split screen and window resize keep the page and the music | – | `android/system` (rotation, resize) | `android/system` (rotation, resize) | – | – |
 | Back goes to the previous page, then leaves the app | – | `android/system` | `android/system` | `android/system`, `android/tv` | none |
-| System font size | – | none | none | none | – |
+| System font size | – | `android/system` | `android/system` | `android/system` | – |
 | D-pad navigation and focus | – | – | – | `android/tv` | – |
 | Layout on this screen size | `sidebar-layout`, `header-layout`, `device-screenshots`, `screenshots` | none | none | `android/tv` (overscan margin) | none |
 
@@ -92,11 +93,11 @@ How the tests run:
 
 | Feature | Web | Phone | Tablet | TV | Car |
 |---|---|---|---|---|---|
-| Seeds, search, Listen queue, verdicts, shortlist | `discover` | none | none | none | – |
-| Previews play | `discover-play` | none | none | none | – |
-| Decisions saved to Drive and read back | `discover` | none | none | none | – |
-| Crates: lists, find, paste, buy links, verdicts | `crates` | none | none | none | – |
-| A store page opens in the system's browser | `crates` | none | none | none | – |
+| Seeds, search, Listen queue, verdicts, shortlist | `discover` | `android/discover` (refresh, queue, like) | `android/discover` (refresh, queue, like) | `android/discover` (refresh, queue, like) | – |
+| Previews play | `discover-play` | `android/discover` | `android/discover` | `android/discover` | – |
+| Decisions saved to Drive and read back | `discover` | `android/discover` | `android/discover` | `android/discover` | – |
+| Crates: lists, find, paste, buy links, verdicts | `crates` | `android/crates` (find, play, like) | `android/crates` (find, play, like) | `android/crates` (find, play, like) | – |
+| A store page opens in the system's browser | `crates` | `android/crates` | `android/crates` | none | – |
 
 ## Spotify
 

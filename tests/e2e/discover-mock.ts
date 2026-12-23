@@ -51,7 +51,7 @@ export const RELEASES = {
 };
 
 /** Release lists by Bandcamp host. Any other host answers 404, as a guessed page that does not exist does. */
-const LISTS: Record<string, { url: string; id: number; title: string; artist: string }[]> = {
+export const LISTS: Record<string, { url: string; id: number; title: string; artist: string }[]> = {
   'carnivorrecords.bandcamp.com': [RELEASES.newer, RELEASES.internalMotion],
   'darkersounds.bandcamp.com': [RELEASES.darker],
 };

@@ -26,6 +26,8 @@ pub enum Page {
     Home,
     Login,
     Music,
+    /// `/search`. What is searched for is not in the URL (services/search.rs).
+    Search,
     Playlist(String),
     /// `/discover/{Genre}` and `/discover/{Genre}/{Tab}`.
     Discover {
@@ -72,6 +74,9 @@ pub fn parse(path: &str) -> Page {
         } else {
             Page::Spotify
         };
+    }
+    if lower == "/search" {
+        return Page::Search;
     }
     if let Some(uuid) = lower
         .strip_prefix("/playlist/")
@@ -424,6 +429,7 @@ mod tests {
         assert_eq!(parse("/"), Page::Home);
         assert_eq!(parse("/login?returnTo=%2Fmusic"), Page::Login);
         assert_eq!(parse("/Music"), Page::Music);
+        assert_eq!(parse("/search"), Page::Search);
         assert_eq!(parse("/playlist/abc"), Page::Playlist("abc".into()));
         assert_eq!(parse("/playlist/"), Page::NotFound);
         assert_eq!(
