@@ -1,4 +1,4 @@
-import { expect, expectAudible, expectSilent, openPlaylist, SIGN_IN, test } from './fixtures';
+import { expect, expectAudible, expectSilent, fillIn, openPlaylist, SIGN_IN, test } from './fixtures';
 
 /** The first things anyone does with the app: sign in, open a playlist, play it. */
 
@@ -8,10 +8,7 @@ test('signing in on the login card opens the collection', async ({ device }) => 
 
   await page.locator('.dev-sign-in summary').click();
   for (const [label, value] of [['Server URL', SIGN_IN.server], ['Access token', SIGN_IN.token], ['Drive API base', SIGN_IN.drive]]) {
-    const field = page.getByLabel(label);
-    await field.click(); // on a TV the app moves the focus back when no key or tap moved it
-    await field.fill(value);
-    await expect(field).toHaveValue(value);
+    await fillIn(page, label, value);
   }
   await page.locator('.dev-buttons').getByRole('button', { name: 'Sign in', exact: true }).click();
 

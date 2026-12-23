@@ -56,6 +56,19 @@ export async function approvePairing(code: string): Promise<void> {
 
 export { expect };
 
+/**
+ * Fills a field of the sign-in form. On a TV the app moves the focus back when no key or press moved it, which can
+ * happen in the middle of a fill and leave the old text in front of the new: so press first, look, and fill again.
+ */
+export async function fillIn(page: Page, label: string, value: string): Promise<void> {
+  const field = page.getByLabel(label);
+  await expect(async () => {
+    await field.click();
+    await field.fill(value);
+    await expect(field).toHaveValue(value, { timeout: 500 });
+  }).toPass({ timeout: 15_000 });
+}
+
 /** Opens a playlist from the sidebar, which is a drawer on a phone and docked on a tablet. */
 export async function openPlaylist(page: Page, name: string): Promise<void> {
   const link = page.locator('.folder-tree a', { hasText: name }).first();

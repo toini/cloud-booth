@@ -105,7 +105,7 @@ How the tests run:
 | Connect, disconnect, and nothing Spotify sent is stored | `spotify` | `android/spotify` | `android/spotify` | – | – |
 | Playlists and liked tracks listed, each track opens in Spotify | `spotify` | `android/spotify` | `android/spotify` | – | – |
 | Refusals, quota and an ended connection say so | `spotify` | none | none | – | – |
-| Nothing of Spotify shows without a client on the server, or on a TV or in a car | `spotify-off` | none | none | none | none |
+| Nothing of Spotify shows without a client on the server, or on a TV or in a car | `spotify-off` | none | none | `android/spotify` | none |
 
 ## Other devices
 
