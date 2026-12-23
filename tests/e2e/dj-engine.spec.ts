@@ -2,7 +2,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mockDrive, seedToken } from './drive-mock';
+import { mockDrive, noPrefetch, seedToken } from './drive-mock';
 
 /**
  * The DJ engine path (ADR 20261220-83 §4), on with localStorage
@@ -353,6 +353,107 @@ test('the position is remembered across a reload, and play goes on from there', 
   await expect(page.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play');
   // A pause saves at once.
   await expect.poll(async () => (await saved()).position).toBeGreaterThan(left.position + 0.2);
+});
+
+/** Reloads on a track left at 20 s, whose file is not answered until `release`. */
+async function rememberedButNotOpen(page: Page, answer: (route: Route) => Promise<void> = (route) => route.fallback()) {
+  await mockDrive(page, { wavSeconds: 60 });
+  await seedToken(page);
+  await engineOn(page);
+  await page.goto(`/playlist/${PSYTECH}`);
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(0.3);
+  await page.evaluate(async () => (await import('/player.js')).seek(20));
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(20.1);
+  await page.locator('.player-toggle').click();
+  await expect(page.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play');
+
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  let asked!: () => void;
+  const opening = new Promise<void>((r) => { asked = r; });
+  await page.route((u) => u.pathname.startsWith('/api/proxy/drive/'), async (route) => {
+    asked();
+    await gate;
+    await answer(route);
+  });
+  await page.reload();
+  await opening;
+  await expect.poll(async () => (await engine(page)).backend).toBe('engine');
+  return release;
+}
+
+test('play pressed while the remembered track still opens is not lost', async ({ page }) => {
+  const release = await rememberedButNotOpen(page);
+  await page.locator('.player-toggle').click();
+  release();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0, { timeout: 8_000 }).toBeGreaterThan(20.8);
+  expect((await engine(page)).current!.position).toBeLessThan(30);
+});
+
+test('a seek while the track still opens is where it starts', async ({ page }) => {
+  const release = await rememberedButNotOpen(page);
+  await page.evaluate(async () => (await import('/player.js')).seek(40));
+  release();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0, { timeout: 8_000 }).toBeCloseTo(40, 0);
+  await page.locator('.player-toggle').click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0, { timeout: 8_000 }).toBeGreaterThan(40.3);
+});
+
+test('a track refused while it opens is renewed for once, and opens at its place after a sign-in', async ({ page }) => {
+  let valid = false;
+  // Every renewal gives a token that is refused as well.
+  await page.addInitScript(() => {
+    (window as any).__renewals = 0;
+    Object.defineProperty(window, 'authRefreshToken', {
+      get: () => async () => { (window as any).__renewals += 1; return 'still-refused'; },
+      set: () => {},
+    });
+  });
+  const release = await rememberedButNotOpen(page, (route) =>
+    valid ? route.fallback() : route.fulfill({ status: 401, body: '' }));
+  release();
+  const renewals = () => page.evaluate(() => (window as any).__renewals as number);
+  await expect.poll(renewals).toBeGreaterThan(0);
+  await page.waitForTimeout(1_000);
+  const settled = await renewals();
+  await page.waitForTimeout(1_500);
+  expect(await renewals()).toBe(settled);
+
+  valid = true;
+  expect(await page.evaluate(async () => (await import('/player.js')).resume())).toBe(true);
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0, { timeout: 8_000 }).toBeGreaterThan(20.4);
+  expect((await engine(page)).current!.position).toBeLessThan(30);
+});
+
+test('a long track renews its sign-in silently every time it expires, not only the first', async ({ page }) => {
+  let refused = false;
+  await page.exposeFunction('__renewed', () => { refused = false; });
+  await page.addInitScript(() => {
+    (window as any).__renewals = 0;
+    Object.defineProperty(window, 'authRefreshToken', {
+      get: () => async () => { (window as any).__renewals += 1; await (window as any).__renewed(); return 'renewed'; },
+      set: () => {},
+    });
+  });
+  // Not downloaded, so every seek reads through the proxy.
+  await noPrefetch(page);
+  await mockDrive(page, { wavSeconds: 300 });
+  await page.route((u) => u.pathname.startsWith('/api/proxy/drive/'), (route) =>
+    refused ? route.fulfill({ status: 401, body: '' }) : route.fallback());
+  await seedToken(page);
+  await engineOn(page);
+  await page.goto(`/playlist/${PSYTECH}`);
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(0.3);
+  for (const at of [100, 200]) {
+    const before = await page.evaluate(() => (window as any).__renewals as number);
+    refused = true;
+    await page.evaluate(async (s) => (await import('/player.js')).seek(s), at);
+    await expect.poll(async () => (await engine(page)).current?.position ?? 0, { timeout: 10_000 }).toBeGreaterThan(at + 0.3);
+    expect(await page.evaluate(() => (window as any).__renewals as number)).toBeGreaterThan(before);
+    await expect(page.locator('[data-player-signin-button]')).toHaveCount(0);
+  }
 });
 
 test('turning the engine off sends the next load back to <audio>', async ({ page }) => {

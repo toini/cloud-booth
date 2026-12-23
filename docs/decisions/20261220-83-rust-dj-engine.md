@@ -239,6 +239,9 @@ stays there.
 - **`element()` is `null` whenever the engine is on,** parked or not: the element may hold the carrier. The waveform follows
   `player:time`, and the remembered position (`playback:v1`) follows the new `player:position` event. Until now the position was not
   saved on the engine path.
+- **What is asked while a track opens is kept.** Play, pause, a seek or a new preview range that comes before the engine has the file is
+  applied when it opens, also when the open waits for a sign-in or falls back to `<audio>`. An expired session is renewed silently once
+  per failure: a renewed token that is refused too asks for a sign-in, and a later expiry in the same track is renewed again.
 - **Checked in desktop WebKit** (Playwright's, all the engine specs), which also settles the open question of passing the compiled WASM
   module to a worklet there. **Not checked on an iPhone:** when iOS suspends the context, and whether it lets the element start from a
   hidden page, need a real device before the engine becomes the default.

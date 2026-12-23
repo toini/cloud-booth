@@ -550,6 +550,7 @@ export function resume() {
         stalled = null;
         retriedAuth = false;
         wantPlaying = true;
+        if (opening) { reopen(currentId, currentUrl); return true; } // it never opened
         dj.retry();
         dj.resume();
         startCarrier();
@@ -708,15 +709,14 @@ export function stop() {
 /** Arms or clears the preview end for the loaded file. */
 export function setBounds(stopAt) {
     endAt = stopAt ?? null;
-    if (backend === 'engine') dj.setEnd(endAt);
+    if (backend === 'engine' && !opening) dj.setEnd(endAt);
 }
 
 export function seek(seconds) {
     if (!audio || !isFinite(seconds)) return;
     if (backend === 'engine') {
-        if (endAt != null && seconds > endAt) { endAt = null; dj.setEnd(null); }
-        dj.seek(seconds);
-        engineTime = Math.max(0, seconds);
+        if (endAt != null && seconds > endAt) { endAt = null; if (!opening) dj.setEnd(null); }
+        engineSeek(seconds);
         settled();
         reportProgress(true);
         return;
@@ -946,6 +946,7 @@ async function toEngine() {
     const duration = audio.duration || 0;
     generation++;
     backend = 'engine';
+    opening = null;
     engineTime = at;
     engineDuration = duration;
     discardPrimed();
@@ -984,8 +985,13 @@ function syncQueue() {
     }
 }
 
-/** `playing`: whether it is to play, or to be held at a position. */
-function enterEngine(fileId, url, playing) {
+// The place the track is to start from, while the engine opens it: { at, moved }. The engine has nothing
+// to seek or bound until then, so what is asked meanwhile is kept here and applied when it opens.
+let opening = null;
+
+/** `playing`: whether it is to play, or to be held at `at`. */
+function enterEngine(fileId, url, playing, at) {
+    opening = { at: at > 0 ? at : 0, moved: false };
     generation++;
     if (backend !== 'engine') discardPrimed();
     backend = 'engine';
@@ -993,7 +999,7 @@ function enterEngine(fileId, url, playing) {
     startCarrier();
     currentId = fileId;
     currentUrl = url;
-    engineTime = 0;
+    engineTime = opening.at;
     engineDuration = 0;
     source = engineBlob(fileId) ? 'cache' : 'stream';
     stalled = null;
@@ -1006,6 +1012,7 @@ async function playEngine(fileId, url, startAt, stopAt, rebound) {
     const now = dj.now();
     if (currentId !== fileId && now?.fileId === fileId && backend === 'engine') {
         // The engine already moved on to it (a hand-over): take it as it plays.
+        opening = null;
         currentId = fileId;
         currentUrl = url;
         endAt = stopAt ?? null;
@@ -1025,57 +1032,75 @@ async function playEngine(fileId, url, startAt, stopAt, rebound) {
     }
     if (currentId !== fileId) {
         // Before anything awaits, so the waveform mounting meanwhile finds no element to follow.
-        enterEngine(fileId, url, true);
+        enterEngine(fileId, url, true, startAt);
         endAt = stopAt ?? null;
         report('loading');
         reportBuffer(true);
-        const gen = generation;
-        if (!(await engineStarted(() => play(fileId, url, startAt, stopAt, rebound)))) return;
-        if (gen !== generation) return;
-        try {
-            await dj.load(fileId, engineInfo(fileId, url, startAt ?? 0, endAt), () => wantPlaying);
-        } catch (e) {
-            if (gen === generation) engineLoadFailed(fileId, url, startAt, stopAt, e);
-            return;
-        }
-        if (gen !== generation) return;
-        engineTime = startAt > 0 ? startAt : 0;
-        settled();
-        // Paused, or refused by the browser, while it opened.
-        if (!blocked) report(wantPlaying ? 'playing' : 'paused');
-        engineUseCache(fileId); // downloaded while it opened
-        syncQueue();
+        await openInEngine(fileId, url);
         return;
     }
     if (stalled) { resume(); return; }
     if (rebound) {
         endAt = stopAt ?? null;
-        dj.setEnd(endAt);
-        if (startAt != null) dj.seek(Math.max(0, startAt));
+        if (!opening) dj.setEnd(endAt);
+        if (startAt != null) engineSeek(startAt);
     }
     wantPlaying = true;
     startCarrier();
+    if (opening) { dj.wake(); report('loading'); return; } // it plays once it opens
     dj.resume();
     settled();
     report('playing');
 }
 
 function cueEngine(fileId, url, position) {
-    enterEngine(fileId, url, false);
+    enterEngine(fileId, url, false, position);
     endAt = null;
     reportBuffer(true);
+    openInEngine(fileId, url);
+}
+
+function engineSeek(seconds) {
+    const at = Math.max(0, seconds);
+    if (opening) { opening.at = at; opening.moved = true; }
+    else dj.seek(at);
+    engineTime = at;
+}
+
+/** Opens the current track, then plays or holds it, as was last asked for. */
+async function openInEngine(fileId, url) {
     const gen = generation;
-    engineStarted(() => cue(fileId, url, position)).then((ok) => {
-        if (!ok || gen !== generation) return null;
-        return dj.load(fileId, engineInfo(fileId, url, position, null), () => false);
-    }).then((id) => {
-        if (id == null) return;
-        if (gen !== generation) return;
-        engineTime = position > 0 ? position : 0;
-        engineUseCache(fileId);
-        report('paused');
-        reportProgress(true);
-    }, (e) => { if (gen === generation) engineLoadFailed(fileId, url, position, null, e, true); });
+    if (!(await engineStarted(() => reopen(fileId, url)))) return;
+    if (gen !== generation) return;
+    try {
+        await dj.load(fileId, engineInfo(fileId, url, opening.at, endAt), () => wantPlaying);
+    } catch (e) {
+        if (gen === generation) engineLoadFailed(fileId, url, e);
+        return;
+    }
+    if (gen !== generation) return;
+    const { at, moved } = opening;
+    opening = null;
+    retriedAuth = false;
+    dj.setEnd(endAt);
+    if (moved) dj.seek(at);
+    engineTime = at;
+    settled();
+    // Paused, or refused by the browser, while it opened.
+    if (!blocked) report(wantPlaying ? 'playing' : 'paused');
+    reportProgress(true);
+    engineUseCache(fileId); // downloaded while it opened
+    syncQueue();
+}
+
+/** Loads the track that did not open again, on whichever player takes it now. */
+function reopen(fileId, url) {
+    const at = opening?.at ?? 0;
+    const stopAt = endAt;
+    currentId = null;
+    if (wantPlaying) { play(fileId, url, at, stopAt, false); return; }
+    cue(fileId, url, at);
+    endAt = stopAt;
 }
 
 /**
@@ -1083,7 +1108,7 @@ function cueEngine(fileId, url, position) {
  * <audio>; anything else (a format it does not decode, a dead network) falls
  * back to <audio> for this file, which knows how to report and reconnect.
  */
-async function engineLoadFailed(fileId, url, startAt, stopAt, e, cueOnly) {
+async function engineLoadFailed(fileId, url, e) {
     if (e?.status === 401 || e?.status === 403) {
         const gen = generation;
         if (!retriedAuth) {
@@ -1091,13 +1116,12 @@ async function engineLoadFailed(fileId, url, startAt, stopAt, e, cueOnly) {
             const token = await (window.authRefreshToken?.() ?? Promise.resolve(null));
             if (gen !== generation) return;
             if (token) {
-                currentId = null;
-                if (cueOnly) cue(fileId, url, startAt);
-                else play(fileId, url, startAt, stopAt, false);
+                reopen(fileId, url);
+                retriedAuth = true; // a new load clears it, and a token refused again would renew for ever
                 return;
             }
         }
-        stalled = { at: startAt ?? 0, wasPlaying: !cueOnly };
+        stalled = { at: opening.at, wasPlaying: wantPlaying };
         wantPlaying = false;
         audio.pause();
         report('unauthorized');
@@ -1106,9 +1130,7 @@ async function engineLoadFailed(fileId, url, startAt, stopAt, e, cueOnly) {
     console.warn('DJ engine could not open', fileId, e?.message ?? e);
     engineFailed.add(fileId);
     leaveEngine();
-    currentId = null;
-    if (cueOnly) cue(fileId, url, startAt);
-    else play(fileId, url, startAt, stopAt, false);
+    reopen(fileId, url);
     // The network's fault, not the file's: only this load goes to <audio>.
     if (!e?.status || e.status >= 500) engineFailed.delete(fileId);
 }
@@ -1147,7 +1169,9 @@ function onEngine(ev) {
             if (ev.fileId === currentId && wantPlaying) setNet('buffering');
             break;
         case 'net':
-            if (ev.fileId === currentId) setNet(ev.state);
+            if (ev.fileId !== currentId) return;
+            if (!ev.state) retriedAuth = false; // it reads again: the next expiry is renewed too
+            setNet(ev.state);
             break;
         case 'failed':
             if (ev.fileId !== currentId) return;
