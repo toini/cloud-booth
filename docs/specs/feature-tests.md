@@ -88,6 +88,7 @@ How the tests run:
 | System font size | – | `android/system` | `android/system` | `android/system` | – |
 | D-pad navigation and focus | – | – | – | `android/tv` | – |
 | Layout on this screen size | `sidebar-layout`, `header-layout`, `device-screenshots`, `screenshots` | none | none | `android/tv` (overscan margin) | none |
+| Calls itself Cloud Booth: header, drawer, sign-in page, page titles | `app-name` | none | none | none | none |
 
 ## Discover and crates
 
