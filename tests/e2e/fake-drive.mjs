@@ -11,7 +11,8 @@
 //   GET  requests     what was asked since the last reset: [{ id, range, bytes }] per media request
 //   POST reset        forgets the requests, the delay and what the app saved
 //   POST nml-delay?ms=  every collection.nml download waits this long, as a real one of 20 MB does
-//   POST expire-token  the token used last is refused from now on, as an hour-old one is; a renewed one works
+//   GET  token        which of the tokens was used last: { index }
+//   POST expire-token?index=  that token is refused from now on, as an hour-old one is
 //   POST fail?status=   every Drive answer is this error
 //   POST discover-collection  collection.nml is discover-collection.nml, the web's Discover fixture
 //   POST large-library  6,054 audio files and 6,238 folders, and answers as slow as Drive's for a library that size
@@ -197,8 +198,9 @@ createServer((req, res) => {
     nmlDelayMs = Number(url.searchParams.get('ms'));
     return json(res, 200, {});
   }
+  if (path === '/__control/token') return json(res, 200, { index: TOKENS.indexOf(lastToken) });
   if (path === '/__control/expire-token') {
-    expiredToken = lastToken;
+    expiredToken = TOKENS[Number(url.searchParams.get('index'))];
     return json(res, 200, {});
   }
   if (path === '/__control/fail') {

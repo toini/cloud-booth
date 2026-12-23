@@ -46,6 +46,8 @@ export const google = {
   url: (path: string) => `http://127.0.0.1:${process.env.ANDROID_E2E_GOOGLE_PORT}/__control/${path}`,
   /** The tokens it gives live this long. The server keeps one until 5 minutes before its end. */
   tokensLive: async (seconds: number) => void (await fetch(google.url(`expires-in?s=${seconds}`))),
+  /** Every renewal from now on gives this one of the two tokens. */
+  renewWith: async (index: number) => void (await fetch(google.url(`only?index=${index}`))),
   /** As at myaccount.google.com: no token can be renewed any more. */
   revokeAll: async () => void (await fetch(google.url('revoke-all'))),
   reset: async () => void (await fetch(google.url('reset'))),
@@ -56,8 +58,11 @@ export const google = {
 export async function askForCode(device: Device): Promise<{ page: Page; code: string }> {
   const page = await device.launch();
   await page.locator('.dev-sign-in summary').click();
-  await page.getByLabel('Server URL').fill(SIGN_IN.server);
-  await page.getByLabel(/^Drive API base/).fill(SIGN_IN.drive);
+  // Pressed first: a TV gives the focus back when no key or press moved it.
+  for (const [field, value] of [[page.getByLabel('Server URL'), SIGN_IN.server], [page.getByLabel(/^Drive API base/), SIGN_IN.drive]] as const) {
+    await field.click();
+    await field.fill(value);
+  }
   await page.getByRole('button', { name: 'Pair with this server' }).click();
   return { page, code: (await page.locator('.pair-code').textContent())!.trim() };
 }
@@ -145,7 +150,9 @@ export const drive = {
   reset: async () => void (await fetch(drive.url('reset'), { method: 'POST' })),
   delayCollection: async (ms: number) => void (await fetch(drive.url(`nml-delay?ms=${ms}`), { method: 'POST' })),
   fail: async (status: number) => void (await fetch(drive.url(`fail?status=${status}`), { method: 'POST' })),
-  expireToken: async () => void (await fetch(drive.url('expire-token'), { method: 'POST' })),
+  /** Which of the two tokens the app used last, and the end of one of them. */
+  tokenInUse: async () => ((await (await fetch(drive.url('token'))).json()) as { index: number }).index,
+  expireToken: async (index: number) => void (await fetch(drive.url(`expire-token?index=${index}`), { method: 'POST' })),
   largeLibrary: async () => void (await fetch(drive.url('large-library'), { method: 'POST' })),
   discoverCollection: async () => void (await fetch(drive.url('discover-collection'), { method: 'POST' })),
   bytesOf: async (id: string) => {
