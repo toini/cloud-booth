@@ -226,6 +226,9 @@ A track that starts streaming no longer streams to its end. When its prefetch co
 whose reader answers every later read from it (`StreamThenBlob` in `crates/dj-web`). The decoder stays as it is and nothing is
 re-probed, so there is nothing to hear. A track that is reconnecting reads on from the copy at once.
 
+A track opened while there is no network, or while the server fails, goes to `<audio>` for that load only. A file the engine cannot decode
+stays there.
+
 ## Amendment 2026-12-22: a hidden page hands over to `<audio>`
 
 - **A silent carrier.** While the engine plays, the page's `<audio>` element loops ten seconds of silence. It holds the media keys and the
@@ -247,9 +250,6 @@ It is a web-only Rust module (`crates/app/src/services/media_session.rs`) that c
 behave as from the player bar. `web-sys` has the API only behind `web_sys_unstable_apis`, so the module declares the few bindings it
 uses. While casting or controlling another device the tab gives the media keys up. There are no skip-by-seconds buttons: iOS shows
 those in place of Previous and Next. On Android the Media3 service has its own session (§5).
-
-A track opened while there is no network, or while the server fails, goes to `<audio>` for that load only. A file the engine cannot decode
-stays there.
 
 ## Amendment 2026-12-22: seeking in an MP3
 
