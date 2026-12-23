@@ -139,6 +139,8 @@ pub struct Decoder {
     skip: usize,
     /// When the last decoded packet starts, in seconds.
     packet_at: Option<f64>,
+    /// Seconds before the reader's own zero: after a jump it counts from where it was opened.
+    origin: f64,
     scratch: Vec<f32>,
 }
 
@@ -197,6 +199,7 @@ impl Decoder {
             duration,
             skip: 0,
             packet_at: None,
+            origin: 0.0,
             scratch: Vec::new(),
         })
     }
@@ -282,6 +285,8 @@ impl Decoder {
             self.format = Some(Box::new(format?));
             self.decoder.reset();
             self.skip = (sample - samples_before) as usize;
+            self.origin =
+                (samples_before as f64 - f64::from(self.delay)) / f64::from(self.sample_rate);
             self.left = self
                 .frames
                 .filter(|_| cbr.tagged)
@@ -293,6 +298,7 @@ impl Decoder {
             .map_err(SymphoniaError::IoError)?;
         self.format = Some(probe(mss, Some("mp3"))?);
         self.left = None;
+        self.origin = 0.0;
         Ok(false)
     }
 
@@ -368,7 +374,7 @@ impl Decoder {
                 out.push(r);
             }
             if frames > skip {
-                self.packet_at = Some(self.seconds_of(packet.pts.get()));
+                self.packet_at = Some(self.origin + self.seconds_of(packet.pts.get()));
                 return Ok(true);
             }
         }
