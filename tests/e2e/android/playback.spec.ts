@@ -143,3 +143,15 @@ test('jumping an hour ahead in a two-hour MP3 does not download what it skips', 
   // Half of the file is 29 MB; a minute of audio around the new place is 0.5 MB.
   expect(await drive.bytesOf('drive-z11-3')).toBeLessThan(10_000_000);
 });
+
+test('a track that cannot play says so in a plain sentence', async ({ app }) => {
+  await openPlaylist(app, 'Psytech 2024');
+  await drive.fail(500);
+  await row(app, 'Gamma Echo').locator('.play-button').click();
+  const banner = app.locator('.error-banner', { hasText: 'Playback failed' });
+  await expect(banner).toBeVisible({ timeout: 40_000 });
+  await banner.getByRole('button', { name: /show details/i }).click();
+  const detail = app.locator('.error-detail', { hasText: 'fileId' });
+  await expect(detail).toContainText('This track can’t be played');
+  await expect(detail).not.toContainText(/Exception|ERROR_CODE|detail=|dev\.tgd/);
+});
