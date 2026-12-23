@@ -7,8 +7,11 @@ test('an approved code leaves the code screen and opens the collection', async (
   await drive.delayCollection(15_000);
   const page = await device.launch();
   await page.locator('.dev-sign-in summary').click();
-  await page.getByLabel('Server URL').fill(SIGN_IN.server);
-  await page.getByLabel(/^Drive API base/).fill(SIGN_IN.drive);
+  // Pressed first: a TV gives the focus back when no key or press moved it.
+  for (const [field, value] of [[page.getByLabel('Server URL'), SIGN_IN.server], [page.getByLabel(/^Drive API base/), SIGN_IN.drive]] as const) {
+    await field.click();
+    await field.fill(value);
+  }
   await page.getByRole('button', { name: 'Pair with this server' }).click();
   const code = (await page.locator('.pair-code').textContent())!.trim();
   expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
