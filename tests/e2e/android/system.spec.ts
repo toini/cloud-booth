@@ -101,4 +101,7 @@ test('Back returns to the previous page, then leaves the app', async ({ app, dev
   expect(await device.inFront()).toBe(true);
   await device.shell('input keyevent KEYCODE_BACK');
   await expect.poll(() => device.inFront()).toBe(false);
+  // Its process ends a little later. It used to abort in the graphics driver then, which the `device` fixture reports.
+  await device.detach();
+  await expect.poll(() => device.pid()).toBe('');
 });
