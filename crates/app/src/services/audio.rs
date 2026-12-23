@@ -4,7 +4,9 @@
 //! - **Android**: the Media3 `PlaybackService` in `android/media`, through `MediaBridge`, so playback goes on
 //!   with the screen off and the lock screen, notification and TV remote control it. The bridge has no
 //!   callbacks, so a poller reads its state four times a second and raises the same events `player.js`
-//!   raises (`loading`, `playing`, `paused`, `ended`, `previewEnd`, `idle`, `error`, progress).
+//!   raises (`loading`, `playing`, `paused`, `ended`, `previewEnd`, `idle`, `error`, progress), and three of its own:
+//!   `skipped` and `skippedBack`, when Next or Previous outside the app moved the service to another track, and `moved`,
+//!   when that track was queued before this page started.
 //!
 //! Events are delivered synchronously, as `player.js`'s were through `DotNetRef`: the handler runs inside
 //! the call that raised it (for example `stop()` reports `idle` before it returns).
@@ -140,6 +142,11 @@ mod web {
         let _ = js::player_play(file_id, url, js::opt_f64(start), js::opt_f64(stop), rebound).await;
     }
 
+    /// Only the Android service plays a track the page did not ask for.
+    pub fn title() -> String {
+        String::new()
+    }
+
     /// Why the last playback failed. An `<audio>` element does not say.
     pub fn failure() -> Option<String> {
         None
@@ -260,6 +267,14 @@ mod native {
 
     type Handler = Rc<dyn Fn(Event)>;
 
+    /// The file that follows another one in the service's queue. player.rs names it before it plays the first, and
+    /// `play_files` empties the queue, so it is kept with the file it follows and sent again after each start.
+    struct Queued {
+        after: String,
+        /// Its `waits`: only Next (a headset, the lock screen, the TV remote) goes on to it.
+        item: service::QueueItem,
+    }
+
     #[derive(Default)]
     struct Out {
         handler: Option<Handler>,
@@ -267,14 +282,18 @@ mod native {
         current: Option<String>,
         /// The preview's end bound, in seconds.
         end_at: Option<f64>,
-        /// The next file the service has queued after the current one.
-        next: Option<String>,
+        next: Option<Queued>,
+        /// The file the service moved on from by itself, still in its queue: Previous goes back to it.
+        previous: Option<String>,
         /// The state last reported, so each change is reported once.
         reported: String,
         last_whole_second: i64,
         /// A seek to apply once the planned next file starts (gig preview's load cue).
         next_start: Option<f64>,
         polling: bool,
+        /// The service has been on `current`: if it is elsewhere now, it moved by itself. Until then it may still be on
+        /// the track before, which says nothing.
+        reached: bool,
     }
 
     thread_local! {
@@ -342,11 +361,13 @@ mod native {
             pub error: String,
         }
         #[allow(dead_code)]
+        #[derive(Clone)]
         pub struct QueueItem {
             pub id: String,
             pub preview: Option<String>,
             pub title: String,
             pub artist: String,
+            pub waits: bool,
         }
         pub fn player_state() -> PlayerState {
             PlayerState {
@@ -399,6 +420,7 @@ mod native {
                 .or_else(|| track.as_ref().and_then(|t| t.title.clone()))
                 .unwrap_or_else(|| "Cloud Booth".to_owned()),
             artist: track.and_then(|t| t.artist).unwrap_or_default(),
+            waits: false,
         }
     }
 
@@ -406,22 +428,58 @@ mod native {
     fn poll() {
         let state = service::player_state();
         let file = file_of(&state.media_id).map(str::to_owned);
-        let (current, next, end_at) = with(|o| (o.current.clone(), o.next.clone(), o.end_at));
+        let (current, reached, next, previous, end_at) = with(|o| {
+            (
+                o.current.clone(),
+                o.reached,
+                o.next
+                    .as_ref()
+                    .filter(|n| Some(&n.after) == o.current.as_ref())
+                    .map(|n| (n.item.id.clone(), n.item.waits)),
+                o.previous.clone(),
+                o.end_at,
+            )
+        });
         let Some(current) = current else {
             return;
         };
 
-        // The service moved on to the queued next file by itself (the screen may have been off).
+        // The service moved by itself (the screen may have been off): the track ended, or Next or Previous was
+        // pressed outside the app.
         if file.as_deref() != Some(current.as_str()) {
-            if file.is_some() && file == next {
+            if !reached {
+                return;
+            }
+            let moved = if file.is_some() && file == previous {
+                with(|o| {
+                    o.next = None;
+                    o.next_start = None;
+                    o.previous = None;
+                });
+                Some(("skippedBack", None))
+            } else if let Some(next) = next.filter(|(id, _)| Some(id) == file.as_ref()) {
                 let start = with(|o| {
                     o.next = None;
+                    o.previous = Some(current.clone());
                     o.next_start.take()
                 });
-                report("ended");
+                Some((if next.1 { "skipped" } else { "ended" }, start))
+            } else if file.is_some() {
+                // To a track queued before this page started: it shows what the service says.
+                with(|o| o.current.clone_from(&file));
+                report("moved");
+                return;
+            } else {
+                None
+            };
+            if let Some((event, start)) = moved {
+                report(event);
                 // player.rs advanced to the same file: `play` found it already playing. Else adopt it.
                 if with(|o| o.current.as_deref() != file.as_deref()) {
-                    with(|o| o.current.clone_from(&file));
+                    with(|o| {
+                        o.current.clone_from(&file);
+                        o.reached = true;
+                    });
                     report("loading");
                 }
                 if let Some(start) = start.filter(|s| *s > 0.0) {
@@ -430,6 +488,7 @@ mod native {
             }
             return;
         }
+        with(|o| o.reached = true);
 
         let time = seconds(state.position_ms);
         let duration = seconds(state.duration_ms);
@@ -469,6 +528,23 @@ mod native {
         }
     }
 
+    fn start_file(file_id: &str, url: &str, at: f64) {
+        with(|o| o.reached = false);
+        service::play_files(&[describe(file_id, url)], 0, millis(at), true);
+        send_next();
+    }
+
+    /// Tells the service what follows the current file, or that nothing does.
+    fn send_next() {
+        let next = with(|o| {
+            o.next
+                .as_ref()
+                .filter(|n| Some(&n.after) == o.current.as_ref())
+                .map(|n| n.item.clone())
+        });
+        service::set_next(next.as_slice());
+    }
+
     pub async fn play(
         file_id: &str,
         url: &str,
@@ -484,19 +560,22 @@ mod native {
             with(|o| {
                 o.current = Some(file_id.to_owned());
                 o.end_at = stop;
-                o.next = None;
+                if playing_file.as_deref() != Some(file_id) {
+                    o.previous = None;
+                }
                 o.last_whole_second = -1;
             });
             if playing_file.as_deref() == Some(file_id) {
                 // Already there: the service moved on to it by itself.
+                with(|o| o.reached = true);
                 if let Some(start) = start.filter(|s| *s > 0.0) {
                     service::seek(millis(start));
                 }
                 service::resume();
+                send_next();
             } else {
                 report("loading");
-                let item = describe(file_id, url);
-                service::play_files(&[item], 0, millis(start.unwrap_or(0.0)), true);
+                start_file(file_id, url, start.unwrap_or(0.0));
             }
             return;
         }
@@ -508,7 +587,7 @@ mod native {
         }
         if state.idle || playing_file.as_deref() != Some(file_id) {
             let at = start.unwrap_or_else(|| seconds(state.position_ms));
-            service::play_files(&[describe(file_id, url)], 0, millis(at), true);
+            start_file(file_id, url, at);
         } else {
             service::resume();
         }
@@ -517,6 +596,11 @@ mod native {
     /// Why the last playback failed, in the service's words (they name no address or token).
     pub fn failure() -> Option<String> {
         Some(service::player_state().error).filter(|e| !e.is_empty())
+    }
+
+    /// The playing track's title, as the service has it.
+    pub fn title() -> String {
+        service::player_state().title
     }
 
     /// What the service is already playing: it runs on without the app, so a page that starts joins it
@@ -539,6 +623,8 @@ mod native {
             o.current = Some(id.clone());
             o.end_at = None;
             o.next = None;
+            o.previous = None;
+            o.reached = true;
             o.reported.clear();
             o.last_whole_second = -1;
         });
@@ -556,6 +642,8 @@ mod native {
             o.current = Some(file_id.to_owned());
             o.end_at = None;
             o.next = None;
+            o.previous = None;
+            o.reached = false;
             o.last_whole_second = -1;
         });
         service::play_files(&[describe(file_id, url)], 0, millis(position), false);
@@ -570,6 +658,7 @@ mod native {
             o.current = None;
             o.end_at = None;
             o.next = None;
+            o.previous = None;
             o.next_start = None;
         });
         service::stop();
@@ -601,29 +690,36 @@ mod native {
         None
     }
 
-    /// Queues `next` after the current file in the service when the app would advance to it by itself
-    /// (`auto`: continuous play or gig preview), so it plays on with the screen off.
-    pub fn plan(_current: &PlanItem, next: Option<&PlanItem>) {
-        let preview = |n: &PlanItem| n.url.as_deref().and_then(preview_of);
-        let next = next.filter(|n| n.auto && (!n.stream || preview(n).is_some()));
-        let wanted = next.map(|n| n.id.clone());
-        if with(|o| o.next == wanted) {
-            return;
-        }
-        with(|o| {
-            o.next.clone_from(&wanted);
-            o.next_start = next.and_then(|n| n.start);
+    /// Queues `next` after the current file in the service, so Next works from a headset or the lock screen. Playback
+    /// goes on to it by itself, also with the screen off, only when the app would advance (`auto`: continuous play or
+    /// gig preview); else the service stops before it.
+    pub fn plan(current: &PlanItem, next: Option<&PlanItem>) {
+        let next = next.and_then(|n| {
+            let preview = n.url.as_deref().and_then(preview_of);
+            (!n.stream || preview.is_some()).then_some((preview, n))
         });
-        let items: Vec<service::QueueItem> = next
-            .map(|n| service::QueueItem {
+        let start = next.as_ref().and_then(|(_, n)| n.start);
+        let next = next.map(|(preview, n)| Queued {
+            after: current.id.clone(),
+            item: service::QueueItem {
                 id: n.id.clone(),
-                preview: preview(n),
+                preview,
                 title: n.title.clone(),
                 artist: n.artist.clone(),
-            })
-            .into_iter()
-            .collect();
-        service::set_next(&items);
+                waits: !n.auto,
+            },
+        });
+        let key = |q: &Queued| (q.after.clone(), q.item.id.clone(), q.item.waits);
+        let playing = with(|o| {
+            let changed = o.next.as_ref().map(key) != next.as_ref().map(key);
+            o.next = next;
+            o.next_start = start;
+            changed && o.current.as_deref() == Some(current.id.as_str())
+        });
+        // Else `play` sends it, once the file it follows starts.
+        if playing {
+            send_next();
+        }
     }
 
     #[must_use]

@@ -52,9 +52,11 @@ Smoke-test the tagged URL the command prints (`https://rust---traktor-google-dri
 its sign-in screen. Google sign-in only works on
 origins authorized for the OAuth client (GCP project `gdrive-toni-268419`), so test sign-in on the main URL after the move.
 
-Then move traffic, and keep the previous revision's name for rollback:
+Then move traffic, and keep the previous revision's name for rollback. The first command is the test gate: it waits for the
+suite's run of that commit on `master`, and traffic moves only if it passed. A rollback needs no gate.
 
 ```bash
+scripts/require-suite.sh $TAG && \
 gcloud run services update-traffic traktor-google-drive --project traktor-toni-2025 --region europe-north1 \
   --to-revisions=<new revision>=100
 # rollback
