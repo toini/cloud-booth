@@ -774,9 +774,10 @@ export function gaps() {
 
 /* ---------- the DJ engine (ADR 20261220-83 §4) ---------- */
 
-// Drive tracks play through the Rust engine (dj/engine.js) when
-// localStorage 'player:engine' is 'on': sample-exact gapless hand-overs, and
-// beat-matched or crossfaded ones in gig preview. Store streams (no CORS) and
+// Drive tracks play through the Rust engine (dj/engine.js): sample-exact
+// gapless hand-overs, and beat-matched or crossfaded ones in gig preview.
+// localStorage 'player:engine' = 'off' keeps them on <audio>, and 'on' forces
+// the engine where it is not the default (engineByDefault). Store streams (no CORS) and
 // anything the engine cannot open stay on <audio>, with no error shown.
 let backend = 'audio';          // what plays the loaded track: 'audio' | 'engine'
 let engineTime = 0;             // the engine's position for the loaded track
@@ -786,8 +787,20 @@ const engineFailed = new Set(); // files the engine could not open
 const gridOf = new Map();       // fileId -> { bpm, gridMs }, from plan()
 let nextPlan = null;            // plan()'s next track
 
+/**
+ * Everywhere but on an iPhone or iPad, whose background playback nobody has
+ * checked on a device yet. Every browser there is WebKit, and an iPad says it
+ * is a Mac: only its touch screen tells.
+ */
+function engineByDefault() {
+    const ua = navigator.userAgent;
+    return !/iPhone|iPad|iPod/.test(ua) && !(/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+}
+
 function engineEnabled() {
-    try { return localStorage.getItem('player:engine') === 'on'; } catch { return false; }
+    let choice = null;
+    try { choice = localStorage.getItem('player:engine'); } catch { /* storage blocked: the default */ }
+    return choice === 'on' || (choice !== 'off' && engineByDefault());
 }
 
 function engineEligible(fileId, url) {
@@ -1162,5 +1175,5 @@ async function engineAuthFailed() {
 
 /** What the engine does now, for tests and diagnostics. */
 export function engineState() {
-    return { backend, parked, enabled: engineEnabled(), broken: engineBroken, failed: [...engineFailed], ...dj.debug() };
+    return { backend, parked, fileId: currentId, paused: !wantPlaying, enabled: engineEnabled(), broken: engineBroken, failed: [...engineFailed], ...dj.debug() };
 }

@@ -30,7 +30,21 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    // The same promises on `<audio>`, which iPhones and iPads play through and the engine falls back to.
+    {
+      name: 'audio-element',
+      testMatch: /(player|gig-preview|prefetch|remember|token-expiry)\.spec\.ts/,
+      use: {
+        ...devices['Desktop Chrome'],
+        storageState: {
+          cookies: [],
+          origins: [{ origin: `http://localhost:${PORT}`, localStorage: [{ name: 'player:engine', value: 'off' }] }],
+        },
+      },
+    },
+  ],
   webServer: {
     command: server.command,
     url: `http://localhost:${PORT}`,

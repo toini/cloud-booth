@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { useAudioElement } from './heard';
 import { mockDrive, seedToken } from './drive-mock';
 import { mockCastSdk, castLoads } from './cast-mock';
 
@@ -319,6 +320,7 @@ test.describe('gig preview from where you are', () => {
   const PLAYBACK_KEY = 'playback:v1';
 
   async function slowMotion(page: Page) {
+    await useAudioElement(page); // the engine has no such speed
     await page.addInitScript(() => {
       const w = window as unknown as { __rate: number };
       w.__rate = 0.1;
@@ -667,6 +669,7 @@ test.describe('gig preview while browsing', () => {
     }, path);
 
   async function slowMotion(page: Page) {
+    await useAudioElement(page); // the engine has no such speed
     await page.addInitScript(() => {
       const play = HTMLMediaElement.prototype.play;
       HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {

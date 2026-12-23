@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { heard, useAudioElement } from './heard';
 import { mockDrive, seedToken, makeWav, isDirect, FAKE_TOKEN, type DriveCall } from './drive-mock';
 
 /**
@@ -17,11 +18,7 @@ const RENEWED = 'renewed-access-token';
 const playButtons = (page: Page) => page.locator('#playlist-table tbody .play-button');
 const title = (page: Page) => page.locator('.player-title');
 
-const audio = (page: Page) =>
-  page.evaluate(async () => {
-    const a = (await import('/player.js')).element();
-    return { current: a?.currentTime ?? -1, paused: a?.paused ?? true, src: a?.src ?? '' };
-  });
+const audio = heard;
 
 const bufferState = (page: Page) =>
   page.evaluate(async () => (await import('/player.js')).bufferState());
@@ -355,6 +352,7 @@ test.describe('streaming a file too big to download', () => {
   // The network comes back between a reload that failed and the question whether the file is still served.
   // The reload failed before any data, so the browser calls the file unsupported, and the proxy answers 200.
   test('a reconnect that fails just as the network returns is not called a bad file', async ({ page }) => {
+    await useAudioElement(page);
     await mockDrive(page, { wavSeconds: 300, maxSliceBytes: 256 * 1024 });
     await seedToken(page);
     await page.goto(`/playlist/${RECORDED}`);
@@ -378,6 +376,7 @@ test.describe('streaming a file too big to download', () => {
 
 test.describe('gig preview from the cache', () => {
   test('the prefetched next track still plays only its preview range', async ({ page }) => {
+    await useAudioElement(page);
     // At a tenth of the speed, so the next track is downloaded well before it starts.
     await page.addInitScript(() => {
       const play = HTMLMediaElement.prototype.play;

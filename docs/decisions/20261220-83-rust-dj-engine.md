@@ -276,3 +276,14 @@ the very start of a file.
 - **Only where the engine plays.** With the engine off, on Cast, or when another device plays, the button is not there. `<audio>` standing
   in for the engine on a hidden page keeps the tempo and key lock, but has no EQ.
 - **Android has no controls yet.** The engine there has the same calls; the app does not reach them.
+
+## Amendment 2026-12-23: the engine is the web's default, except on iPhone and iPad
+
+Drive tracks on the web play through the engine without a switch. The gaps §4's 2026-12-21 amendment listed are closed.
+
+- **iPhones and iPads stay on `<audio>`,** in every browser, since all of them are WebKit there. When iOS suspends a hidden page's audio, and
+  whether it lets `<audio>` take over, has not been checked on a device. An iPad says it is a Mac, so a Mac with a touch screen counts as one.
+- **`localStorage` `player:engine` still decides when it is set:** `off` keeps a browser on `<audio>`, and `on` tries the engine on an iPhone.
+- **The way back** is that switch for one browser, and `engineByDefault()` in `player.js` for everyone.
+- **The e2e contract runs on the engine.** The playback specs run a second time on `<audio>` (project `audio-element`), because iPhones use it
+  and the engine falls back to it. Specs about what only an element has (the primed spare one, its speed, its errors) run on `<audio>` alone.

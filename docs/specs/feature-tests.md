@@ -17,7 +17,8 @@ How to read a cell:
 How the tests run:
 
 - **Web:** Playwright in Chromium, with Google mocked (`playwright.config.ts`, `playwright.auth.config.ts`, `playwright.remote.config.ts`,
-  `playwright.spotify.config.ts`).
+  `playwright.spotify.config.ts`). Tracks play through the DJ engine; the project `audio-element` repeats the playback specs on `<audio>`,
+  which iPhones and iPads use. No spec runs on a real iPhone.
 - **Phone, tablet, TV:** Playwright drives the installed app's WebView on an emulator, and adb reads what the system sees
   (`playwright.android.config.ts`). "Plays" means the mixer takes the app's frames at real time, the output is not
   silent, and the media session's position advances (`expectAudible`).

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { heard } from './heard';
 import { mockDrive, seedToken, FAKE_TOKEN } from './drive-mock';
 
 const PSYTECH = '0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a'; // in folder "My Sets"
@@ -11,12 +12,7 @@ const stored = (page: Page, key: string) => page.evaluate((k) => localStorage.ge
 const storedPlayback = async (page: Page) => JSON.parse((await stored(page, PLAYBACK_KEY)) ?? 'null');
 
 /** The app's one audio element, through the same module instance Blazor imported. */
-const audioState = (page: Page) =>
-  page.evaluate(async () => {
-    const player = await import('/player.js');
-    const el = player.element() as HTMLAudioElement | null;
-    return el ? { current: el.currentTime, paused: el.paused, src: el.currentSrc } : null;
-  });
+const audioState = heard;
 
 /** Seeds a record for Beta Pulse at 1 s and opens its playlist, so it is cued. */
 async function restoreBeta(page: Page) {

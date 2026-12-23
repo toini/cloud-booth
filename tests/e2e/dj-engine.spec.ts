@@ -371,3 +371,32 @@ test('turning the engine off sends the next load back to <audio>', async ({ page
     return a?.currentTime ?? 0;
   })).toBeGreaterThan(0.3);
 });
+
+const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15';
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
+const ANDROID = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
+
+for (const [device, userAgent, touch, choice, expected] of [
+  ['a Mac', MAC, 0, null, 'engine'],
+  ['an Android phone', ANDROID, 5, null, 'engine'],
+  ['an iPhone', IPHONE, 5, null, 'audio'],
+  ['an iPad, which says it is a Mac', MAC, 5, null, 'audio'],
+  ['an iPhone set to on', IPHONE, 5, 'on', 'engine'],
+  ['a Mac set to off', MAC, 0, 'off', 'audio'],
+] as const) {
+  test(`${device} plays through ${expected === 'engine' ? 'the engine' : '<audio>'}`, async ({ browser }) => {
+    const context = await browser.newContext({ userAgent });
+    const page = await context.newPage();
+    await page.addInitScript(([points, value]) => {
+      Object.defineProperty(navigator, 'maxTouchPoints', { get: () => points });
+      if (value) localStorage.setItem('player:engine', value as string);
+    }, [touch, choice] as const);
+    await mockDrive(page);
+    await seedToken(page);
+    await page.goto(`/playlist/${PSYTECH}`);
+    await playButtons(page).first().click();
+    await expect.poll(async () => page.evaluate(async () => (await import('/player.js')).position().current)).toBeGreaterThan(0.3);
+    expect((await engine(page)).backend).toBe(expected);
+    await context.close();
+  });
+}
