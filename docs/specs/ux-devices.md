@@ -42,6 +42,34 @@ pairing and the status.
   fails, it offers Retry. The car's sign-in screen closes at approval too, and its media screen shows the loading.
 - **Sign-out** deletes what the device kept of the collection, in the pages' cache and in the media service.
 
+## Spotify
+
+Only when the server has a Spotify client ([ADR 20261222-46](../decisions/20261222-46-spotify-playlists.md)); never on the TV or in the car.
+
+- **Sidebar:** a section of its own under the collection's status, headed by Spotify's logo (green, on a black plate, 88px wide): "Connect
+  Spotify", or liked tracks, the playlists (the first 500) and "Spotify connection".
+- **`/spotify`:** what connecting gives and does not give, the terms, then "Accept and connect" and "Continue to Spotify", which opens a
+  browser tab. The page waits and notices the result. Connected, it shows how long the connection lasts and "Disconnect Spotify".
+- **`/spotify/liked`, `/spotify/playlist#{id}`:** the logo, the name, "OPEN SPOTIFY", and rows with "PLAY ON SPOTIFY" in place of a play
+  button. A row with no link says why. Below 641px the album and the time are left out. Longer lists have "Load more".
+- **Wording and logo follow Spotify's guidelines:** those two button texts as they are, the logo unaltered, never in a scheme's colours.
+
+## Search
+
+`/search`, over the collection already loaded. Nothing typed leaves the device: not in the URL, storage, logs, requests or the
+remote-control snapshot. The matching is `crates/core/src/search.rs`.
+
+- **Way in:** a link drawn as a box in the header. Below 641px it has a row of its own under the header's buttons, hidden on
+  `/search` itself. On a keyboard "/" or Ctrl/Cmd+K. It is never a text field in the header: that would keep the TV remote's Left and Right.
+- **Matching:** every word must match, in any order, as the start of a word, in the title, artist, album, label, genre, key, comment or
+  file name. Case and accents don't matter. A word nothing matches is tried again as a typo, and the page then says "No exact match".
+- **Narrowing:** `artist:`, `title:`, `album:`, `label:`, `genre:`, `comment:`, `key:8a`, `bpm:120-128`, `rating:>=4`, `added:2025`.
+- **Results:** playlists found by name (4, then "Show all"), tracks (20, then "Show more tracks"), then the playlists that hold those
+  tracks. A track plays in place, and the results it was played from stay the queue while the person types on. A playlist opens, and Back
+  returns to the results. Enter moves to the first result.
+- **Google TV:** the box takes the focus. For the arrows a found track counts as its whole row, so Down from the box reaches it.
+  The box opens the TV's keyboard, which keeps the arrows until Back closes it. The player bar is hidden while it is open.
+
 ## Google TV (10-foot)
 
 Built:
@@ -54,6 +82,7 @@ Built:
 - **D-pad order** is spatial (`nav.js`): arrows move to the nearest item in that direction, so the sidebar, the list and
   the player's buttons form one grid. Hidden items (the closed sidebar's) don't count, Left and Right don't jump to another
   row far above or below, and a button that was disabled while it worked keeps its place. Entering a list focuses its playing row, else its first row.
+  Down from the last row enters the player bar at play/pause, and Up from the first row reaches the buttons above the list.
 - **Focus stays put after play.** Focus that moves with no key press or tap within 600 ms goes back to the item the
   user was on. On the Bravia, focus landed on the player's Previous button after play. The suspected cause is the
   WebView taking focus back when playback starts; it did not reproduce on the emulator, so the guard is still to be
@@ -99,7 +128,8 @@ Cost: a new view and a seekable progress bar.
 
 ## Web app on these devices
 
-- **Phone (below 641px).** The top bar shows the wordmark alone, so "CLOUD BOOTH" is not cut short.
+- **Top bar.** "CLOUD BOOTH" is never cut short. Below 880px (a phone, a tablet in portrait) it stands alone, without
+  "Music Collection".
 - **Playlist table.** The title gets about 2.5 times the width of each other text column, and the table's minimum width
   follows the columns shown (`table_style` in `playlist.rs`), so hiding columns makes it fit a narrow screen; below that
   width it scrolls sideways inside its box. A dragged width wins. The expand column is there only when a row can expand.

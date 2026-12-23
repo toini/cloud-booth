@@ -19,10 +19,12 @@ use crate::browser;
 use crate::components::error_banner::ErrorBanner;
 use crate::components::folder_tree::FolderTree;
 use crate::components::player_bar::PlayerBar;
+use crate::components::search_link::SearchLink;
 use crate::components::shell::{CastBar, CastButton, CrateNav, RemoteToggle};
+use crate::components::spotify_nav::SpotifyNav;
 use crate::notify;
 use crate::router::{self, NavLink};
-use crate::services::{auth, layout};
+use crate::services::{auth, layout, spotify};
 
 const COLLAPSED_KEY: &str = "sidebar-collapsed:v1";
 
@@ -111,6 +113,7 @@ pub fn MainLayout(children: Element) -> Element {
 
     let sign_out = move |_| {
         crate::platform::spawn(async {
+            spotify::sign_out().await;
             auth::log_out().await;
             router::force_load("/login");
         });
@@ -175,6 +178,8 @@ pub fn MainLayout(children: Element) -> Element {
                 }
                 CrateNav {}
                 FolderTree {}
+                // A section of its own, after the collection (ADR 20261222-46 §5).
+                SpotifyNav {}
             }
 
             if drawer_open() {
@@ -205,6 +210,7 @@ pub fn MainLayout(children: Element) -> Element {
                         a { class: "top-brand-logo", href: "/music", "b-layout": "", "CLOUD BOOTH" }
                         span { class: "brand-text", "b-layout": "", "Music Collection" }
                     }
+                    SearchLink {}
                     RemoteToggle {}
                     CastButton {}
                     button { class: "link-button", "b-layout": "", onclick: crate::platform::on_ui(sign_out), "Sign out" }

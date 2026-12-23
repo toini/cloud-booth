@@ -19,6 +19,10 @@ test('every page title ends in the app name', async ({ page }) => {
   await expect(page).toHaveTitle('Collection · Cloud Booth');
   await page.goto(PSYTECH);
   await expect(page).toHaveTitle('Psytech 2024 · Cloud Booth');
+  for (const path of ['/search', '/discover/H', '/spotify', '/spotify/liked']) {
+    await page.goto(path);
+    await expect(page, path).toHaveTitle(/^(?!Collection|Psytech).+ · Cloud Booth$/);
+  }
 });
 
 for (const [device, width, height] of [
@@ -35,14 +39,14 @@ for (const [device, width, height] of [
       await page.evaluate(() => document.body.classList.add('cb-shared', 'tv'));
     }
 
-    // One line, on the screen (the drawer slides in), not clipped by a parent, and clear of the buttons to its right.
+    // One line, on the screen (the drawer slides in), not cut short, and clear of the buttons to its right.
     const fits = (selector: string) => page.locator(selector).evaluate((el) => {
       const range = document.createRange();
       range.selectNodeContents(el);
       const text = range.getBoundingClientRect();
-      const clip = [...function* () { for (let p = el.parentElement; p; p = p.parentElement) yield p; }()]
+      const clip = [...function* () { for (let p: Element | null = el; p; p = p.parentElement) yield p; }()]
         .filter((p) => getComputedStyle(p).overflowX !== 'visible').map((p) => p.getBoundingClientRect().right);
-      const next = [...document.querySelectorAll('.remote-toggle, .sidebar-close')]
+      const next = [...el.closest('.sidebar, .top-row')!.querySelectorAll('.search-link, .remote-toggle, .sidebar-close')]
         .map((b) => b.getBoundingClientRect()).filter((b) => b.width > 0 && b.left > text.left && b.top < text.bottom && b.bottom > text.top);
       return {
         lines: new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size,
@@ -58,6 +62,8 @@ for (const [device, width, height] of [
       await page.locator('.sidebar-toggle').click();
     }
     await expect(page.locator('.traktor-logo h4')).toHaveText('CLOUD BOOTH');
+    // The drawer has finished sliding in.
+    await expect.poll(() => page.locator('.sidebar').evaluate((el) => el.getBoundingClientRect().left)).toBe(0);
     await expect.poll(() => fits('.traktor-logo h4')).toEqual(ok);
   });
 }

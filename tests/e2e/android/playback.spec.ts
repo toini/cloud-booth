@@ -1,3 +1,4 @@
+import { APP } from './device';
 import { drive, expect, expectAudible, expectPosition, expectSilent, openPlaylist, play, row, seekTo, test } from './fixtures';
 
 /** The player on Android: the page's controls against the media service that really plays. */
@@ -25,6 +26,18 @@ test('next and previous step through the playlist', async ({ app, device }) => {
   await expectAudible(device);
 });
 
+test('Next on a headset or the lock screen goes to the next track, without Continuous', async ({ app, device }) => {
+  await openPlaylist(app, 'Psytech 2024');
+  await play(app, 'Alpha Drift');
+  await expectAudible(device);
+  for (const title of ['Beta Pulse', 'Gamma Echo']) {
+    await device.mediaKey('next');
+    await expect.poll(async () => (await device.session())?.title).toBe(title);
+    await expect(app.locator('.player-title')).toContainText(title);
+  }
+  await expectAudible(device);
+});
+
 test('without Continuous the music stops at the end of the track', async ({ app, device }) => {
   await openPlaylist(app, 'Psytech 2024');
   await play(app, 'Alpha Drift');
@@ -32,6 +45,22 @@ test('without Continuous the music stops at the end of the track', async ({ app,
   await seekTo(app, 0.98);
   await expectSilent(device);
   expect((await device.session())?.title).toBe('Alpha Drift');
+});
+
+test('a pause right after a jump keeps the place for the next start', async ({ app, device }) => {
+  await openPlaylist(app, 'Psytech 2024');
+  await play(app, 'Alpha Drift');
+  // The file's own length, not the one Traktor has: the press is a fraction of it.
+  await expect(app.locator('.player-time')).toContainText('/3:00');
+  await seekTo(app, 0.5);
+  await expectPosition(device, 85, 100);
+  await app.locator('.player-toggle').click();
+  await expect(app.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play');
+  await device.detach();
+  await device.shell(`am force-stop ${APP}`);
+  const page = await device.launch();
+  await expect(page.locator('.player-title')).toContainText('Alpha Drift');
+  await expect(page.locator('.player-time')).toContainText(/1:[2-4]\d\//);
 });
 
 test('Continuous plays the next row when a track ends, also with the screen off', async ({ app, device }) => {
@@ -88,7 +117,6 @@ test('an MP3 gets its waveform', async ({ app }) => {
 });
 
 test('jumping an hour ahead in a two-hour MP3 does not download what it skips', async ({ app, device }) => {
-  test.fail(true, 'The engine reads up to the new place: https://github.com/toini/traktor-google-drive/pull/63');
   await openPlaylist(app, 'Recorded sets');
   await play(app, 'Z11-3 2021-09-17');
   await expectAudible(device);

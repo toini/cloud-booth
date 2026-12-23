@@ -1,0 +1,99 @@
+/* Spotify's section and pages (ADR 20261222-46). Spotify's design guidelines: the green logo on black only, at
+   least 70px wide, unchanged; its content in rows of its own. Colours other than the logo's plate come from
+   schemes.css. */
+.spotify-logo {
+    display: inline-flex;
+    align-items: center;
+    padding: 10px 12px;
+    background: #000;
+    border-radius: 6px;
+}
+.spotify-logo img { display: block; width: 88px; height: auto; }
+
+.spotify-nav {
+    display: flex;
+    flex-direction: column;
+    padding: 0.75rem 0 2rem;
+    border-top: 1px solid var(--cb-line);
+}
+.spotify-nav-head { padding: 0 1rem 0.5rem; }
+.spotify-nav-link {
+    display: block;
+    min-height: 28px;
+    padding: 4px 12px 4px 13px;
+    border: 0;
+    border-left: 3px solid transparent;
+    background: none;
+    color: var(--cb-text-2);
+    font-size: 13px;
+    line-height: 20px;
+    text-align: left;
+    text-decoration: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 0 0 auto;
+}
+.spotify-nav-link:hover { color: var(--cb-text); background: var(--cb-deep-3); border-left-color: var(--cb-accent-hover); }
+.spotify-nav-link.active { color: var(--cb-text); border-left-color: var(--cb-accent); background: var(--cb-deep-3); font-weight: 600; }
+.spotify-nav-link.subtle { color: var(--cb-muted); }
+.spotify-nav-note { margin: 0; padding: 4px 1rem; color: var(--cb-muted); font-size: 12px; }
+.spotify-nav-note.error, .spotify-problem { color: #ff7b72; }
+
+.spotify-page { max-width: 80rem; padding: 1rem 0 2rem; color: var(--cb-text-soft); }
+.spotify-page h1 { margin: 1rem 0 0.5rem; color: var(--cb-text); font-size: 22px; font-weight: 600; }
+.spotify-note { color: var(--cb-muted); font-size: 13px; }
+.spotify-link { color: var(--cb-accent-soft); }
+.spotify-limits { padding-left: 1.2rem; }
+
+.spotify-header { display: flex; align-items: center; gap: 1rem; margin-bottom: 0.5rem; }
+.spotify-heading { flex: 1 1 auto; min-width: 0; }
+.spotify-heading h1 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.spotify-button {
+    display: inline-block;
+    padding: 0.55rem 1rem;
+    border: 1px solid var(--cb-line-strong);
+    border-radius: 6px;
+    background: var(--cb-deep-3);
+    color: var(--cb-text);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+}
+.spotify-button:hover { border-color: var(--cb-accent-hover); color: var(--cb-text); }
+.spotify-button.primary { border-color: var(--cb-accent); background: var(--cb-accent); color: var(--cb-on-accent); }
+.spotify-button.small { padding: 0.3rem 0.6rem; font-size: 11px; }
+
+.spotify-table { width: 100%; table-layout: fixed; border-collapse: collapse; margin: 0.75rem 0 1rem; font-size: 13px; }
+.spotify-table th {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--cb-line);
+    color: var(--cb-muted);
+    font-size: 11px;
+    text-align: left;
+    text-transform: uppercase;
+}
+.spotify-table td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--cb-line);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.spotify-table th:nth-child(4) { width: 5rem; }
+.spotify-table th:last-child { width: 9.5rem; }
+.spotify-table .title { color: var(--cb-text); }
+.spotify-table .title small { display: block; color: var(--cb-muted); white-space: normal; }
+.spotify-table .time { font-variant-numeric: tabular-nums; }
+.spotify-table .open { text-align: right; }
+.spotify-table .unavailable .title { color: var(--cb-muted); }
+.spotify-explicit { margin-right: 0.4rem; padding: 0 4px; border-radius: 2px; background: var(--cb-line-strong); color: var(--cb-text); font-size: 10px; }
+
+@media (max-width: 640.98px) {
+    .spotify-table .wide { display: none; }
+    .spotify-table th:last-child { width: 8.5rem; }
+    .spotify-table td, .spotify-table th { padding: 8px 6px; }
+    .spotify-header { flex-wrap: wrap; }
+}

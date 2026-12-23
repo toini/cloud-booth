@@ -6,6 +6,8 @@ Use these words in code, specs and the UI, with these meanings.
 - **Track**: a `COLLECTION/ENTRY` in the NML. Its audio file is resolved to a Drive file id by path.
 - **Set**: a recorded DJ set, a playlist named like `Z17.1 Psytech 2024-03-17` (`SetName`). It has entries and usually a recording.
 - **Entry**: one row of a set or playlist, pointing at a track. An **unresolved entry** points at a track with no Drive file.
+- **Search**: finding tracks and playlists in the loaded collection from one typed query, on the device. A **filter** in it narrows one
+  field: `artist:`, `bpm:120-128`, `key:8a`.
 - **Cue markers**: Traktor's cue points on a track (`CueMarkers`), drawn on the waveform.
 - **Gig preview**: playing a set's tracks back to back with cue-aware gaps ([ADR 20261018-47](docs/decisions/20261018-47-waveform-cue-markers-gig-preview.md)).
 - **Beatgrid**: a track's tempo (`TEMPO BPM`) and its anchor, the grid cue (`CUE_V2 TYPE="4"`) on a downbeat. Beats fall at equal spacing on
@@ -26,6 +28,9 @@ Use these words in code, specs and the UI, with these meanings.
   with no cookie (a Chromecast receiver, Media3 on Android) can stream ([ADR 20261025-71](docs/decisions/20261025-71-cast-media-tickets.md)).
 - **Server session**: the `tgd_session` cookie, the sealed Google refresh token for the web page ([ADR 20261101-38](docs/decisions/20261101-38-server-refresh-token.md)).
 - **Device session**: the same sealed refresh token, given to a native app as an opaque Bearer value ([ADR 20261220-52](docs/decisions/20261220-52-device-sessions.md)).
+- **Spotify session**: Spotify's refresh token, sealed for one Google account: the `tgd_spotify` cookie in a browser, an opaque value in the
+  Android app. It lasts 180 days from the sign-in ([ADR 20261222-46](docs/decisions/20261222-46-spotify-playlists.md)).
+- **Spotify track**: a row of a Spotify playlist or of the liked tracks. Never a **Track**: it opens in Spotify and never reaches the player.
 - **Pairing**: how a device signs in: it shows a **pairing code** (`XXXX-XXXX`, ten minutes), a browser signed in on the website approves it at `/pair`, and the device gets a device session around that browser's grant.
 - **Discover**: finding new tracks from **seeds** (tracks in the collection) on Bandcamp, Discogs and SoundCloud. Found tracks sit in the
   **queue**, and the ones kept go to the **shortlist** ([ADR 20261025-54](docs/decisions/20261025-54-track-discovery.md)).

@@ -35,6 +35,9 @@ const MAX_CONSECUTIVE_FAILURES: u32 = 3;
 /// How long "Preview stopped: …" stays in the player bar.
 const STOPPED_REASON_SHOWN_FOR: Duration = Duration::from_secs(8);
 
+/// Starts the queue id of search results, which are no playlist (services/search.rs).
+pub const SEARCH_QUEUE_PREFIX: &str = "search:";
+
 /// A playlist row. Compared by identity (`Rc::ptr_eq`): a playlist can list
 /// the same Drive file twice, and only the copy that was played is "current".
 pub type Row = Rc<FileEntry>;
@@ -411,7 +414,7 @@ pub fn has_queue() -> bool {
 /// The playlist whose rows the queue holds, if any.
 #[must_use]
 pub fn queue_playlist_uuid() -> Option<String> {
-    with(|s| s.queue_playlist.clone())
+    with(|s| s.queue_playlist.clone()).filter(|q| !q.starts_with(SEARCH_QUEUE_PREFIX))
 }
 
 #[must_use]
@@ -623,6 +626,9 @@ fn adopt_offer_for(file: &Row) {
         s.offer_playlist.is_some()
             && s.offer_playlist != s.queue_playlist
             && contains(&s.offer, file)
+            // Pausing the queue's own row is no new pick: search results share a track's row from one query to
+            // the next, and the queue stays the results it was played from.
+            && !(contains(&s.queue, file) && s.file.as_ref().is_some_and(|f| Rc::ptr_eq(f, file)))
     });
     if adopt {
         adopt_offer(Some(file));
@@ -710,6 +716,41 @@ fn plan_prefetch() {
 }
 
 /// The queue row after the loaded one, or `None` at the end.
+/// A track that would not play: skipped in gig preview, else reported.
+fn failed(id: &str, title: &str, preview: bool) {
+    if !preview {
+        errors::report(
+            "Playback failed",
+            Some(match audio::failure() {
+                Some(reason) => format!("fileId {id}. {reason}"),
+                None => format!("fileId {id}. The browser could not decode or fetch the audio."),
+            }),
+        );
+        return;
+    }
+    let failures = with(|s| {
+        s.consecutive_failures += 1;
+        s.consecutive_failures
+    });
+    if failures >= MAX_CONSECUTIVE_FAILURES {
+        end_preview_because(&format!(
+            "{MAX_CONSECUTIVE_FAILURES} tracks in a row failed"
+        ));
+        errors::report(
+            "Gig preview stopped",
+            Some(format!(
+                "{MAX_CONSECUTIVE_FAILURES} tracks in a row failed to play. Last: {title} (fileId {id})."
+            )),
+        );
+    } else {
+        errors::info(
+            &format!("Skipped \"{title}\" — it would not play"),
+            Some(format!("fileId {id}.")),
+        );
+        advance();
+    }
+}
+
 fn next_entry(s: &State) -> Option<Row> {
     let file = s.file.as_ref()?;
     if s.local_file_id.as_deref() != Some(&file.drive_file_id) {
@@ -1115,6 +1156,9 @@ async fn play_entry(file: Row) {
 /// lets Google's popup open; then picks up exactly where playback stopped.
 pub async fn sign_in_to_continue() {
     if auth::refresh_token().await.is_none() {
+        if auth::left_signed_out().await {
+            return;
+        }
         errors::info(
             "Still signed out — playback stays paused",
             Some(
@@ -1157,7 +1201,11 @@ pub async fn cue(file_id: &str, title: Option<String>, is_wav: bool, duration: f
     let (file_id, title, is_wav, duration, position) = match playing {
         // Its row, and whether it is a WAV, come with the playlist's rows.
         Some(p) if p.id != file_id => (p.id, Some(p.title), false, p.duration, p.position),
-        Some(p) => (p.id, title, is_wav, p.duration, p.position),
+        // The saved title can be the track before it.
+        Some(p) => {
+            let title = Some(p.title).filter(|t| !t.is_empty()).or(title);
+            (p.id, title, is_wav, p.duration, p.position)
+        }
         None => (file_id.to_owned(), title, is_wav, duration, position),
     };
     let file_id = file_id.as_str();
@@ -1184,6 +1232,11 @@ pub async fn cue(file_id: &str, title: Option<String>, is_wav: bool, duration: f
     auth::sync_proxy_cookie().await;
     if !adopted {
         audio::cue(file_id, &url, position);
+    }
+    // Next outside the app works from here on, once the track's playlist is here. Not on the web, where planning
+    // downloads files: a restored track may never be played.
+    if cfg!(not(target_arch = "wasm32")) {
+        plan_prefetch();
     }
 }
 
@@ -1344,12 +1397,13 @@ fn on_playback_state_changed(state: &str, file_id: Option<String>) {
             "playing" => PlaybackState::Playing,
             // A set that just finished is exactly the one you want to scrub back into.
             "paused" | "ended" => PlaybackState::Paused,
+            "skipped" | "skippedBack" | "moved" => PlaybackState::Loading,
             "unauthorized" => PlaybackState::Unauthorized,
             "error" | "blocked" => PlaybackState::Error,
             _ => PlaybackState::Idle,
         };
 
-        if state == "ended" {
+        if matches!(state, "ended" | "skipped" | "skippedBack" | "moved") {
             s.local_time = 0.0;
         } else if state == "idle" {
             s.local_file_id = None;
@@ -1376,37 +1430,24 @@ fn on_playback_state_changed(state: &str, file_id: Option<String>) {
     });
 
     let id = file_id.unwrap_or_default();
-    match state {
-        "error" if preview => {
-            let failures = with(|s| {
-                s.consecutive_failures += 1;
-                s.consecutive_failures
-            });
-            if failures >= MAX_CONSECUTIVE_FAILURES {
-                end_preview_because(&format!(
-                    "{MAX_CONSECUTIVE_FAILURES} tracks in a row failed"
-                ));
-                errors::report(
-                    "Gig preview stopped",
-                    Some(format!(
-                        "{MAX_CONSECUTIVE_FAILURES} tracks in a row failed to play. Last: {title} (fileId {id})."
-                    )),
-                );
+    if state == "error" && cfg!(not(target_arch = "wasm32")) {
+        // The media service renews the token by itself, and only fails when the account's access was withdrawn.
+        crate::platform::spawn(async move {
+            if auth::left_signed_out().await {
+                if preview {
+                    end_preview_because("the Google session expired");
+                }
+                audio::stop();
             } else {
-                errors::info(
-                    &format!("Skipped \"{title}\" — it would not play"),
-                    Some(format!("fileId {id}.")),
-                );
-                advance();
+                failed(&id, &title, preview);
             }
-        }
-        "error" => errors::report(
-            "Playback failed",
-            Some(match audio::failure() {
-                Some(reason) => format!("fileId {id}. {reason}"),
-                None => format!("fileId {id}. The browser could not decode or fetch the audio."),
-            }),
-        ),
+            changed();
+        });
+        changed();
+        return;
+    }
+    match state {
+        "error" => failed(&id, &title, preview),
         "blocked" => errors::report(
             "Playback blocked by the browser",
             Some(
@@ -1415,6 +1456,21 @@ fn on_playback_state_changed(state: &str, file_id: Option<String>) {
             ),
         ),
         "ended" if preview || continuous => advance(),
+        "skipped" => advance(),
+        "moved" => {
+            with(|s| {
+                s.file = s.queue.iter().find(|f| f.drive_file_id == id).cloned();
+                if let Some(f) = &s.file {
+                    s.last_index = index_in(&s.queue, f);
+                }
+                s.title = Some(audio::title());
+                s.current_url = Some(drive_audio::url_for(&id));
+                s.is_wav = false;
+                s.range = None;
+            });
+            plan_prefetch();
+        }
+        "skippedBack" => crate::platform::spawn(previous()),
         _ => {}
     }
 

@@ -1,5 +1,5 @@
 import { writeFile } from 'node:fs/promises';
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, request, type Page, type TestInfo } from '@playwright/test';
 import { Device } from './device';
 
 /** The emulator's name for the machine it runs on: no `adb reverse`, which an adb restart would drop. */
@@ -12,24 +12,26 @@ export const SIGN_IN = {
   drive: `${HOST}:${process.env.ANDROID_E2E_DRIVE_PORT}`,
 };
 
-export const test = base.extend<{ device: Device; app: Page }>({
-  /** The emulator with the app's data cleared. A crash of the app during the test fails it. */
-  device: async ({}, use, info) => {
-    const device = new Device(process.env.ANDROID_SERIAL ?? '');
-    await device.reset();
-    await drive.reset();
-    await use(device);
-    if (info.status !== info.expectedStatus) {
-      const files = { 'screen.png': await device.screenshot(), 'logcat.txt': await device.adb('logcat', '-d') };
-      for (const [name, body] of Object.entries(files)) {
-        await writeFile(info.outputPath(name), body);
-        await info.attach(name, { path: info.outputPath(name) });
-      }
+/** Prepares a device, and at the end keeps its screen and log if the test failed. A crash of the app fails the test. */
+export async function withDevice<D extends Device>(device: D, use: (d: D) => Promise<void>, info: TestInfo): Promise<void> {
+  await device.reset();
+  await drive.reset();
+  await use(device);
+  if (info.status !== info.expectedStatus) {
+    const files = { 'screen.png': await device.screenshot(), 'logcat.txt': await device.adb('logcat', '-d') };
+    for (const [name, body] of Object.entries(files)) {
+      await writeFile(info.outputPath(name), body);
+      await info.attach(name, { path: info.outputPath(name) });
     }
-    const crashes = await device.crashes();
-    await device.detach();
-    expect(crashes, 'the app crashed').toBe('');
-  },
+  }
+  const crashes = await device.crashes();
+  await device.detach();
+  expect(crashes, 'the app crashed').toBe('');
+}
+
+export const test = base.extend<{ device: Device; app: Page }>({
+  /** The emulator with the app's data cleared. */
+  device: async ({}, use, info) => withDevice(new Device(process.env.ANDROID_SERIAL ?? ''), use, info),
   /** The app started and signed in, at the collection. */
   app: async ({ device }, use) => {
     const page = await device.launch(SIGN_IN);
@@ -38,7 +40,34 @@ export const test = base.extend<{ device: Device; app: Page }>({
   },
 });
 
+/** Approves a pairing code as the website does: signed in with the code flow, then the approve page's form. */
+export async function approvePairing(code: string): Promise<void> {
+  const origin = `http://localhost:${process.env.ANDROID_E2E_SERVER_PORT}`;
+  const browser = await request.newContext({ baseURL: origin, extraHTTPHeaders: { Origin: origin } });
+  const signedIn = await browser.post('/api/auth/code', {
+    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+    data: { code: 'code-toni' },
+  });
+  expect(signedIn.status()).toBe(200);
+  const approved = await browser.post('/api/auth/pair/approve', { form: { code } });
+  expect(await approved.text()).toContain('Paired');
+  await browser.dispose();
+}
+
 export { expect };
+
+/**
+ * Fills a field of the sign-in form. On a TV the app moves the focus back when no key or press moved it, which can
+ * happen in the middle of a fill and leave the old text in front of the new: so press first, look, and fill again.
+ */
+export async function fillIn(page: Page, label: string, value: string): Promise<void> {
+  const field = page.getByLabel(label);
+  await expect(async () => {
+    await field.click();
+    await field.fill(value);
+    await expect(field).toHaveValue(value, { timeout: 500 });
+  }).toPass({ timeout: 15_000 });
+}
 
 /** Opens a playlist from the sidebar, which is a drawer on a phone and docked on a tablet. */
 export async function openPlaylist(page: Page, name: string): Promise<void> {
@@ -58,7 +87,8 @@ export async function expectAudible(device: Device): Promise<void> {
   await expect(async () => {
     const [before, at] = [await device.output(), Date.now()];
     const start = await device.session();
-    await new Promise((r) => setTimeout(r, 2000));
+    // The session reports its position every 3 s: a shorter wait can see the same report twice.
+    await new Promise((r) => setTimeout(r, 3500));
     const [after, elapsed] = [await device.output(), (Date.now() - at) / 1000];
     const end = await device.session();
     expect(before, 'no active audio track').not.toBeNull();
@@ -72,7 +102,8 @@ export async function expectAudible(device: Device): Promise<void> {
 
 /** Nothing plays: the session is not playing, and its position stands still. */
 export async function expectSilent(device: Device): Promise<void> {
-  await expect.poll(async () => (await device.session())?.state ?? 'NONE').not.toBe('PLAYING');
+  // Buffering is not silence: after a seek the track plays on.
+  await expect.poll(async () => (await device.session())?.state ?? 'NONE').not.toMatch(/PLAYING|BUFFERING/);
   const before = await device.session();
   await new Promise((r) => setTimeout(r, 1500));
   const [after, output] = [await device.session(), await device.output()];
