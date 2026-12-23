@@ -23,13 +23,52 @@
   // Sideways distance: none to a wide button that spans the place, wherever its centre is.
   const off = (at, from, to) => (at >= from && at <= to ? 0 : Math.abs((from + to) / 2 - at));
 
+  // What stays put while the page scrolls behind it: the header, and the player bar (on a wide tablet that is a
+  // panel beside the page, and not counted here).
+  const fixedBars = () => {
+    const top = document.querySelector('main .top-row');
+    const bottom = document.querySelector('.player-bar');
+    return {
+      top: top && getComputedStyle(top).position === 'sticky' ? top : null,
+      bottom: bottom && bottom.getBoundingClientRect().top > innerHeight / 2 ? bottom : null,
+    };
+  };
+
+  // Scrolls to an item, clear of the bars and with the next row in sight. A CSS scroll-margin cannot do it: a table
+  // cell clips its content, so the margin of a button in it does not reach the page's scrolling.
+  const reveal = (el) => {
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const { top, bottom } = fixedBars();
+    if (el.closest('.sidebar') || (top && top.contains(el)) || (bottom && bottom.contains(el))) return;
+    const r = el.getBoundingClientRect();
+    const below = bottom ? r.bottom + 72 - bottom.getBoundingClientRect().top : 0;
+    const above = top ? top.getBoundingClientRect().bottom + 72 - r.top : 0;
+    if (below > 0) scrollBy(0, below);
+    else if (above > 0) scrollBy(0, -above);
+  };
+
+  // The page scrolls on behind the bars, so a bar comes after everything in the page: only Up leaves the player
+  // bar and only Down the header.
   function nearest(from, dir) {
+    const { top, bottom } = fixedBars();
+    const bars = [top, bottom].filter(Boolean);
+    const inPage = (el) => !bars.some((bar) => bar.contains(el));
+    const own = bars.find((bar) => bar.contains(from));
+    if (own && dir !== (own === top ? 'ArrowDown' : 'ArrowUp')) return nearestOf(from, dir, (el) => own.contains(el));
+    const found = nearestOf(from, dir, inPage);
+    if (found) return found;
+    // Into the player from the page: play and pause, wherever the row's button was.
+    const toggle = bottom && !own && dir === 'ArrowDown' && bottom.querySelector('.player-toggle');
+    return toggle && visible(toggle) ? toggle : nearestOf(from, dir, (el) => !inPage(el));
+  }
+
+  function nearestOf(from, dir, wanted) {
     const a = from.getBoundingClientRect();
     const ca = centre(a);
     let best = null;
     let bestScore = Infinity;
     for (const el of document.querySelectorAll(FOCUSABLE)) {
-      if (el === from || !visible(el)) continue;
+      if (el === from || !wanted(el) || !visible(el)) continue;
       const b = el.getBoundingClientRect();
       const cb = centre(b);
       const dx = cb.x - ca.x;
@@ -58,7 +97,7 @@
     window.__tgdFocusing = true;
     el.focus({ preventScroll: true });
     window.__tgdFocusing = false;
-    el.scrollIntoView({ block: 'nearest' });
+    reveal(el);
   };
   let waitTimer = null;
 
@@ -102,10 +141,12 @@
       e.preventDefault();
       return;
     }
+    // The player bar may have come up over it since.
+    reveal(active);
     const next = nearest(active, e.key);
     if (next) {
       next.focus({ preventScroll: true });
-      next.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      reveal(next);
     }
     e.preventDefault();
   });
