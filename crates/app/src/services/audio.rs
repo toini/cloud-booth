@@ -238,6 +238,8 @@ mod native {
         /// The service has been on `current`: if it is elsewhere now, it moved by itself. Until then it may still be on
         /// the track before, which says nothing.
         reached: bool,
+        /// `current` was taken over from the service, and player.rs has not called `play` for it yet.
+        adopted: bool,
     }
 
     thread_local! {
@@ -423,6 +425,7 @@ mod native {
                     with(|o| {
                         o.current.clone_from(&file);
                         o.reached = true;
+                        o.adopted = true;
                     });
                     report("loading");
                 }
@@ -500,6 +503,9 @@ mod native {
         let state = service::player_state();
         let playing_file = file_of(&state.media_id).map(str::to_owned);
         let same = with(|o| o.current.as_deref() == Some(file_id));
+        // player.rs following the service to a track it moved on to by itself, not a second press on the same row:
+        // the track plays on from where it is.
+        let followed = with(|o| std::mem::take(&mut o.adopted)) && same;
         if !same {
             with(|o| {
                 o.current = Some(file_id.to_owned());
@@ -525,7 +531,9 @@ mod native {
         }
         if rebound {
             with(|o| o.end_at = stop);
-            if let Some(start) = start {
+            if let Some(start) = start
+                && !(followed && state.position_ms >= millis(start))
+            {
                 service::seek(millis(start));
             }
         }
