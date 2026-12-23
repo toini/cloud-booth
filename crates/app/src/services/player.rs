@@ -714,6 +714,41 @@ fn plan_prefetch() {
 }
 
 /// The queue row after the loaded one, or `None` at the end.
+/// A track that would not play: skipped in gig preview, else reported.
+fn failed(id: &str, title: &str, preview: bool) {
+    if !preview {
+        errors::report(
+            "Playback failed",
+            Some(match audio::failure() {
+                Some(reason) => format!("fileId {id}. {reason}"),
+                None => format!("fileId {id}. The browser could not decode or fetch the audio."),
+            }),
+        );
+        return;
+    }
+    let failures = with(|s| {
+        s.consecutive_failures += 1;
+        s.consecutive_failures
+    });
+    if failures >= MAX_CONSECUTIVE_FAILURES {
+        end_preview_because(&format!(
+            "{MAX_CONSECUTIVE_FAILURES} tracks in a row failed"
+        ));
+        errors::report(
+            "Gig preview stopped",
+            Some(format!(
+                "{MAX_CONSECUTIVE_FAILURES} tracks in a row failed to play. Last: {title} (fileId {id})."
+            )),
+        );
+    } else {
+        errors::info(
+            &format!("Skipped \"{title}\" — it would not play"),
+            Some(format!("fileId {id}.")),
+        );
+        advance();
+    }
+}
+
 fn next_entry(s: &State) -> Option<Row> {
     let file = s.file.as_ref()?;
     if s.local_file_id.as_deref() != Some(&file.drive_file_id) {
@@ -1143,6 +1178,9 @@ async fn play_entry(file: Row) {
 /// lets Google's popup open; then picks up exactly where playback stopped.
 pub async fn sign_in_to_continue() {
     if auth::refresh_token().await.is_none() {
+        if auth::left_signed_out().await {
+            return;
+        }
         errors::info(
             "Still signed out — playback stays paused",
             Some(
@@ -1414,37 +1452,24 @@ fn on_playback_state_changed(state: &str, file_id: Option<String>) {
     });
 
     let id = file_id.unwrap_or_default();
-    match state {
-        "error" if preview => {
-            let failures = with(|s| {
-                s.consecutive_failures += 1;
-                s.consecutive_failures
-            });
-            if failures >= MAX_CONSECUTIVE_FAILURES {
-                end_preview_because(&format!(
-                    "{MAX_CONSECUTIVE_FAILURES} tracks in a row failed"
-                ));
-                errors::report(
-                    "Gig preview stopped",
-                    Some(format!(
-                        "{MAX_CONSECUTIVE_FAILURES} tracks in a row failed to play. Last: {title} (fileId {id})."
-                    )),
-                );
+    if state == "error" && cfg!(not(target_arch = "wasm32")) {
+        // The media service renews the token by itself, and only fails when the account's access was withdrawn.
+        crate::platform::spawn(async move {
+            if auth::left_signed_out().await {
+                if preview {
+                    end_preview_because("the Google session expired");
+                }
+                audio::stop();
             } else {
-                errors::info(
-                    &format!("Skipped \"{title}\" — it would not play"),
-                    Some(format!("fileId {id}.")),
-                );
-                advance();
+                failed(&id, &title, preview);
             }
-        }
-        "error" => errors::report(
-            "Playback failed",
-            Some(match audio::failure() {
-                Some(reason) => format!("fileId {id}. {reason}"),
-                None => format!("fileId {id}. The browser could not decode or fetch the audio."),
-            }),
-        ),
+            changed();
+        });
+        changed();
+        return;
+    }
+    match state {
+        "error" => failed(&id, &title, preview),
         "blocked" => errors::report(
             "Playback blocked by the browser",
             Some(

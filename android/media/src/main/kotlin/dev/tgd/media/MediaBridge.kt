@@ -38,8 +38,8 @@ import org.json.JSONObject
  *
  * It drives the same [PlaybackService] the car uses, through a [MediaBrowser], so the phone and TV get
  * the system media controls, the TV remote's media keys and playback with the screen off. The service runs
- * in its own process (`:playback`): this activity's process exits whenever the activity is destroyed (tao's
- * event loop ends with `process::exit`), and playback outlives it. So nothing here touches the credentials
+ * in its own process (`:playback`): this activity's process ends whenever the activity is destroyed (with
+ * tao's event loop), and playback outlives it. So nothing here touches the credentials
  * or the Rust client: the UI browses the service's [BrowseTree] through the library session and signs in
  * and out with [PlaybackService]'s custom commands.
  *
