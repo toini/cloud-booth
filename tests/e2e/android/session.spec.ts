@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { approvePairing, askForCode, drive, expect, expectAudible, google, openPlaylist, play, test as base } from './fixtures';
+import { approvePairing, askForCode, drive, expect, expectAudible, google, openPlaylist, play, row, test as base } from './fixtures';
 
 /** A paired device's session: Google's access token lives an hour, a set is longer. Here it lives 70 s. */
 
@@ -39,7 +39,7 @@ test('when the token runs out, the music goes on and the next track plays with a
 test('a revoked session asks to sign in again', async ({ paired: page }) => {
   await google.revokeAll();
   await sleep(TOKEN_S - 55); // the app has to renew by now
-  await play(page, 'Gamma Echo');
+  await row(page, 'Gamma Echo').locator('.play-button').click(); // the card can come before the player shows the title
   await expect(page.locator('.login-card')).toBeVisible();
 });
 
