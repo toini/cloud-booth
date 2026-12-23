@@ -13,7 +13,7 @@
 //!   and polls until it is approved. Debug builds also have the development sign-in.
 //! - **Back** goes back in the app's history (`router::back`), and leaves the app at its first page.
 //! - **TV** (Android's UI mode): the wide layout, a focus ring and D-pad navigation (`nav.js`).
-//! - **Lifecycle**: this process exits whenever the activity is destroyed (tao ends with `process::exit`); the
+//! - **Lifecycle**: this process ends whenever the activity is destroyed, with tao's event loop ([`end_process`]); the
 //!   media service runs in a process of its own and plays on. When the system drops the activity and starts it
 //!   again, the page the user was on comes back from the activity's saved state (`bridge::restored_ui_state`).
 //!   A second activity in this process (a relaunch that clears the task) gets a fresh process: `OneActivityApp` in
@@ -23,6 +23,7 @@
 pub mod bridge;
 pub mod sign_in;
 
+use dioxus::mobile::{Config, tao::event::Event};
 use dioxus::prelude::*;
 
 use crate::platform::native::{self as platform, Environment};
@@ -49,7 +50,25 @@ const LAYOUT_CSS: Asset = asset!("/assets/css/main-layout.css");
 const SHARED_CSS: Asset = asset!("/src/android/shared.css");
 
 pub fn launch() {
-    dioxus::launch(Root);
+    // The event loop's last event, after which tao calls `exit`. A hook in the page would be gone by then.
+    let config = Config::new().with_custom_event_handler(|event, _| {
+        if matches!(event, Event::LoopDestroyed) {
+            end_process();
+        }
+    });
+    dioxus::LaunchBuilder::new().with_cfg(config).launch(Root);
+}
+
+/// Ends this process without its exit handlers. tao's `exit` runs them, and they take the graphics driver down while
+/// other threads still use it, which aborts (seen on the TV and phone emulators when the app is left). The Java side is out of
+/// reach by now: tao has let go of it.
+///
+/// Not at once: when the app is swiped away while paused, the media service must first hear of it and stop. While this
+/// process lives, Android lets it, and then ends both; without it, Android kills the service and starts it again. This is
+/// tao's thread, not the main one, and an app opened again meanwhile gets a fresh process (`OneActivityApp`).
+fn end_process() {
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    let _ = rustix::process::kill_process(rustix::process::getpid(), rustix::process::Signal::KILL);
 }
 
 #[derive(Clone, PartialEq)]
