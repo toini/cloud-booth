@@ -42,6 +42,18 @@ pairing and the status.
   fails, it offers Retry. The car's sign-in screen closes at approval too, and its media screen shows the loading.
 - **Sign-out** deletes what the device kept of the collection, in the pages' cache and in the media service.
 
+## Spotify
+
+Only when the server has a Spotify client ([ADR 20261222-46](../decisions/20261222-46-spotify-playlists.md)); never on the TV or in the car.
+
+- **Sidebar:** a section of its own under the collection's status, headed by Spotify's logo (green, on a black plate, 88px wide): "Connect
+  Spotify", or liked tracks, the playlists (the first 500) and "Spotify connection".
+- **`/spotify`:** what connecting gives and does not give, the terms, then "Accept and connect" and "Continue to Spotify", which opens a
+  browser tab. The page waits and notices the result. Connected, it shows how long the connection lasts and "Disconnect Spotify".
+- **`/spotify/liked`, `/spotify/playlist#{id}`:** the logo, the name, "OPEN SPOTIFY", and rows with "PLAY ON SPOTIFY" in place of a play
+  button. A row with no link says why. Below 641px the album and the time are left out. Longer lists have "Load more".
+- **Wording and logo follow Spotify's guidelines:** those two button texts as they are, the logo unaltered, never in a scheme's colours.
+
 ## Google TV (10-foot)
 
 Built:
@@ -54,6 +66,7 @@ Built:
 - **D-pad order** is spatial (`nav.js`): arrows move to the nearest item in that direction, so the sidebar, the list and
   the player's buttons form one grid. Hidden items (the closed sidebar's) don't count, Left and Right don't jump to another
   row far above or below, and a button that was disabled while it worked keeps its place. Entering a list focuses its playing row, else its first row.
+  Down from the last row enters the player bar at play/pause, and Up from the first row reaches the buttons above the list.
 - **Focus stays put after play.** Focus that moves with no key press or tap within 600 ms goes back to the item the
   user was on. On the Bravia, focus landed on the player's Previous button after play. The suspected cause is the
   WebView taking focus back when playback starts; it did not reproduce on the emulator, so the guard is still to be

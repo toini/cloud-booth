@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { chromium, type Browser, type Page } from '@playwright/test';
+import { chromium, expect, type Browser, type Page } from '@playwright/test';
 
 const run = promisify(execFile);
 
+/** The phone, tablet and TV app. The car's is an app of its own (car.ts). */
 export const APP = 'io.github.toini.cloudbooth';
 const ACTIVITY = `${APP}/dev.dioxus.main.MainActivity`;
 
@@ -20,6 +21,9 @@ export interface Output {
   power: number[];
 }
 
+/** android.media.session.PlaybackState's constants. */
+const STATES = ['NONE', 'STOPPED', 'PAUSED', 'PLAYING', 'FAST_FORWARDING', 'REWINDING', 'BUFFERING', 'ERROR'];
+
 /**
  * One Android emulator, driven through adb, with the app's WebView as a Playwright page over its DevTools socket.
  *
@@ -30,7 +34,7 @@ export class Device {
   private browser?: Browser;
   private forwarded?: string;
 
-  constructor(readonly serial: string) {
+  constructor(readonly serial: string, readonly app = APP, readonly playbackProcess = `${app}:playback`) {
     if (!/^emulator-\d+$/.test(serial)) {
       throw new Error(`ANDROID_SERIAL must name an emulator (emulator-<port>), not "${serial}"`);
     }
@@ -51,7 +55,11 @@ export class Device {
   /** A fresh install's state: no sign-in, no cache, and an empty log. */
   async reset(): Promise<void> {
     await this.detach();
-    await this.shell(`pm clear ${APP}`);
+    await this.adb('logcat', '-b', 'all', '-c');
+    await this.shell(`pm clear --user current ${this.app}`);
+    // `pm clear` answers before it is done: a last force-stop follows, which would kill an app started right away.
+    const stopped = new RegExp(`Force stopping ${this.app} .*: clearApplicationUserData`);
+    await expect.poll(async () => stopped.test(await this.adb('logcat', '-d').catch(() => '')), { message: 'the data is cleared' }).toBe(true);
     await this.adb('logcat', '-b', 'all', '-c');
   }
 
@@ -63,7 +71,7 @@ export class Device {
   }
 
   /** The UI process's pid ("" when it is not running). The media service is a process of its own. */
-  async pid(process = APP): Promise<string> {
+  async pid(process = this.app): Promise<string> {
     return (await this.shell(`pidof ${process} || true`)).trim();
   }
 
@@ -104,30 +112,32 @@ export class Device {
   /** The app's media session as the system sees it, or null when it has none. */
   async session(): Promise<Session | null> {
     const dump = await this.shell('dumpsys media_session');
-    const at = dump.indexOf(`package=${APP}\n`);
+    const at = dump.indexOf(`package=${this.app}\n`);
     if (at < 0) return null;
     const block = dump.slice(at, at + 3000);
-    const state = /state=PlaybackState \{state=([A-Z_]+)\(\d+\), position=(-?\d+)/.exec(block);
+    // `PLAYING(3)`, or on Android 13 the number alone.
+    const state = /state=PlaybackState \{state=(?:[A-Z_]+\()?(\d+)\)?, position=(-?\d+)/.exec(block);
     if (!state) return null;
     const title = /description=(.*)/.exec(block)?.[1].split(', ')[0] ?? '';
-    return { state: state[1], positionMs: Number(state[2]), title };
+    return { state: STATES[Number(state[1])] ?? state[1], positionMs: Number(state[2]), title };
   }
 
   /** The mixer's view of the app's active AudioTrack, or null when none is playing. */
   async output(): Promise<Output | null> {
-    const pid = await this.pid(`${APP}:playback`);
+    const pid = await this.pid(this.playbackProcess);
     if (!pid) return null;
     const dump = await this.shell('dumpsys media.audio_flinger');
-    const track = new RegExp(`^.*\\byes\\s+${pid}/.*$`, 'm');
+    // The client is `pid/uid` on Android 16 and the pid alone on 14.
+    const track = new RegExp(`^.*\\byes\\s+${pid}[/\\s].*$`, 'm');
     const thread = dump.split(/^(?=Output thread )/m).find((t) => track.test(t));
     if (!thread) return null;
     const row = track.exec(thread)![0];
     // … Server FrmCnt FrmRdy F …: the frames the mixer has consumed, in hex.
     const frames = /\s([0-9A-F]{8})\s+\d+\s+\d+\s+[A-Z]\s/.exec(row);
     if (!frames) throw new Error(`cannot read the frame counter from: ${row}`);
-    const history = thread.split('Signal power history (resolution: 50.0 ms):')[1] ?? '';
+    const history = thread.split(/Signal power history.*:\n/)[1] ?? '';
     const power: number[] = [];
-    for (const line of history.split('\n').slice(1)) {
+    for (const line of history.split('\n')) {
       const values = /^\s*\d\d-\d\d \d\d:\d\d:\d\d\.\d+:(.*)$/.exec(line)?.[1];
       if (values === undefined) break;
       // Silence is written as -inf or left out; brackets and sums mark the signal's edges.
@@ -139,7 +149,7 @@ export class Device {
   /** Crashes of the app's processes since the last reset: a Java exception, a Rust panic's abort, a native signal. */
   async crashes(): Promise<string> {
     const log = await this.adb('logcat', '-b', 'crash', '-d', '-v', 'brief');
-    return log.includes(APP) ? log : '';
+    return log.includes(this.app) ? log : '';
   }
 
   /** A media key, as a headset, a keyboard or the lock screen sends it: to the media session, not to the page. */
@@ -147,10 +157,20 @@ export class Device {
     return this.shell(`cmd media_session dispatch ${key}`);
   }
 
+  /** A key of the TV's remote: DPAD_DOWN, DPAD_CENTER, BACK … It goes to what has the focus. */
+  key(name: string): Promise<string> {
+    return this.shell(`input keyevent KEYCODE_${name}`);
+  }
+
+  /** Whether this is a TV: the screen is driven with a remote. */
+  async isTv(): Promise<boolean> {
+    return (await this.shell('pm list features')).includes('android.software.leanback');
+  }
+
   /** Whether the app's activity is the one in front. */
   async inFront(): Promise<boolean> {
     const dump = await this.shell('dumpsys activity activities');
-    return new RegExp(`(topResumedActivity|ResumedActivity)[=:].*${APP}/`).test(dump);
+    return new RegExp(`(topResumedActivity|ResumedActivity)[=:].*${this.app}/`).test(dump);
   }
 
   screenshot(): Promise<Buffer> {

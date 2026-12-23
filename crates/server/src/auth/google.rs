@@ -45,6 +45,24 @@ impl Grant {
     }
 }
 
+/// The secret sessions are sealed with and the ones it replaced; `None` when unset or too short.
+pub(crate) fn cookie_secrets(config: &Config) -> Option<(String, Vec<String>)> {
+    let current = config
+        .get("AuthSession:CookieSecret")
+        .map(str::trim)
+        .filter(|s| utf16_len(s) >= 32)?;
+    let previous = identity::split(
+        config
+            .get("AuthSession:PreviousCookieSecrets")
+            .unwrap_or(""),
+        &[',', ';', ' ', '\n'],
+    )
+    .filter(|s| utf16_len(s) >= 32)
+    .map(str::to_owned)
+    .collect();
+    Some((current.to_owned(), previous))
+}
+
 pub struct GoogleOAuth {
     transport: SharedTransport,
     client_secret: Option<String>,
@@ -66,31 +84,22 @@ impl GoogleOAuth {
             .get_nonempty("GoogleOAuth:ClientSecret")
             .map(|s| s.trim().to_owned());
 
-        let cookie_secret = config
-            .get("AuthSession:CookieSecret")
-            .map(str::trim)
-            .unwrap_or("");
-        let (cookie, device) = if utf16_len(cookie_secret) >= 32 {
-            let previous: Vec<String> = identity::split(
-                config
-                    .get("AuthSession:PreviousCookieSecrets")
-                    .unwrap_or(""),
-                &[',', ';', ' ', '\n'],
-            )
-            .filter(|s| utf16_len(s) >= 32)
-            .map(str::to_owned)
-            .collect();
-            (
-                Sealer::cookie(cookie_secret, &previous).ok(),
-                Sealer::device(cookie_secret, &previous).ok(),
-            )
-        } else {
-            if !cookie_secret.is_empty() {
-                tracing::warn!(
-                    "AuthSession:CookieSecret is shorter than 32 characters; the code flow stays off"
-                );
+        let (cookie, device) = match cookie_secrets(config) {
+            Some((current, previous)) => (
+                Sealer::cookie(&current, &previous).ok(),
+                Sealer::device(&current, &previous).ok(),
+            ),
+            None => {
+                if config
+                    .get("AuthSession:CookieSecret")
+                    .is_some_and(|s| !s.trim().is_empty())
+                {
+                    tracing::warn!(
+                        "AuthSession:CookieSecret is shorter than 32 characters; the code flow stays off"
+                    );
+                }
+                (None, None)
             }
-            (None, None)
         };
 
         if client_secret.is_some() && cookie.is_none() {
