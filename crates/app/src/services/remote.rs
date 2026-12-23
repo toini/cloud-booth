@@ -961,7 +961,17 @@ async fn fetch_ticket() -> Option<String> {
         ticket: String,
     }
     let token = auth::current_token().await?;
+    // A browser names its origin by itself.
+    #[cfg(target_arch = "wasm32")]
     let response = http::post(TICKET_PATH, &token).await.ok()?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let response = {
+        let origin = crate::platform::native::server_origin()?;
+        let header = Some(("Origin", origin.as_str()));
+        http::send_with("POST", TICKET_PATH, Some(&token), None, header)
+            .await
+            .ok()?
+    };
     if !response.ok() {
         return None;
     }

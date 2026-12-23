@@ -219,8 +219,8 @@ and the Android build renders the web's own pages (`crate::App`).
   saved state keeps is now the page's route, not the place in the browse tree: `router::replace` brings it back on restart.
 - **The remote hub on Android** is a tokio-tungstenite WebSocket, with the same frames and reconnection as the browser's. A native
   client can set headers, so the ticket goes in `Authorization` rather than the URL. The server's same-origin checks (ticket and hub)
-  are a browser's defence, and this app is the server's own client, so its API calls send `Origin: <server origin>`
-  (`platform::native::server_origin`).
+  are a browser's defence, and this app is the server's own client, so those two calls send `Origin: <server origin>`
+  (`platform::native::server_origin`). Its other calls don't: `/api/spotify/*` takes a caller with an `Origin` for a browser.
 - **The player's output is a seam of its own** (`services/audio.rs`). On the web it is `player.js`, unchanged. On Android it is the Media3
   `PlaybackService`: `PlayerService` (queue, continuous play, gig preview) stays the same Rust, and the output queues Drive files as
   `file|<fileId>` media ids (`MediaBridge.playFiles`), with the next one always queued in the service (`setNext`), so Next works from a

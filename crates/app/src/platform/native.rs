@@ -104,8 +104,9 @@ pub fn set_server(server: &str, drive_base: Option<String>) {
     }
 }
 
-/// The server's origin (`scheme://host[:port]`), which the app sends as `Origin` on its own API calls: the
-/// server's same-origin checks are a browser's defence, and this app is the server's own client.
+/// The server's origin (`scheme://host[:port]`), which the app sends as `Origin` to the remote hub and for its
+/// ticket: their same-origin check is a browser's defence, and this app is the server's own client. No other call
+/// carries it, because `/api/spotify/*` takes a caller with an `Origin` for a browser.
 #[must_use]
 pub fn server_origin() -> Option<String> {
     origin_of(&env().server)
@@ -471,13 +472,7 @@ pub async fn fetch(
 ) -> Result<(u16, String, Vec<u8>), String> {
     let client = client().ok_or_else(|| "no HTTP client".to_owned())?;
     let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
-    let resolved = resolve_url(url);
-    let mut request = client.request(method, &resolved);
-    if let Some(origin) = server_origin()
-        && resolved.starts_with(&format!("{origin}/"))
-    {
-        request = request.header(reqwest::header::ORIGIN, origin);
-    }
+    let mut request = client.request(method, resolve_url(url));
     if let Some(token) = token {
         request = request.bearer_auth(token);
     }
