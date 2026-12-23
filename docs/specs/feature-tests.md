@@ -112,4 +112,5 @@ How the tests run:
 | Feature | Web | Phone | Tablet | TV | Car |
 |---|---|---|---|---|---|
 | Remote control: see and drive another device | `remote` | none | none | none | – |
+| Remote control: be seen and driven by another device | `remote` | `android/remote` | `android/remote` | `android/remote` | – |
 | Cast to a TV | `cast` | – | – | – | – |
