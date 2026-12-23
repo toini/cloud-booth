@@ -9,6 +9,7 @@ const FAKE = `http://localhost:${FAKE_SPOTIFY_PORT}`;
 export default defineConfig({
   testDir: '.',
   testMatch: /spotify\.spec\.ts/,
+  testIgnore: 'android/**',
   timeout: 60_000,
   expect: { timeout: 20_000 },
   fullyParallel: false,
