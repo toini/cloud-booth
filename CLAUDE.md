@@ -27,6 +27,7 @@ what is correct.
 | `.github/workflows/rust.yml` | CI on every pull request and on pushes to `master`: fmt, clippy (host, wasm32 for `crates/app` and `crates/dj-web`, aarch64-linux-android for `crates/app`), tests, the web build with the four web Playwright configs under `E2E_SERVER=rust`, the Android Gradle build and `build-android.sh`, then the `android` Playwright config with that APK on a phone and a tablet emulator. Pins the Rust toolchain, dx, wasm-bindgen and cargo-ndk versions; the .NET app has no CI |
 | `tests/fixtures` | Recorded store pages and API answers. No test calls a real store |
 | `docs/decisions/` | ADRs (see `README.md` there for naming and lifecycle) |
+| `docs/play-release.md` | The one-time Play Console steps for both apps (our key as the app-signing key, the car's Automotive OS track) and the listing texts |
 | `docs/specs/` | Living specs: what the code does **now** (API, remote protocol, UX per device and colour schemes), and [`feature-tests.md`](docs/specs/feature-tests.md): every feature by device and the test that covers it |
 
 Crates and Android modules are added by the phases of the ADR. This table lists them all ahead of time; a path that doesn't exist yet has not been ported.
