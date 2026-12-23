@@ -21,6 +21,8 @@ const TOKENS = ['fixture-access-token', 'renewed-access-token'];
 
 export default defineConfig({
   testDir: './android',
+  // The car is an app of its own, on a car emulator: ANDROID_DEVICE=car, with its APK.
+  ...(process.env.ANDROID_DEVICE === 'car' ? { testMatch: 'car.spec.ts' } : { testIgnore: 'car.spec.ts' }),
   globalSetup: './android/global-setup.ts',
   outputDir: `test-results/android-${process.env.ANDROID_SERIAL}`,
   timeout: 120_000,

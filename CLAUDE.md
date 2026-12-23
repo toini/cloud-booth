@@ -24,7 +24,7 @@ what is correct.
 | `patches/manganis` | manganis 0.7.10 with its 64-bit-only `compile_error!` removed, for 32-bit TVs (`[patch.crates-io]`, see its `PATCHED.md`) |
 | `android/automotive` | The Polestar 2 (AAOS) media app: no launcher activity, only one screen for signing in and out (the car's settings button opens it). `android/` is one Gradle project (wrapper committed) holding both modules |
 | `tests/e2e` | Playwright (plus `fake-google.mjs`, `fake-drive.mjs` and `fake-spotify.mjs`, dev-only stand-ins for Google's OAuth and Drive APIs and for Spotify), the behaviour contract, with Google mocked at the network level. Five configs: default, `auth`, `remote`, `spotify`, and `android`, which drives the installed app on an emulator (`android/`: the WebView over its DevTools socket, and adb for the media session, the audio output and the windows) |
-| `.github/workflows/rust.yml` | CI on every pull request and on pushes to `master`: fmt, clippy (host, wasm32 for `crates/app` and `crates/dj-web`, aarch64-linux-android for `crates/app`), tests, the web build with the four web Playwright configs under `E2E_SERVER=rust`, the Android Gradle build and `build-android.sh`, then the `android` Playwright config with that APK on a phone and a tablet emulator. Pins the Rust toolchain, dx, wasm-bindgen and cargo-ndk versions; the .NET app has no CI |
+| `.github/workflows/rust.yml` | CI on every pull request and on pushes to `master`: fmt, clippy (host, wasm32 for `crates/app` and `crates/dj-web`, aarch64-linux-android for `crates/app`), tests, the web build with the four web Playwright configs under `E2E_SERVER=rust`, the Android Gradle build and `build-android.sh`, then the `android` Playwright config with that APK on a phone, a tablet and a TV emulator, and `android/car.spec.ts` with the car's APK on a car emulator. Pins the Rust toolchain, dx, wasm-bindgen and cargo-ndk versions; the .NET app has no CI |
 | `tests/fixtures` | Recorded store pages and API answers. No test calls a real store |
 | `docs/decisions/` | ADRs (see `README.md` there for naming and lifecycle) |
 | `docs/play-release.md` | The one-time Play Console steps for both apps (our key as the app-signing key, the car's Automotive OS track) and the listing texts |
@@ -55,7 +55,8 @@ cd tests/e2e && npx playwright test       # builds the web app, starts cargo run
 ANDROID_SERIAL=emulator-5580 npx playwright test --config playwright.android.config.ts
                                           # in tests/e2e: the app itself, on that emulator (never a real device; its data is cleared).
                                           # ANDROID_APK names the APK (default target/android/cloud-booth-debug.apk), ANDROID_E2E_PORT moves
-                                          # the ports: two emulators run side by side with two of each
+                                          # the ports: two emulators run side by side with two of each.
+                                          # The car: ANDROID_DEVICE=car, on a car emulator, with the :automotive APK as ANDROID_APK
 scripts/build-mobile-ffi.sh [--release]   # mobile-ffi .so for 3 ABIs + Kotlin bindings (Gradle runs it too)
 eval "$(GCLOUD_ACCOUNT=<gmail account> scripts/fetch-upload-key.sh "$(mktemp -d)")"   # upload key, for the two below
 crates/app/build-android.sh release       # with the key: signed target/android/cloud-booth-release.{apk,aab}

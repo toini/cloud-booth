@@ -188,8 +188,24 @@ jobs:
         include:
           - device: phone
             profile: pixel_7
+            target: google_apis
+            api: 36
+            apk: target/android/cloud-booth-debug.apk
           - device: tablet
             profile: pixel_tablet
+            target: google_apis
+            api: 36
+            apk: target/android/cloud-booth-debug.apk
+          - device: tv
+            profile: tv_1080p
+            target: google-tv
+            api: 36
+            apk: target/android/cloud-booth-debug.apk
+          - device: car
+            profile: automotive_1024p_landscape
+            target: android-automotive
+            api: 33
+            apk: android/automotive/build/outputs/apk/debug/automotive-debug.apk
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
@@ -221,10 +237,11 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_SERIAL: emulator-5554
-          ANDROID_APK: ${{ github.workspace }}/apks/target/android/cloud-booth-debug.apk
+          ANDROID_APK: ${{ github.workspace }}/apks/${{ matrix.apk }}
+          ANDROID_DEVICE: ${{ matrix.device }}
         with:
-          api-level: 36
-          target: google_apis
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
           arch: x86_64
           profile: ${{ matrix.profile }}
           cores: 4
