@@ -21,11 +21,17 @@ const BETA: f64 = 8.0;
 /// Input frames kept behind the read position: enough for a 96 kHz track on a 44.1 kHz output at double tempo.
 const HISTORY: usize = LOBES * 5;
 
-/// One side of the kernel, `POINTS` per zero crossing, plus a zero to interpolate towards.
-static KERNEL: OnceLock<Vec<f32>> = OnceLock::new();
+/// Positions this close below the end count as at it, so float drift in the step adds no extra frame.
+const END_SLACK: f64 = 1e-6;
+
+/// One side of the kernel: `POINTS + 1` rows, one per distance to the nearest frame, each holding the weights of the
+/// `LOBES` frames from there on. A row is read straight through, which keeps a TV's small cache out of it.
+type Kernel = Vec<[f32; LOBES]>;
+
+static KERNEL: OnceLock<Kernel> = OnceLock::new();
 
 /// The kernel. Computed on the first call, so make that one before the audio thread needs it.
-pub fn kernel() -> &'static [f32] {
+pub fn kernel() -> &'static Kernel {
     KERNEL.get_or_init(|| {
         let bessel = |x: f64| {
             let (mut sum, mut term, mut k) = (1.0, 1.0, 1.0);
@@ -36,27 +42,20 @@ pub fn kernel() -> &'static [f32] {
             }
             sum
         };
-        (0..=LOBES * POINTS + 1)
-            .map(|i| {
-                let d = i as f64 / POINTS as f64;
-                let edge = d / LOBES as f64;
-                if edge >= 1.0 {
-                    return 0.0;
-                }
-                let sinc = if i == 0 {
-                    1.0
-                } else {
-                    let a = std::f64::consts::PI * d;
-                    a.sin() / a
-                };
-                (sinc * bessel(BETA * (1.0 - edge * edge).sqrt()) / bessel(BETA)) as f32
-            })
+        let weight = |d: f64| {
+            let edge = d / LOBES as f64;
+            if edge >= 1.0 {
+                return 0.0;
+            }
+            let a = std::f64::consts::PI * d;
+            let sinc = if d == 0.0 { 1.0 } else { a.sin() / a };
+            (sinc * bessel(BETA * (1.0 - edge * edge).sqrt()) / bessel(BETA)) as f32
+        };
+        (0..=POINTS)
+            .map(|p| std::array::from_fn(|n| weight(n as f64 + p as f64 / POINTS as f64)))
             .collect()
     })
 }
-
-/// Positions this close below the end count as at it, so float drift in the step adds no extra frame.
-const END_SLACK: f64 = 1e-6;
 
 #[derive(Debug, Default)]
 pub struct Resampler {
@@ -189,26 +188,43 @@ fn mirrored<'a>(
     std::array::from_fn(|c| 2.0 * edge[c] - inner[c])
 }
 
-/// The frames on one side of the read position, weighed by the kernel: the nearest is `distance` input frames away.
+/// The frames on one side of the read position, weighed by the kernel: the nearest is `distance` (0 to 1) input frames
+/// away.
 fn side<'a>(
-    kernel: &[f32],
+    kernel: &Kernel,
     frames: impl Iterator<Item = &'a [f32; CHANNELS]>,
     distance: f64,
     scale: f64,
 ) -> [f32; CHANNELS] {
-    let stride = scale * POINTS as f64;
-    let mut at = distance * stride;
     let mut sum = [0.0; CHANNELS];
-    for frame in frames {
-        let k = at as usize;
-        let Some(&[near, far]) = kernel.get(k..k + 2) else {
-            break;
-        };
-        let weight = near + (far - near) * (at - k as f64) as f32;
+    let mut add = |frame: &[f32; CHANNELS], weight: f32| {
         for (s, v) in sum.iter_mut().zip(frame) {
             *s += v * weight;
         }
-        at += stride;
+    };
+    // The row for a distance, and how far it is towards the next one.
+    let row = |d: f64| {
+        let at = d * POINTS as f64;
+        let p = (at as usize).min(POINTS - 1);
+        (p, (at - p as f64) as f32)
+    };
+    if scale >= 1.0 {
+        // Every frame is a whole lobe further out, so one pair of rows has all the weights.
+        let (p, x) = row(distance);
+        for ((frame, near), far) in frames.zip(&kernel[p]).zip(&kernel[p + 1]) {
+            add(frame, near + (far - near) * x);
+        }
+    } else {
+        for (n, frame) in frames.enumerate() {
+            let d = (distance + n as f64) * scale;
+            let lobe = d as usize;
+            if lobe >= LOBES {
+                break;
+            }
+            let (p, x) = row(d - lobe as f64);
+            let (near, far) = (kernel[p][lobe], kernel[p + 1][lobe]);
+            add(frame, near + (far - near) * x);
+        }
     }
     sum
 }

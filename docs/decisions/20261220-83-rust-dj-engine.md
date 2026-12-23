@@ -254,6 +254,8 @@ side: level within 0.1 dB up to 18 kHz, and false tones more than 90 dB down. Ch
   so what does not fit is filtered out instead of folding back.
 - **A track's edges are mirrored, not padded with silence.** Interpolating towards silence made one low frame where two tracks meet, a
   tick in a continuous mix split into tracks.
-- **Cost:** a whole mix takes about twice the CPU it did, still under 1% of one core on an M-series Mac. Not measured again on the 32-bit
-  Bravia.
+- **Cost:** about half as much CPU again: 0.3% of one core on an M-series Mac for a whole mix, 0.6% in a beat-matched fade with key lock on
+  both decks (`examples/bench.rs`). The weights are stored in the order they are read, for the small caches of TV chips.
+- **No cheaper filter for slow devices,** because of that headroom: a TV core 20 times slower than the Mac's would spend an estimated 12% on
+  the worst fade. Not measured on the 32-bit Bravia. If the bench there says otherwise, `LOBES` is the number to lower: the cost follows it.
 - `cargo run --release -p tgd-dj-engine --example render` writes the engine's output to a file, to compare with another player's.
