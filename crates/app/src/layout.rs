@@ -19,6 +19,7 @@ use crate::browser;
 use crate::components::error_banner::ErrorBanner;
 use crate::components::folder_tree::FolderTree;
 use crate::components::player_bar::PlayerBar;
+use crate::components::search_link::SearchLink;
 use crate::components::shell::{CastBar, CastButton, CrateNav, RemoteToggle};
 use crate::components::spotify_nav::SpotifyNav;
 use crate::notify;
@@ -209,6 +210,7 @@ pub fn MainLayout(children: Element) -> Element {
                         a { class: "top-brand-logo", href: "/music", "b-layout": "", "TRAKTOR" }
                         span { class: "brand-text", "b-layout": "", "Music Collection" }
                     }
+                    SearchLink {}
                     RemoteToggle {}
                     CastButton {}
                     button { class: "link-button", "b-layout": "", onclick: crate::platform::on_ui(sign_out), "Sign out" }

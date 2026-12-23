@@ -6,6 +6,8 @@ Use these words in code, specs and the UI, with these meanings.
 - **Track**: a `COLLECTION/ENTRY` in the NML. Its audio file is resolved to a Drive file id by path.
 - **Set**: a recorded DJ set, a playlist named like `Z17.1 Psytech 2024-03-17` (`SetName`). It has entries and usually a recording.
 - **Entry**: one row of a set or playlist, pointing at a track. An **unresolved entry** points at a track with no Drive file.
+- **Search**: finding tracks and playlists in the loaded collection from one typed query, on the device. A **filter** in it narrows one
+  field: `artist:`, `bpm:120-128`, `key:8a`.
 - **Cue markers**: Traktor's cue points on a track (`CueMarkers`), drawn on the waveform.
 - **Gig preview**: playing a set's tracks back to back with cue-aware gaps ([ADR 20261018-47](docs/decisions/20261018-47-waveform-cue-markers-gig-preview.md)).
 - **Beatgrid**: a track's tempo (`TEMPO BPM`) and its anchor, the grid cue (`CUE_V2 TYPE="4"`) on a downbeat. Beats fall at equal spacing on
