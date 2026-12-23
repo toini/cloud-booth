@@ -61,14 +61,14 @@ How the tests run:
 | Seek | `prefetch` | `android/playback` | `android/playback` | `android/playback` | none |
 | Seeking far ahead in a long MP3 does not download what it skips | none | `android/playback` (known to fail) | `android/playback` (known to fail) | `android/playback` (known to fail) | none |
 | Next and previous | `gig-preview`, `duplicate-rows` | `android/playback`, `android/system` | `android/playback`, `android/system` | `android/playback`, `android/system` | `android/car` (next) |
-| Continuous play | `gig-preview` | `android/playback` | `android/playback` | `android/playback` | none |
+| Continuous play | `gig-preview` | `android/playback` | `android/playback` | `android/playback` | `android/car` |
 | Gapless hand-over | `gapless`, `dj-engine` | none | none | none | none |
 | Preview set (load cue to exit loop) | `gig-preview`, `dj-engine` | `android/playback` (load cue) | `android/playback` (load cue) | `android/playback` (load cue) | – |
 | WAV, MP3, FLAC, AAC and AIFF files play | `gig-preview` (WAV, one refused file) | `android/playback` (WAV, MP3, FLAC) | `android/playback` (WAV, MP3, FLAC) | `android/playback` (WAV, MP3, FLAC) | `android/car` (WAV, MP3) |
 | Waveform of an uncompressed file | `player`, `waveform-sampling` | `android/playback` | `android/playback` | `android/playback` | – |
 | Waveform of a compressed file | `gig-preview` | `android/playback` | `android/playback` | `android/playback` | – |
 | Cue markers and preview range on the waveform | `gig-preview` | none | none | none | – |
-| Prefetch: plays on through a network drop | `prefetch` | `android/library` | `android/library` | none | none |
+| Prefetch: plays on through a network drop | `prefetch` | `android/library` | `android/library` | none | `android/car` |
 | The last track comes back after a restart | `remember` | `android/library` | `android/library` | `android/library` | – |
 | The player bar stays while browsing | `player` | `android/library` | `android/library` | `android/library` | – |
 
@@ -77,8 +77,8 @@ How the tests run:
 | Feature | Web | Phone | Tablet | TV | Car |
 |---|---|---|---|---|---|
 | Title and position in the system's media controls | – | `android/smoke` | `android/smoke` | `android/smoke` | `android/car` |
-| Media buttons and lock screen: play, pause, next, previous | – | `android/system` (media keys) | `android/system` (media keys) | `android/system` (media keys) | none |
-| Plays on with the screen off or the app in the background | – | `android/system` | `android/system` | `android/system` | none |
+| Media buttons and lock screen: play, pause, next, previous | – | `android/system` (media keys) | `android/system` (media keys) | `android/system` (media keys) | `android/car` |
+| Plays on with the screen off or the app in the background | – | `android/system` | `android/system` | `android/system` | `android/car` |
 | Swiped from Recents: playing goes on, paused stops | – | `android/system` | `android/system` | `android/system` | – |
 | The app starts again while it is running | – | `android/system` | `android/system` | `android/system` | – |
 | Rotation, split screen and window resize keep the page and the music | – | `android/system` (rotation, resize) | `android/system` (rotation, resize) | – | – |
