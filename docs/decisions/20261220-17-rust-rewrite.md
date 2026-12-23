@@ -241,6 +241,9 @@ and the Android build renders the web's own pages (`crate::App`).
   (`services/sampled_peaks.rs`, since 2026-12-22): four worker threads ask the page's task for 64 KB blocks, because the token lives there,
   and jump with `Decoder::seek_near`, which may land a little off. An exact seek reads a variable bit rate MP3 up to the target. For a
   one-hour file this reads 2 to 6% of an MP3, 3 to 5% of an M4A and 8 to 14% of a FLAC. The picture is kept in the seam's cache.
+  A FLAC over 5 MB goes another way (same day, after a six-minute one took over 75 seconds): it has no index, so the decoder searched for
+  each point with several reads one after another. Now 15 reads spread over the file map time to bytes, and each point is one read of 64 KB
+  (more when the frames are long) decoded by itself behind a copy of the header, read again if it fell outside its bar.
 - **Bandcamp previews play in the media service** (added 2026-12-22). The page queues one as `file|<id>` with the server's preview route;
   the service asks that route with its Bearer token, gets the CDN address, and the DJ engine reads it in ranges as it reads the cast
   relay. The address is signed: it is never logged or kept. The server that knows Bearer on that route must be live before the app that
