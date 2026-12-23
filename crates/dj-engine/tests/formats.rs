@@ -283,3 +283,20 @@ fn a_near_seek_after_an_exact_one_lands_near() {
     let left = decode_all(&mut d).len() / 2;
     assert!(left.abs_diff(all - 44_100) < 4_410, "{left} of {all} left");
 }
+
+#[test]
+fn the_packet_time_is_the_files_own_after_a_seek() {
+    for name in ["noise-cbr.mp3", "noise-vbr.mp3"] {
+        let mut d = open(name);
+        for at in [1.0, 0.25, 0.0] {
+            d.seek(at).unwrap();
+            assert!(d.next_block(&mut Vec::new()).unwrap());
+            let packet = d.packet_at().unwrap();
+            let long = 1152.0 / f64::from(d.sample_rate());
+            assert!(
+                packet <= at + 1e-9 && packet > at - long - 1e-9,
+                "{name}: the packet with {at} s says it starts at {packet} s"
+            );
+        }
+    }
+}
