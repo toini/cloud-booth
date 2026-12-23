@@ -8,7 +8,7 @@ public_dir = "assets"
 android_manifest = "android/AndroidManifest.xml"
 
 [web.app]
-title = "Traktor · Google Drive"
+title = "Cloud Booth"
 
 # Android (phone, tablet, Google TV): crates/app/build-android.sh, ADR 20261220-17.
 [bundle]

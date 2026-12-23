@@ -19,7 +19,7 @@ const PRIVACY: &str = "/privacy#spotify";
 
 #[component]
 pub fn Connection() -> Element {
-    use_hook(|| browser::set_title("Spotify · Traktor"));
+    use_hook(|| browser::set_title("Spotify · Cloud Booth"));
     notify::watch_spotify();
     if !spotify::available() {
         return rsx! {
@@ -147,7 +147,7 @@ pub fn List(list: String) -> Element {
             |p| (p.name, p.url),
         )
     };
-    let page_title = format!("{title} · Spotify");
+    let page_title = format!("{title} · Spotify · Cloud Booth");
     use_effect(use_reactive!(|page_title| browser::set_title(&page_title)));
 
     if !connected {

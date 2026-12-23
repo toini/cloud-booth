@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -109,6 +109,85 @@ test('gig preview beat-matches into the next track at its load cue', async ({ pa
   // The outgoing track played its whole fade: about 7 s have gone by since it started.
   expect(after.current!.position).toBeGreaterThan(126);
   await expect(page.locator('.error-banner')).toHaveCount(0);
+});
+
+test('a track that streams moves to its downloaded copy mid-play, and then needs no network', async ({ page }) => {
+  // 240 s: seeking 200 s ahead lands far past the engine's read-ahead (512 KB is 33 s of this file).
+  const calls = await mockDrive(page, { wavSeconds: 240 });
+  await seedToken(page);
+  await engineOn(page);
+  await page.goto(`/playlist/${PSYTECH}`);
+  const id = (await playButtons(page).first().getAttribute('data-drive-file-id'))!;
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  await page.route((u) => u.hostname === 'www.googleapis.com' && u.pathname === `/drive/v3/files/${id}`,
+    async (route) => { await held; return route.fallback(); });
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(0.3);
+  const source = () => page.evaluate(async () => (await import('/player.js')).bufferState().source as string);
+  expect(await source()).toBe('stream');
+  const before = await engine(page);
+
+  release();
+  await expect.poll(source).toBe('cache');
+  await expect(page.locator('.player-buffer')).toHaveAttribute('data-buffer-state', 'cached');
+
+  // The tunnel: nothing reaches the proxy any more.
+  const proxied = () => calls.filter((c) => c.kind === 'media' && c.url.includes('/api/proxy/')).length;
+  await page.route((u) => u.pathname.startsWith('/api/proxy/'), (route) => route.abort('internetdisconnected'));
+  const reads = proxied();
+  await page.evaluate(async () => (await import('/player.js')).seek(200));
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(201);
+  const after = await engine(page);
+  expect(after.current!.id).toBe(before.current!.id); // the same deck and decoder, not a new load
+  expect(after.opens.filter((o) => o.fileId === id).length).toBe(1);
+  expect(proxied()).toBe(reads);
+  await expect(page.locator('[data-network-status]')).toHaveCount(0);
+  await expect(page.locator('.error-banner')).toHaveCount(0);
+});
+
+test('a track stuck reconnecting reads on once its download completes', async ({ page }) => {
+  await mockDrive(page, { wavSeconds: 240 });
+  await seedToken(page);
+  await engineOn(page);
+  await page.goto(`/playlist/${PSYTECH}`);
+  const id = (await playButtons(page).first().getAttribute('data-drive-file-id'))!;
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  await page.route((u) => u.hostname === 'www.googleapis.com' && u.pathname === `/drive/v3/files/${id}`,
+    async (route) => { await held; return route.fallback(); });
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(0.3);
+  await page.route((u) => u.pathname.startsWith('/api/proxy/'), (route) => route.abort('internetdisconnected'));
+  await page.evaluate(async () => (await import('/player.js')).seek(200));
+  await expect(page.locator('[data-network-status]')).toHaveAttribute('data-network-status', 'reconnecting');
+
+  release();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(201);
+  await expect(page.locator('[data-network-status]')).toHaveCount(0);
+});
+
+test('a track opened without a network plays through the engine the next time', async ({ page }) => {
+  await mockDrive(page, { wavSeconds: 30 });
+  await seedToken(page);
+  await engineOn(page);
+  await page.goto(`/playlist/${PSYTECH}`);
+  await expect(playButtons(page).first()).toBeVisible();
+  const offline = (u: URL) => u.hostname === 'www.googleapis.com' || u.pathname.startsWith('/api/proxy/');
+  const abort = (route: Route) => route.abort('internetdisconnected');
+  await page.route(offline, abort);
+  await playButtons(page).first().click();
+  // <audio> waits for the network to return.
+  await expect(page.locator('[data-network-status]')).toHaveAttribute('data-network-status', 'reconnecting');
+  expect((await engine(page)).backend).toBe('audio');
+  await page.unroute(offline, abort);
+
+  await playButtons(page).nth(1).click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(0.3);
+  await playButtons(page).first().click();
+  const id = await playButtons(page).first().getAttribute('data-drive-file-id');
+  await expect.poll(async () => (await engine(page)).current?.fileId).toBe(id);
+  expect((await engine(page)).backend).toBe('engine');
 });
 
 test('turning Continuous off mid-track stops at the end instead of handing over', async ({ page }) => {

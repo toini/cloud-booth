@@ -129,7 +129,8 @@ Cost: a new view and a seekable progress bar.
 
 ## Web app on these devices
 
-- **Phone (below 641px).** The top bar shows the wordmark alone, so "TRAKTOR" is not cut to "TRAK…".
+- **Top bar.** "CLOUD BOOTH" is never cut short. Below 880px (a phone, a tablet in portrait) it stands alone, without
+  "Music Collection".
 - **Playlist table.** The title gets about 2.5 times the width of each other text column, and the table's minimum width
   follows the columns shown (`table_style` in `playlist.rs`), so hiding columns makes it fit a narrow screen; below that
   width it scrolls sideways inside its box. A dragged width wins. The expand column is there only when a row can expand.

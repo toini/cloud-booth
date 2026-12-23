@@ -4,6 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use js_sys::{ArrayBuffer, Uint8Array};
 use wasm_bindgen::{JsCast, JsValue};
@@ -12,8 +13,8 @@ use web_sys::{Blob, FileReaderSync, XmlHttpRequest, XmlHttpRequestResponseType};
 use crate::reader::Fetch;
 
 thread_local! {
-    /// The HTTP status of the last range request that failed, 0 for none or no answer. The worker reads it after a
-    /// failed open or decode, so `player.js` can tell an expired session (401) from a dropped connection.
+    /// The HTTP status of the last range request, 0 for no answer. The worker reads it after a failed open or decode,
+    /// so `player.js` can tell an expired session (401), a dropped connection (0) and a file it cannot decode (206) apart.
     static LAST_STATUS: Cell<u16> = const { Cell::new(0) };
     /// Blobs by key: a `Blob` is a `JsValue`, which is not `Send`, and the decoder's source must be.
     static BLOBS: RefCell<HashMap<u32, Blob>> = RefCell::new(HashMap::new());
@@ -46,8 +47,8 @@ impl Fetch for XhrFetch {
         // A synchronous send throws on a network failure.
         xhr.send().map_err(abort)?;
         let status = xhr.status().map_err(abort)?;
+        LAST_STATUS.with(|s| s.set(status));
         if status != 200 && status != 206 {
-            LAST_STATUS.with(|s| s.set(status));
             return Err(io::Error::other(format!("http {status}")));
         }
         let body = xhr.response().map_err(abort)?;
@@ -115,6 +116,51 @@ impl Fetch for BlobFetch {
             .read_as_array_buffer(&slice)
             .map_err(fail)?;
         Ok((Uint8Array::new(&buf).to_vec(), total))
+    }
+}
+
+/// The stream until the file has been downloaded whole, then the downloaded copy: the same bytes, so the decoder
+/// reads on where it is and notices nothing.
+pub struct StreamThenBlob {
+    stream: XhrFetch,
+    local: Local,
+}
+
+/// Where [`StreamThenBlob`] looks for the downloaded copy; the worker sets it when the download completes.
+#[derive(Clone, Default)]
+pub struct Local(Arc<Mutex<Option<BlobFetch>>>);
+
+impl Local {
+    pub fn set(&self, blob: Blob) {
+        *self.lock() = Some(BlobFetch::new(blob));
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<BlobFetch>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl StreamThenBlob {
+    pub fn new(url: String, local: Local) -> Self {
+        Self {
+            stream: XhrFetch { url },
+            local,
+        }
+    }
+}
+
+impl Fetch for StreamThenBlob {
+    fn fetch(&self, start: u64, end: u64) -> io::Result<(Vec<u8>, u64)> {
+        let mut local = self.local.lock();
+        if let Some(blob) = local.as_ref() {
+            if let Ok(answer) = blob.fetch(start, end) {
+                return Ok(answer);
+            }
+            // A copy that cannot be read: the stream still can.
+            *local = None;
+        }
+        drop(local);
+        self.stream.fetch(start, end)
     }
 }
 

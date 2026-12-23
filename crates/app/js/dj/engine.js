@@ -189,6 +189,15 @@ export function stop() {
     last.positions.clear();
 }
 
+/** `fileId` has been downloaded whole: whatever is loaded of it reads from `blob` from now on. */
+export function useBlob(fileId, blob) {
+    for (const [id, t] of tracks) {
+        if (t.fileId !== fileId || t.info.blob) continue;
+        t.info = { ...t.info, blob };
+        worker?.postMessage({ type: 'blob', id, blob });
+    }
+}
+
 /** Renews a stalled track's reads after a sign-in. */
 export function retry() {
     if (worker) for (const id of tracks.keys()) worker.postMessage({ type: 'retry', id });
