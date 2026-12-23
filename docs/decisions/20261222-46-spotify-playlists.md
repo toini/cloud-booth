@@ -4,8 +4,9 @@ Date: 2026-12-22
 
 ## Status
 
-**Proposed.** Toni asked for "my Spotify playlists and tracks" in Cloud Booth (2026-12-22) and has Spotify Premium. Built against a fake
-Spotify on `toini/feat/spotify`. It is off in prod until Toni creates the Spotify developer app and accepts its terms.
+**Accepted** (2026-12-23). Toni asked for "my Spotify playlists and tracks" in Cloud Booth (2026-12-22), has Spotify Premium, and
+accepted Spotify's developer terms with the risks below. Tests run against a fake Spotify. A server without the three `Spotify__*`
+values shows nothing of Spotify.
 
 ## Context
 
