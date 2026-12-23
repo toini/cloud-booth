@@ -144,18 +144,6 @@ test('jumping an hour ahead in a two-hour MP3 does not download what it skips', 
   expect(await drive.bytesOf('drive-z11-3')).toBeLessThan(10_000_000);
 });
 
-test('a track that cannot play says so in a plain sentence', async ({ app }) => {
-  await openPlaylist(app, 'Psytech 2024');
-  await drive.fail(500);
-  await row(app, 'Gamma Echo').locator('.play-button').click();
-  const banner = app.locator('.error-banner', { hasText: 'Playback failed' });
-  await expect(banner).toBeVisible({ timeout: 40_000 });
-  await banner.getByRole('button', { name: /show details/i }).click();
-  const detail = app.locator('.error-detail', { hasText: 'fileId' });
-  await expect(detail).toContainText('This track can’t be played');
-  await expect(detail).not.toContainText(/Exception|ERROR_CODE|detail=|dev\.tgd/);
-});
-
 test('with Continuous on, the next track follows without a break in the sound', async ({ app, device }) => {
   await openPlaylist(app, 'Gig Prep');
   await play(app, 'Gig Four');
@@ -198,4 +186,16 @@ test('a preview set with a track that has no beatgrid follows without a break', 
   await new Promise((r) => setTimeout(r, 2500));
   expect(await device.breaks()).toEqual([]);
   expect(await device.shell('logcat -d -s EnginePlayer')).not.toMatch(/(CROSSFADE|BEAT_MATCHED) from/);
+});
+
+test('a track that cannot play says so in a plain sentence', async ({ app }) => {
+  await openPlaylist(app, 'Psytech 2024');
+  await drive.fail(500);
+  await row(app, 'Gamma Echo').locator('.play-button').click();
+  const banner = app.locator('.error-banner', { hasText: 'Playback failed' });
+  await expect(banner).toBeVisible({ timeout: 40_000 });
+  await banner.getByRole('button', { name: /show details/i }).click();
+  const detail = app.locator('.error-detail', { hasText: 'fileId' });
+  await expect(detail).toContainText('This track can’t be played');
+  await expect(detail).not.toContainText(/Exception|ERROR_CODE|detail=|dev\.tgd/);
 });
