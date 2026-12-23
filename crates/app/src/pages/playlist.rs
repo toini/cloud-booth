@@ -348,7 +348,7 @@ fn bpm_of(f: &FileEntry) -> Option<f32> {
 
 /// One decimal place, without a trailing ".0": 128.000061 is "128" and 127.53
 /// is "127.5". Blank when there is no BPM.
-fn format_bpm(bpm: Option<f32>) -> String {
+pub(crate) fn format_bpm(bpm: Option<f32>) -> String {
     let Some(bpm) = bpm else {
         return String::new();
     };
@@ -362,7 +362,7 @@ fn format_bpm(bpm: Option<f32>) -> String {
 
 /// RANKING to whole stars. Traktor writes multiples of 51; anything else
 /// rounds to the nearest star. 0 (or under half a star) is unrated.
-fn stars_of(ranking: Option<i32>) -> usize {
+pub(crate) fn stars_of(ranking: Option<i32>) -> usize {
     ranking.map_or(0, |r| {
         let stars = (f64::from(r) / 51.0).round().clamp(0.0, 5.0);
         // In 0..=5 by the clamp.

@@ -55,7 +55,7 @@ export const CRATE_RELEASES = [
   ]), url: BIOPORT_TRACK },
 ];
 
-const LISTS: Record<string, string[]> = {
+export const CRATE_LISTS: Record<string, string[]> = {
   'beatspace-parvati.bandcamp.com': [`${PARVATI}/album/testimony-20`, `${PARVATI}/album/20-years-journey-of-discovery`],
 };
 
@@ -66,7 +66,7 @@ const parvati = (title: string, release: string, id: number) => ({
 });
 
 /** Discogs lookups by title (and "#<release>" for Toni's pick). Anything else: nothing on Discogs. */
-const DISCOGS: Record<string, unknown> = {
+export const DISCOGS: Record<string, unknown> = {
   'Patch Hell': parvati('Patch Hell', 'Testimony 20', 29681248),
   Shesharka: parvati('Shesharka', '20 Years Journey Of Discovery', 29240617),
   'The Future': {
@@ -172,7 +172,7 @@ export async function mockCrates(page: Page, opts: CrateMockOptions = {}): Promi
       const host = new URL(target.startsWith('http') ? target : `https://${target}`).host;
       if (host.includes('carnivorrecords') || host.includes('darkersounds')) return route.fallback();
       calls.bandcamp.push('list ' + host);
-      const list = LISTS[host];
+      const list = CRATE_LISTS[host];
       if (!list) return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"Bandcamp has no such page"}' });
       return route.fulfill({
         status: 200, contentType: 'application/json',
