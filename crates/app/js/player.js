@@ -105,6 +105,7 @@ function wire(el) {
     on('loadstart', () => { switching = false; if (!swapping) report('loading'); });
     on('loadedmetadata', () => { swapping = false; });
     on('canplay', () => {
+        dispatchEvent(new Event('player:canplay'));
         report('ready');
         reportProgress(true);
         if (!wantPlaying) settleNetwork();
@@ -257,20 +258,22 @@ function announceTrack() {
  * Rejects with an AbortError when `signal` aborts first.
  */
 export function whenPlayable(signal) {
+    const file = currentId;
     return new Promise((resolve, reject) => {
-        if (!audio || !currentId || backend === 'engine' || audio.readyState >= 3) { resolve(); return; }
+        if (!audio || !file || (backend === 'engine' ? !opening : audio.readyState >= 3)) { resolve(); return; }
         if (signal?.aborted) { reject(new DOMException('aborted', 'AbortError')); return; }
-        const el = audio;
+        // Events of the page, not of an element: a track can move between elements and the engine as it loads.
         const cleanup = () => {
-            el.removeEventListener('canplay', done);
-            removeEventListener('player:track', done);
+            removeEventListener('player:canplay', done);
+            removeEventListener('player:track', changed);
             signal?.removeEventListener('abort', aborted);
         };
         const done = () => { cleanup(); resolve(); };
+        // Another track settles it: the caller re-checks. The same one again is only being reopened.
+        const changed = () => { if (currentId !== file) done(); };
         const aborted = () => { cleanup(); reject(new DOMException('aborted', 'AbortError')); };
-        el.addEventListener('canplay', done);
-        // A different track (or a swap) settles it: the caller re-checks.
-        addEventListener('player:track', done);
+        addEventListener('player:canplay', done);
+        addEventListener('player:track', changed);
         signal?.addEventListener('abort', aborted);
     });
 }
@@ -1041,6 +1044,7 @@ async function openInEngine(fileId, url) {
     if (gen !== generation) return;
     const { at, moved } = opening;
     opening = null;
+    dispatchEvent(new Event('player:canplay'));
     retriedAuth = false;
     dj.setEnd(endAt);
     if (moved) dj.seek(at);
