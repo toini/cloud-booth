@@ -41,6 +41,7 @@ for (const engine of ['off', 'on']) {
     await page.addInitScript((e) => localStorage.setItem('player:engine', e), engine);
     await page.goto(`/playlist/${PSYTECH}`);
     const row = page.locator('#playlist-table tbody tr').filter({ has: page.locator('.play-button') });
+    await expect(row.nth(1)).toBeVisible(); // allTextContents() does not wait
     const names = await Promise.all([0, 1].map((i) => row.nth(i).locator('td').allTextContents()));
     await playButtons(page).first().click();
 
