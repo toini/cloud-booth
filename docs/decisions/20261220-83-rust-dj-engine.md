@@ -219,3 +219,17 @@ current during a fade, so the app, which had moved on, did not recognise the dec
   `set_end` follow it: a seek during a fade ends the outgoing track at once and moves the incoming one. This holds on Android too.
 - **Turning Continuous off, or leaving gig preview, plans the queue again,** so the engine does not hand over by itself to a track the
   app no longer moves on to.
+
+## Amendment 2026-12-22: seeking in an MP3
+
+An MP3 has no index, so symphonia's exact seek reads every frame on the way: 72 MB to the middle of an hour at 320 kbit/s.
+`Decoder::seek` stays exact, for cue points and beat-matched fades, and finds the place in one of two ways:
+
+- **Constant bit rate:** a frame's byte is worked out from the bit rate and checked by looking for the frame there
+  (`crates/dj-engine/src/mp3.rs`). A seek reads some 100 KB, wherever it goes.
+- **Variable bit rate,** or frames that are not where they should be: read up to there, as before. Nothing in such a file says exactly
+  where a time is. In Toni's collection no MP3 over 20 minutes
+  shows a variable rate.
+
+Both now give, sample for sample, what playing up to there gives. Before, an MP3 seek was wrong for the first frame, and 25 ms late at
+the very start of a file.
