@@ -9,6 +9,7 @@ pub mod player_bar;
 pub mod seeds_tab;
 pub mod set_detail;
 pub mod shell;
+pub mod spotify_nav;
 #[cfg(target_arch = "wasm32")]
 pub mod waveform;
 #[cfg(not(target_arch = "wasm32"))]

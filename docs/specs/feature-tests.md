@@ -16,7 +16,8 @@ How to read a cell:
 
 How the tests run:
 
-- **Web:** Playwright in Chromium, with Google mocked (`playwright.config.ts`, `playwright.auth.config.ts`, `playwright.remote.config.ts`).
+- **Web:** Playwright in Chromium, with Google mocked (`playwright.config.ts`, `playwright.auth.config.ts`, `playwright.remote.config.ts`,
+  `playwright.spotify.config.ts`).
 - **Phone, tablet, TV:** Playwright drives the installed app's WebView on an emulator, and adb reads what the system sees
   (`playwright.android.config.ts`). "Plays" means the mixer takes the app's frames at real time, the output is not
   silent, and the media session's position advances (`expectAudible`).
@@ -96,6 +97,15 @@ How the tests run:
 | Decisions saved to Drive and read back | `discover` | `android/discover` | `android/discover` | `android/discover` | – |
 | Crates: lists, find, paste, buy links, verdicts | `crates` | `android/crates` (find, play, like) | `android/crates` (find, play, like) | `android/crates` (find, play, like) | – |
 | A store page opens in the system's browser | `crates` | `android/crates` | `android/crates` | none | – |
+
+## Spotify
+
+| Feature | Web | Phone | Tablet | TV | Car |
+|---|---|---|---|---|---|
+| Connect, disconnect, and nothing Spotify sent is stored | `spotify` | `android/spotify` | `android/spotify` | – | – |
+| Playlists and liked tracks listed, each track opens in Spotify | `spotify` | `android/spotify` | `android/spotify` | – | – |
+| Refusals, quota and an ended connection say so | `spotify` | none | none | – | – |
+| Nothing of Spotify shows without a client on the server, or on a TV or in a car | `spotify-off` | none | none | none | none |
 
 ## Other devices
 

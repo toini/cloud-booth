@@ -101,7 +101,8 @@ export async function expectAudible(device: Device): Promise<void> {
   await expect(async () => {
     const [before, at] = [await device.output(), Date.now()];
     const start = await device.session();
-    await new Promise((r) => setTimeout(r, 2000));
+    // The session reports its position every 3 s: a shorter wait can see the same report twice.
+    await new Promise((r) => setTimeout(r, 3500));
     const [after, elapsed] = [await device.output(), (Date.now() - at) / 1000];
     const end = await device.session();
     expect(before, 'no active audio track').not.toBeNull();
