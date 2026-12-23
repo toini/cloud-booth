@@ -44,6 +44,7 @@ const REMOTE_CSS: Asset = asset!("/assets/css/remote.css");
 const BUFFER_CSS: Asset = asset!("/assets/css/buffer.css");
 const DISCOVER_CSS: Asset = asset!("/assets/css/discover.css");
 const CRATES_CSS: Asset = asset!("/assets/css/crates.css");
+const SPOTIFY_CSS: Asset = asset!("/assets/css/spotify.css");
 const LAYOUT_CSS: Asset = asset!("/assets/css/main-layout.css");
 const SHARED_CSS: Asset = asset!("/src/android/shared.css");
 
@@ -140,6 +141,7 @@ fn Root() -> Element {
         document::Stylesheet { href: BUFFER_CSS }
         document::Stylesheet { href: DISCOVER_CSS }
         document::Stylesheet { href: CRATES_CSS }
+        document::Stylesheet { href: SPOTIFY_CSS }
         document::Stylesheet { href: LAYOUT_CSS }
         document::Stylesheet { href: SHARED_CSS }
         div { class, {body} }
@@ -155,7 +157,9 @@ fn RouteHooks() -> Element {
         let _ = &route;
         bridge::set_back_enabled(platform::nav_can_go_back());
         // The page, kept with the activity's saved state.
-        bridge::save_ui_state(&crate::router::current());
+        // Without the fragment: it is a Spotify playlist's id, and nothing of Spotify's is stored.
+        let route = crate::router::current();
+        bridge::save_ui_state(route.split('#').next().unwrap_or(""));
         document::eval(
             "requestAnimationFrame(() => window.tgdFocusFirst && window.tgdFocusFirst(true));",
         );
