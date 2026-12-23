@@ -42,3 +42,18 @@ test('a revoked session asks to sign in again', async ({ paired: page }) => {
   await play(page, 'Gamma Echo');
   await expect(page.locator('.login-card')).toBeVisible();
 });
+
+test('a revoked session asks to sign in again, also when another page found it first', async ({ paired: page, device }) => {
+  test.skip(await device.isTv(), 'Spotify is not offered on a TV');
+  await google.revokeAll();
+  await sleep(TOKEN_S - 55);
+  const spotify = page.locator('[data-spotify-nav] a').first();
+  const toggle = page.locator('.sidebar-toggle');
+  if (await toggle.isVisible()) await toggle.click();
+  await spotify.click();
+  // Asks for a token, and stays on the page without one.
+  await page.getByRole('button', { name: 'Accept and connect' }).click();
+  await expect(page.getByText('Signed out of Google')).toBeVisible();
+  await page.locator('.player-bar').getByRole('button', { name: /next/i }).click();
+  await expect(page.locator('.login-card')).toBeVisible();
+});

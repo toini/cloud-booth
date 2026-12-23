@@ -1115,6 +1115,20 @@ async fn play_entry(file: Row) {
         // Nothing to fetch it with. Stop the old track, show this one, and let
         // the sign-in prompt start it; preview mode and its range stay.
         audio::stop();
+        // On Android the sign-in is a page of its own, and something else in the app may have found the session
+        // ended before the media service did.
+        if auth::left_signed_out().await {
+            with(|s| {
+                // Play starts it after the sign-in.
+                s.local_file_id = Some(file_id.clone());
+                s.local_state = PlaybackState::Idle;
+            });
+            if with(|s| s.preview) {
+                end_preview_because("the Google session expired");
+            }
+            changed();
+            return;
+        }
         with(|s| {
             s.start_after_sign_in = Some(Rc::clone(&file));
             s.local_file_id = Some(file_id.clone());

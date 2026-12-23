@@ -674,5 +674,6 @@ h1, h2, h3, h4, h5, h6 {
     .player-toggle { width: 64px; height: 64px; font-size: 20px; }
     .player-step { width: 48px; height: 48px; font-size: 15px; }
     .player-modes { align-items: center; font-size: 13px; }
+    .player-signin { flex-wrap: wrap; justify-content: center; text-align: center; white-space: normal; }
     .content { padding-bottom: 1.5rem; }
 }
