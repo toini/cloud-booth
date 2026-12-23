@@ -528,7 +528,7 @@ class MediaBridge(private val activity: Activity) {
             durationMs = p.duration.takeIf { it > 0 } ?: 0,
             hasNext = p.hasNextMediaItem(),
             hasPrevious = p.hasPreviousMediaItem(),
-            error = error?.let { "${it.errorCodeName}: ${it.message ?: ""}" },
+            error = error?.let { it.message ?: activity.getString(R.string.tgd_something_failed) },
             ended = p.playbackState == Player.STATE_ENDED,
             idle = p.playbackState == Player.STATE_IDLE,
             index = if (item == null) -1 else p.currentMediaItemIndex,
@@ -625,8 +625,7 @@ class MediaBridge(private val activity: Activity) {
     } catch (e: SignedOutException) {
         fail("Not signed in.").put("signedOut", true).toString()
     } catch (e: Throwable) {
-        // The message names the failure, never a token.
-        fail("${e.javaClass.simpleName}: ${e.message ?: ""}").toString()
+        fail(Failures.readable(activity, "a command", e)).toString()
     }
 
     private inline fun guard(block: () -> String): String = try {
