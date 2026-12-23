@@ -80,3 +80,42 @@ test('signing out stops the music', async ({ library: car }) => {
   await car.find('Not signed in.');
   await expectSilent(car);
 });
+
+test('with another app in front the music plays on, and the steering wheel\'s keys pause, play and step', async ({ library: car }) => {
+  await car.tap('Playlists');
+  await car.tap('Gig Prep');
+  await car.tap('Gig One');
+  await expectAudible(car);
+  await car.shell('input keyevent KEYCODE_HOME');
+  await expectAudible(car);
+  await car.mediaKey('pause');
+  await expectSilent(car);
+  await car.mediaKey('play');
+  await expectAudible(car);
+  await car.mediaKey('next');
+  await expect.poll(() => title(car)).toBe('Gig Two');
+  await expectAudible(car);
+});
+
+test('the next track follows when one ends', async ({ library: car }) => {
+  await car.tap('Playlists');
+  await car.tap('Gig Prep');
+  await car.tap('Gig Two'); // 40 seconds long
+  await expect.poll(() => title(car)).toBe('Gig Two');
+  await expect.poll(() => title(car), { timeout: 60_000 }).toBe('Gig Three');
+  await expectAudible(car);
+});
+
+test('the music plays on through a network drop', async ({ library: car }) => {
+  await car.tap('Playlists');
+  await car.tap('My Sets');
+  await car.tap('Psytech 2024');
+  await car.tap('Alpha Drift');
+  await expectAudible(car);
+  await car.shell('cmd connectivity airplane-mode enable');
+  await expect.poll(() => car.online(), 'the network is gone').toBe(false);
+  await new Promise((r) => setTimeout(r, 15_000));
+  await expectAudible(car);
+  await car.shell('cmd connectivity airplane-mode disable');
+  await expect.poll(() => car.online(), { timeout: 30_000 }).toBe(true);
+});

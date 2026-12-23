@@ -11,6 +11,11 @@
 //   GET  requests     what was asked since the last reset: [{ id, range, bytes }] per media request
 //   POST reset        forgets the requests, the delay and what the app saved
 //   POST nml-delay?ms=  every collection.nml download waits this long, as a real one of 20 MB does
+//   GET  token        which of the tokens was used last: { index }
+//   POST expire-token?index=  that token is refused from now on, as an hour-old one is
+//   POST fail?status=   every Drive answer is this error
+//   POST discover-collection  collection.nml is discover-collection.nml, the web's Discover fixture
+//   POST large-library  6,054 audio files and 6,238 folders, and answers as slow as Drive's for a library that size
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
@@ -20,7 +25,8 @@ const PORT = Number(process.env.FAKE_DRIVE_PORT ?? 5390);
 const TOKENS = (process.env.FAKE_DRIVE_TOKEN ?? 'fixture-access-token').split(',');
 const SECONDS = Number(process.env.FAKE_DRIVE_WAV_SECONDS ?? 180);
 const here = dirname(fileURLToPath(import.meta.url));
-const NML = readFileSync(join(here, 'fixtures', 'collection.nml'));
+const nmlFixture = (name) => readFileSync(join(here, 'fixtures', name));
+const NML = nmlFixture('collection.nml');
 
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const FOLDERS = {
@@ -104,6 +110,27 @@ function audioFor(id) {
 }
 let requests = [];
 let nmlDelayMs = 0;
+let large = false;
+let failStatus = 0;
+let lastToken = '';
+let expiredToken = null;
+let nml = NML;
+
+/** Files no playlist holds, dated evenly from 2010 to 2026: the app lists in parts by date. */
+const filler = (count, make) => Array.from({ length: count }, (_, i) => ({
+  ...make(i),
+  modifiedTime: new Date(Date.UTC(2010, 0, 1) + (i / count) * 16 * 365.25 * 86_400_000).toISOString(),
+}));
+const MORE_AUDIO = filler(6054 - AUDIO.length, (i) => (
+  { id: `more-${i}`, name: `more-${i}.mp3`, mimeType: 'audio/mpeg', parents: [`more-folder-${i}`] }));
+const MORE_FOLDERS = filler(6238 - Object.keys(FOLDERS).length, (i) => (
+  { id: `more-folder-${i}`, name: `More ${i}`, mimeType: FOLDER_MIME }));
+/** How long Drive takes to answer, in a large library: measured on a real one. */
+function answerMs(path, q) {
+  if (!large || path.startsWith('/upload')) return 0;
+  if (q.includes("name = '")) return 600; // also names a mimeType
+  return q.includes('mimeType') ? 7000 : 300; // a page of a listing
+}
 
 const json = (res, status, body) => {
   res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -113,20 +140,20 @@ const json = (res, status, body) => {
 function list(q) {
   const names = [...q.matchAll(/name = '((?:[^'\\]|\\.)*)'/g)].map((m) => m[1].replace(/\\'/g, "'"));
   if (names.length) return [...COLLECTIONS, ...AUDIO].filter((f) => names.includes(f.name));
-  // The app lists in parts by date; everything here dates from 2024.
-  const modified = '2024-06-01T00:00:00Z';
-  const inPart = [...q.matchAll(/modifiedTime (>=|<) '([^']+)'/g)].every(([, op, at]) =>
-    op === '<' ? modified < at : modified >= at);
-  if (!inPart) return [];
-  if (q.includes("mimeType contains 'audio/'")) return AUDIO;
+  // The app lists in parts by date; what the playlists hold dates from 2024.
+  const parts = [...q.matchAll(/modifiedTime (>=|<) '([^']+)'/g)];
+  const inPart = ({ modifiedTime = '2024-06-01T00:00:00Z' }) =>
+    parts.every(([, op, at]) => (op === '<' ? modifiedTime < at : modifiedTime >= at));
+  if (q.includes("mimeType contains 'audio/'")) return [...AUDIO, ...(large ? MORE_AUDIO : [])].filter(inPart);
   if (q.includes(`mimeType = '${FOLDER_MIME}'`)) {
-    return Object.entries(FOLDERS).map(([id, name]) => ({ id, name, mimeType: FOLDER_MIME }));
+    const folders = Object.entries(FOLDERS).map(([id, name]) => ({ id, name, mimeType: FOLDER_MIME }));
+    return [...folders, ...(large ? MORE_FOLDERS : [])].filter(inPart);
   }
   return [];
 }
 
 function media(req, res, id) {
-  const body = id.startsWith('nml-') ? NML : AUDIO.some((f) => f.id === id) ? audioFor(id) : null;
+  const body = id.startsWith('nml-') ? nml : AUDIO.some((f) => f.id === id) ? audioFor(id) : null;
   if (!body) return json(res, 404, { error: { code: 404, message: 'File not found' } });
   const type = [...COLLECTIONS, ...AUDIO].find((f) => f.id === id).mimeType;
   const note = (bytes) => requests.push({ id, range: req.headers.range ?? '', bytes });
@@ -160,6 +187,10 @@ createServer((req, res) => {
   if (path === '/__control/reset') {
     requests = [];
     nmlDelayMs = 0;
+    large = false;
+    failStatus = 0;
+    expiredToken = null;
+    nml = NML;
     appData.clear();
     return json(res, 200, {});
   }
@@ -167,11 +198,37 @@ createServer((req, res) => {
     nmlDelayMs = Number(url.searchParams.get('ms'));
     return json(res, 200, {});
   }
+  if (path === '/__control/token') return json(res, 200, { index: TOKENS.indexOf(lastToken) });
+  if (path === '/__control/expire-token') {
+    expiredToken = TOKENS[Number(url.searchParams.get('index'))];
+    return json(res, 200, {});
+  }
+  if (path === '/__control/fail') {
+    failStatus = Number(url.searchParams.get('status'));
+    return json(res, 200, {});
+  }
+  if (path === '/__control/discover-collection') {
+    nml = nmlFixture('discover-collection.nml');
+    return json(res, 200, {});
+  }
+  if (path === '/__control/large-library') {
+    large = true;
+    return json(res, 200, {});
+  }
+  const wait = answerMs(path, url.searchParams.get('q') ?? '');
+  if (wait) setTimeout(() => answer(req, res, url, path), wait);
+  else answer(req, res, url, path);
+}).listen(PORT, () => console.log(`fake Drive on ${PORT}`));
+
+function answer(req, res, url, path) {
   // Never the Authorization value itself.
   console.log(`${req.method} ${path}${url.search.length > 0 ? ' (query)' : ''} range=${req.headers.range ?? '-'}`);
-  if (!TOKENS.some((t) => req.headers.authorization === `Bearer ${t}`)) {
+  const token = TOKENS.find((t) => req.headers.authorization === `Bearer ${t}`);
+  if (!token || token === expiredToken) {
     return json(res, 401, { error: { code: 401, message: 'Invalid Credentials' } });
   }
+  lastToken = token;
+  if (failStatus) return json(res, failStatus, { error: { code: failStatus, message: 'Backend Error' } });
   if (path === '/drive/v3/about') {
     return json(res, 200, { user: { permissionId: 'toni', emailAddress: 'toni@example.com' } });
   }
@@ -195,7 +252,12 @@ createServer((req, res) => {
   if (path === '/drive/v3/files' && url.searchParams.get('spaces') === 'appDataFolder') {
     return json(res, 200, { files: [...appData].map(([id, f]) => ({ id, name: f.name, modifiedTime: '2026-01-01T00:00:00Z' })) });
   }
-  if (path === '/drive/v3/files') return json(res, 200, { files: list(url.searchParams.get('q') ?? '') });
+  if (path === '/drive/v3/files') {
+    const files = list(url.searchParams.get('q') ?? '');
+    const from = Number(url.searchParams.get('pageToken') ?? 0);
+    const to = from + Number(url.searchParams.get('pageSize') ?? 100);
+    return json(res, 200, { files: files.slice(from, to), ...(to < files.length ? { nextPageToken: String(to) } : {}) });
+  }
   const m = /^\/drive\/v3\/files\/([^/]+)$/.exec(path);
   if (m) {
     const id = decodeURIComponent(m[1]);
@@ -212,4 +274,4 @@ createServer((req, res) => {
     return json(res, 404, { error: { code: 404, message: 'File not found' } });
   }
   json(res, 404, { error: { code: 404, message: 'not found' } });
-}).listen(PORT, () => console.log(`fake Drive on ${PORT}`));
+}

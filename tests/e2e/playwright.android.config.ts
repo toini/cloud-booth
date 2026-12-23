@@ -16,6 +16,7 @@ const SPOTIFY = `http://127.0.0.1:${SPOTIFY_PORT}`;
 process.env.ANDROID_E2E_SERVER_PORT = String(PORT);
 process.env.ANDROID_E2E_DRIVE_PORT = String(DRIVE_PORT);
 process.env.ANDROID_E2E_GOOGLE_PORT = String(GOOGLE_PORT);
+process.env.ANDROID_E2E_STORE_PORT = String(PORT + 4);
 /** The two tokens fake-google.mjs hands out in turn, so that a renewal changes the token. */
 const TOKENS = ['fixture-access-token', 'renewed-access-token'];
 
