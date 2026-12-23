@@ -42,14 +42,25 @@ pub async fn send(
     token: Option<&str>,
     body: Option<(&str, &str)>,
 ) -> Result<Response, String> {
+    send_with(method, url, token, body, None).await
+}
+
+/// [`send`] with one more request header, given as `(name, value)`.
+pub async fn send_with(
+    method: &str,
+    url: &str,
+    token: Option<&str>,
+    body: Option<(&str, &str)>,
+    header: Option<(&str, &str)>,
+) -> Result<Response, String> {
     #[cfg(target_arch = "wasm32")]
     {
-        web::send(method, url, token, body).await
+        web::send(method, url, token, body, header).await
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
         let (status, status_text, body) =
-            crate::platform::native::fetch(method, url, token, body).await?;
+            crate::platform::native::fetch(method, url, token, body, header).await?;
         Ok(Response {
             status,
             status_text,
@@ -71,6 +82,7 @@ mod web {
         url: &str,
         token: Option<&str>,
         body: Option<(&str, &str)>,
+        header: Option<(&str, &str)>,
     ) -> Result<Response, String> {
         let init = web_sys::RequestInit::new();
         init.set_method(method);
@@ -85,6 +97,11 @@ mod web {
                 .set("Content-Type", content_type)
                 .map_err(|e| browser::js_error_text(&e))?;
             init.set_body(&wasm_bindgen::JsValue::from_str(text));
+        }
+        if let Some((name, value)) = header {
+            headers
+                .set(name, value)
+                .map_err(|e| browser::js_error_text(&e))?;
         }
         init.set_headers(&headers);
         let url = absolute(url);

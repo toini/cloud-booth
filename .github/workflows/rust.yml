@@ -114,6 +114,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: npx playwright test --config playwright.remote.config.ts
         working-directory: tests/e2e
+      - name: Playwright (spotify)
+        if: ${{ !cancelled() }}
+        run: npx playwright test --config playwright.spotify.config.ts
+        working-directory: tests/e2e
       - uses: actions/upload-artifact@v4
         if: ${{ failure() }}
         with:

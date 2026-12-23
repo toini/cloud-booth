@@ -169,6 +169,8 @@ pub struct Transports {
     pub bandcamp: SharedTransport,
     pub discogs: SharedTransport,
     pub soundcloud: SharedTransport,
+    /// Spotify's accounts service and Web API (15 s), no redirects followed.
+    pub spotify: SharedTransport,
 }
 
 impl Transports {
@@ -195,6 +197,7 @@ impl Transports {
             bandcamp: wrap(store(20)?),
             discogs: wrap(store(20)?),
             soundcloud: wrap(store(15)?),
+            spotify: wrap(store(15)?),
         })
     }
 
@@ -207,7 +210,8 @@ impl Transports {
             drive: transport.clone(),
             bandcamp: transport.clone(),
             discogs: transport.clone(),
-            soundcloud: transport,
+            soundcloud: transport.clone(),
+            spotify: transport,
         }
     }
 }
