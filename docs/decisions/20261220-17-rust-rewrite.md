@@ -216,8 +216,9 @@ and the Android build renders the web's own pages (`crate::App`).
   saved state keeps is now the page's route, not the place in the browse tree: `router::replace` brings it back on restart.
 - **The player's output is a seam of its own** (`services/audio.rs`). On the web it is `player.js`, unchanged. On Android it is the Media3
   `PlaybackService`: `PlayerService` (queue, continuous play, gig preview) stays the same Rust, and the output queues Drive files as
-  `file|<fileId>` media ids (`MediaBridge.playFiles`), with the next one queued in the service (`setNext`) when continuous play or gig
-  preview would advance. That way playback goes on with the screen off. The bridge has no callbacks, so a poller reads the service
+  `file|<fileId>` media ids (`MediaBridge.playFiles`), with the next one always queued in the service (`setNext`), so Next works from a
+  headset and the lock screen (since 2026-12-22). That way playback also goes on with the screen off. When neither continuous play nor
+  gig preview is on, the next one is marked `waits` and the service stops before it; only Next goes on to it. The bridge has no callbacks, so a poller reads the service
   four times a second and raises the events `player.js` raised.
 - **One activity per process** (added 2026-12-22, after a crash on a Tab S11). tao aborts when Android creates a second activity in a
   live process, and ends the process when the first is destroyed. Android does both: a relaunch that clears the task makes the new

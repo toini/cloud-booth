@@ -49,6 +49,8 @@ html, body { -webkit-tap-highlight-color: transparent; }
 .tv a[href], .tv button, .tv summary, .tv input, .tv select { min-height: var(--hit); }
 /* The round buttons stay round at that height. */
 .tv .play-button, .tv .player-toggle, .tv .player-step { width: var(--hit); height: var(--hit); }
+/* The table's play cell clips what runs past it: room for the button and its focus ring. */
+.tv #playlist-table .col-play { width: calc(var(--hit) + 1rem); padding-left: 0; padding-right: 0; }
 .tv :focus-visible,
 .tv :focus {
     outline: none;

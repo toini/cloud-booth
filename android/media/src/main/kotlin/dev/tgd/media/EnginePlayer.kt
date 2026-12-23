@@ -168,6 +168,9 @@ class EnginePlayer(
     }
 
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
+        // Next at the end of the queue names no item: stay, rather than start the track again.
+        val next = seekCommand == Player.COMMAND_SEEK_TO_NEXT || seekCommand == Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM
+        if (next && mediaItemIndex == C.INDEX_UNSET) return Futures.immediateVoidFuture()
         val target = if (mediaItemIndex == C.INDEX_UNSET) index else mediaItemIndex
         val position = if (positionMs == C.TIME_UNSET) 0 else positionMs
         if (target !in entries.indices) return Futures.immediateVoidFuture()
@@ -180,6 +183,8 @@ class EnginePlayer(
             lastPositionMs = position
             return onWorker { dj.seek(position.toULong()) }
         }
+        // The track played to its end and stopped there: another one, asked for, plays.
+        if (ended && target != index) playWhenReady = true
         return load(target, position)
     }
 
@@ -239,6 +244,9 @@ class EnginePlayer(
         return handleAddMediaItems(fromIndex.coerceAtMost(entries.size), mediaItems)
     }
 
+    /** The entry that plays by itself after entry [at]: none when it waits to be asked for ([BrowseTree.EXTRA_WAITS]). */
+    private fun following(at: Int): Entry? = entries.getOrNull(at + 1)?.takeUnless { BrowseTree.waits(it.item) }
+
     /** Plays entry [at] from [positionMs], then queues the one after it. */
     private fun load(at: Int, positionMs: Long): ListenableFuture<*> {
         val token = ++loadToken
@@ -249,7 +257,7 @@ class EnginePlayer(
         queuedId = null
         lastPositionMs = positionMs
         val entry = entries[at]
-        val next = entries.getOrNull(at + 1)
+        val next = following(at)
         val done = SettableFuture.create<Unit>()
         updateOutput()
         worker.execute {
@@ -285,7 +293,7 @@ class EnginePlayer(
     /** After a playlist change: the engine's queued entry follows the playing one again. */
     private fun syncQueued(): ListenableFuture<*> {
         if (!loaded) return Futures.immediateVoidFuture()
-        val next = entries.getOrNull(index + 1)
+        val next = following(index)
         if (next?.id == queuedId) return Futures.immediateVoidFuture()
         queuedId = next?.id
         val token = loadToken
