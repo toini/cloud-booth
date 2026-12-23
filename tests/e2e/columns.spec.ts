@@ -302,3 +302,51 @@ test.describe('the expand column', () => {
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('table-widths:v2:playlist-table')!))).toEqual(saved);
   });
 });
+
+test.describe('the title column', () => {
+  test.beforeEach(async ({ page }) => {
+    await mockDrive(page);
+    await seedToken(page);
+  });
+
+  test('is the widest text column, and hiding columns lets a narrow table fit', async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 1224 }); // the tablet upright
+    await openPlaylist(page, PSYTECH_UUID, 4);
+    expect(await widthOf(page, 'title')).toBeGreaterThanOrEqual(200);
+    expect(await widthOf(page, 'title')).toBeGreaterThan(2 * await widthOf(page, 'artist'));
+
+    const overflow = () => page.locator('.table-responsive').evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(await overflow()).toBeGreaterThan(0);
+    for (const label of ['Label', 'Comment 2', 'Comment']) await setColumn(page, label, false);
+    await expect.poll(overflow).toBe(0);
+  });
+
+  test('keeps a width the user dragged', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('table-widths:v2:playlist-table', JSON.stringify({ title: 150 }));
+    });
+    await openPlaylist(page, PSYTECH_UUID, 4);
+    await expect.poll(() => widthOf(page, 'title')).toBe(150);
+  });
+});
+
+// The Android app's TV styles (shared.css), on the same page: its round buttons are 48px, the web's 30px.
+test('on the TV the play button and its focus ring fit their cell', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 540 });
+  await mockDrive(page);
+  await seedToken(page);
+  await openPlaylist(page, PSYTECH_UUID, 4);
+  await page.addStyleTag({ path: '../../crates/app/src/android/shared.css' });
+  await page.evaluate(() => document.body.classList.add('cb-shared', 'tv'));
+
+  const button = page.locator('#playlist-table .play-button').first();
+  await button.focus();
+  // Room on each side between the scaled button and what the cell clips to; the ring is 3px.
+  const room = () => button.evaluate((el) => {
+    const [b, cell] = [el.getBoundingClientRect(), el.closest('td')!];
+    const c = cell.getBoundingClientRect();
+    return Math.min(b.left - c.left, c.left + cell.clientLeft + cell.clientWidth - b.right);
+  });
+  expect((await button.boundingBox())!.width).toBeGreaterThanOrEqual(48);
+  await expect.poll(room).toBeGreaterThanOrEqual(3);
+});

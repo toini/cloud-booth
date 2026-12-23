@@ -34,6 +34,9 @@ object BrowseTree {
     const val EXTRA_BPM = "dev.tgd.bpm"
     const val EXTRA_GRID_MS = "dev.tgd.grid_ms"
 
+    /** On an item the player stops before: Next goes to it, the end of the one before it does not (Continuous off). */
+    const val EXTRA_WAITS = "dev.tgd.waits"
+
     fun root(): MediaItem = folder(ROOT, "Traktor", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
 
     private fun categories() = listOf(
@@ -151,6 +154,8 @@ object BrowseTree {
             .setMediaMetadata(metadata)
             .build()
     }
+
+    fun waits(item: MediaItem): Boolean = item.mediaMetadata.extras?.getBoolean(EXTRA_WAITS) == true
 
     /** The Drive file behind a queued item, or a store preview's route. */
     fun fileIdOf(item: MediaItem): String? =
