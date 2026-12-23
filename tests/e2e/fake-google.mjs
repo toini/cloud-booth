@@ -32,7 +32,7 @@ const readBody = (req) =>
     req.on('end', () => resolve(data));
   });
 
-const nextToken = () => TOKENS[state.issued++ % TOKENS.length];
+const nextToken = () => TOKENS[state.only ?? state.issued++ % TOKENS.length];
 
 createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
@@ -49,6 +49,8 @@ createServer(async (req, res) => {
   if (url.pathname === '/__control/reset') { reset(); return json(res, 200, {}); }
   // Every grant so far is revoked (as at myaccount.google.com); a new sign-in works.
   if (url.pathname === '/__control/revoke-all') { state.revokedUpTo = state.grants; return json(res, 200, {}); }
+  // Every renewal from now on gives this one of the two tokens.
+  if (url.pathname === '/__control/only') { state.only = Number(url.searchParams.get('index')); return json(res, 200, {}); }
   if (url.pathname === '/__control/expires-in') {
     state.expiresIn = Number(url.searchParams.get('s') ?? 3600);
     return json(res, 200, {});

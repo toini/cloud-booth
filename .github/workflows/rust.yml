@@ -6,6 +6,8 @@ on:
   pull_request:
   push:
     branches: [master]
+  # For a commit of master whose push started no run: gh workflow run rust.yml --ref master (scripts/require-suite.sh).
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -178,30 +180,38 @@ jobs:
           retention-days: 7
 
   android-e2e:
-    name: Cloud Booth on an emulator (${{ matrix.device }})
+    name: Cloud Booth on an emulator (${{ matrix.device }} ${{ matrix.part }})
     needs: android
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
+        # Each device's specs in two halves, side by side; the car has few.
+        device: [phone, tablet, tv]
+        part: [1, 2]
         include:
           - device: phone
+            parts: 2
             profile: pixel_7
             target: google_apis
             api: 36
             apk: target/android/cloud-booth-debug.apk
           - device: tablet
+            parts: 2
             profile: pixel_tablet
             target: google_apis
             api: 36
             apk: target/android/cloud-booth-debug.apk
           - device: tv
+            parts: 2
             profile: tv_1080p
             target: google-tv
             api: 36
             apk: target/android/cloud-booth-debug.apk
           - device: car
+            part: 1
+            parts: 1
             profile: automotive_1024p_landscape
             target: android-automotive
             api: 33
@@ -248,10 +258,10 @@ jobs:
           ram-size: 4096M
           disk-size: 6G
           working-directory: tests/e2e
-          script: npx playwright test --config playwright.android.config.ts
+          script: npx playwright test --config playwright.android.config.ts --shard=${{ matrix.part }}/${{ matrix.parts }}
       - uses: actions/upload-artifact@v4
         if: ${{ failure() }}
         with:
-          name: android-e2e-${{ matrix.device }}
+          name: android-e2e-${{ matrix.device }}-${{ matrix.part }}
           path: tests/e2e/test-results
           retention-days: 7

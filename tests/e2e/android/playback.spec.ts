@@ -117,7 +117,6 @@ test('an MP3 gets its waveform', async ({ app }) => {
 });
 
 test('jumping an hour ahead in a two-hour MP3 does not download what it skips', async ({ app, device }) => {
-  test.fail(true, 'The engine reads up to the new place: https://github.com/toini/traktor-google-drive/pull/63');
   await openPlaylist(app, 'Recorded sets');
   await play(app, 'Z11-3 2021-09-17');
   await expectAudible(device);

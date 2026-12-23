@@ -56,6 +56,11 @@ export class Device {
   async reset(): Promise<void> {
     await this.detach();
     await this.adb('logcat', '-b', 'all', '-c');
+    // A test that ran out of time may have left the network off.
+    if ((await this.shell('cmd connectivity airplane-mode')).includes('enabled')) {
+      await this.shell('cmd connectivity airplane-mode disable');
+      await expect.poll(() => this.online(), { timeout: 30_000 }).toBe(true);
+    }
     await this.shell(`pm clear --user current ${this.app}`);
     // `pm clear` answers before it is done: a last force-stop follows, which would kill an app started right away.
     const stopped = new RegExp(`Force stopping ${this.app} .*: clearApplicationUserData`);
@@ -85,6 +90,7 @@ export class Device {
         const pid = await this.pid();
         if (!pid) throw new Error('the app is not running');
         this.forwarded = (await this.adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${pid}`)).trim();
+        await this.started(this.forwarded);
         // A WebView has no browser contexts, so Playwright's default overrides (downloads, media) are refused.
         this.browser = await chromium.connectOverCDP(`http://127.0.0.1:${this.forwarded}`, {
           noDefaults: true,
@@ -100,6 +106,16 @@ export class Device {
       }
     }
     throw new Error(`could not attach to the app's WebView: ${last}`);
+  }
+
+  /**
+   * Waits until the app has drawn its page: it has its own title then. Asked over HTTP, without attaching, because
+   * Playwright pauses a page it attaches to, and a page that was still loading may never have gone on.
+   */
+  private async started(port: string): Promise<void> {
+    const pages = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()) as { type: string; title: string }[];
+    const title = pages.find((p) => p.type === 'page')?.title;
+    if (!title || title === 'Dioxus app') throw new Error(`the app has not drawn its page (title "${title ?? ''}"); nothing was attached to it`);
   }
 
   async detach(): Promise<void> {
@@ -165,6 +181,11 @@ export class Device {
   /** Whether this is a TV: the screen is driven with a remote. */
   async isTv(): Promise<boolean> {
     return (await this.shell('pm list features')).includes('android.software.leanback');
+  }
+
+  /** Whether the device reaches the machine it runs on. */
+  async online(): Promise<boolean> {
+    return (await this.shell('ping -c 1 -W 1 10.0.2.2 || true')).includes('1 received');
   }
 
   /** Whether the app's activity is the one in front. */
