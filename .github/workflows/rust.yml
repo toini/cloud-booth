@@ -10,8 +10,10 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels the older run. On master every commit has a group of its own and gets its result,
+# because a release needs one (scripts/require-suite.sh).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 env:
