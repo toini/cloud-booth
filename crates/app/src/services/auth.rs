@@ -212,5 +212,6 @@ mod native {
     pub async fn sign_out() {
         platform::session_remove(TOKEN_KEY);
         crate::services::collection::invalidate();
+        crate::services::search::forget();
     }
 }

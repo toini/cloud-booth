@@ -46,6 +46,7 @@ const BUFFER_CSS: Asset = asset!("/assets/css/buffer.css");
 const DISCOVER_CSS: Asset = asset!("/assets/css/discover.css");
 const CRATES_CSS: Asset = asset!("/assets/css/crates.css");
 const SPOTIFY_CSS: Asset = asset!("/assets/css/spotify.css");
+const SEARCH_CSS: Asset = asset!("/assets/css/search.css");
 const LAYOUT_CSS: Asset = asset!("/assets/css/main-layout.css");
 const SHARED_CSS: Asset = asset!("/src/android/shared.css");
 
@@ -161,6 +162,7 @@ fn Root() -> Element {
         document::Stylesheet { href: DISCOVER_CSS }
         document::Stylesheet { href: CRATES_CSS }
         document::Stylesheet { href: SPOTIFY_CSS }
+        document::Stylesheet { href: SEARCH_CSS }
         document::Stylesheet { href: LAYOUT_CSS }
         document::Stylesheet { href: SHARED_CSS }
         div { class, {body} }

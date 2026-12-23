@@ -54,6 +54,22 @@ Only when the server has a Spotify client ([ADR 20261222-46](../decisions/202612
   button. A row with no link says why. Below 641px the album and the time are left out. Longer lists have "Load more".
 - **Wording and logo follow Spotify's guidelines:** those two button texts as they are, the logo unaltered, never in a scheme's colours.
 
+## Search
+
+`/search`, over the collection already loaded. Nothing typed leaves the device: not in the URL, storage, logs, requests or the
+remote-control snapshot. The matching is `crates/core/src/search.rs`.
+
+- **Way in:** a link drawn as a box in the header. Below 641px it has a row of its own under the header's buttons, hidden on
+  `/search` itself. On a keyboard "/" or Ctrl/Cmd+K. It is never a text field in the header: that would keep the TV remote's Left and Right.
+- **Matching:** every word must match, in any order, as the start of a word, in the title, artist, album, label, genre, key, comment or
+  file name. Case and accents don't matter. A word nothing matches is tried again as a typo, and the page then says "No exact match".
+- **Narrowing:** `artist:`, `title:`, `album:`, `label:`, `genre:`, `comment:`, `key:8a`, `bpm:120-128`, `rating:>=4`, `added:2025`.
+- **Results:** playlists found by name (4, then "Show all"), tracks (20, then "Show more tracks"), then the playlists that hold those
+  tracks. A track plays in place, and the results it was played from stay the queue while the person types on. A playlist opens, and Back
+  returns to the results. Enter moves to the first result.
+- **Google TV:** the box takes the focus. For the arrows a found track counts as its whole row, so Down from the box reaches it.
+  The box opens the TV's keyboard, which keeps the arrows until Back closes it. The player bar is hidden while it is open.
+
 ## Google TV (10-foot)
 
 Built:

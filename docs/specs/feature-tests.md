@@ -52,7 +52,8 @@ How the tests run:
 | A recording expands to its set's playlist | `app`, `set-detail-entries` | none | none | none | – |
 | Sidebar: docked or drawer, folders remembered | `sidebar-layout`, `remember` | none | none | none | – |
 | Browse tree: Sets, Playlists, Recent | – | – | – | – | `android/car` |
-| Search, typed and by voice | – | – | – | – | `android/car` (typed) |
+| Search page: tracks and playlists by name and metadata, a track plays, a playlist opens | `search` | `android/search` | `android/search` | `android/search` | – |
+| Search, typed and by voice, in the car | – | – | – | – | `android/car` (typed) |
 
 ## Playback
 
