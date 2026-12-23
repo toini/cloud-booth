@@ -125,6 +125,9 @@ fn App() -> Element {
         Page::Music => rsx! {
             pages::music::Music {}
         },
+        Page::Search => rsx! {
+            pages::search::Search {}
+        },
         Page::Playlist(uuid) => rsx! {
             pages::playlist::Playlist { uuid }
         },

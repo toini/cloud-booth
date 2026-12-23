@@ -49,12 +49,13 @@ function uuid(n: number) {
   return n.toString(16).padStart(32, '0');
 }
 
-export function largeNml(): string {
+/** `tracks`: more than LARGE_TRACKS for what must stay quick in a larger library. */
+export function largeNml(tracks = LARGE_TRACKS): string {
   const out: string[] = [];
   out.push('<?xml version="1.0" encoding="UTF-8" standalone="no"?>');
   out.push('<NML VERSION="19"><HEAD COMPANY="www.native-instruments.com" PROGRAM="Traktor"></HEAD><MUSICFOLDERS></MUSICFOLDERS>');
-  out.push(`<COLLECTION ENTRIES="${LARGE_TRACKS}">`);
-  for (let i = 1; i <= LARGE_TRACKS; i++) {
+  out.push(`<COLLECTION ENTRIES="${tracks}">`);
+  for (let i = 1; i <= tracks; i++) {
     const month = (i % 12) + 1;
     const day = (i % 28) + 1;
     out.push(
@@ -80,12 +81,12 @@ export function largeNml(): string {
   out.push('</COLLECTION><SETS ENTRIES="0"></SETS><PLAYLISTS><NODE TYPE="FOLDER" NAME="$ROOT">');
 
   const random = rng(42);
-  const playlist = (name: string, id: string, tracks: number[]) =>
-    `<NODE TYPE="PLAYLIST" NAME="${xml(name)}"><PLAYLIST ENTRIES="${tracks.length}" TYPE="LIST" UUID="${id}">`
-    + tracks.map((t) => `<ENTRY><PRIMARYKEY TYPE="TRACK" KEY="${key(t)}"></PRIMARYKEY></ENTRY>`).join('')
+  const playlist = (name: string, id: string, picked: number[]) =>
+    `<NODE TYPE="PLAYLIST" NAME="${xml(name)}"><PLAYLIST ENTRIES="${picked.length}" TYPE="LIST" UUID="${id}">`
+    + picked.map((t) => `<ENTRY><PRIMARYKEY TYPE="TRACK" KEY="${key(t)}"></PRIMARYKEY></ENTRY>`).join('')
     + '</PLAYLIST></NODE>';
   const pick = (count: number) =>
-    Array.from({ length: count }, () => 1 + Math.floor(random() * LARGE_TRACKS));
+    Array.from({ length: count }, () => 1 + Math.floor(random() * tracks));
 
   // 10 folders; the two big sets go in the first one.
   const folders = 10;
@@ -112,9 +113,9 @@ export const LARGE_FOLDERS: Record<string, string> = Object.fromEntries([
 ]);
 
 /** Drive's side: every track but each 50th, NFC names, plus same-named copies elsewhere. */
-export function largeDriveFiles(): DriveFileFixture[] {
+export function largeDriveFiles(tracks = LARGE_TRACKS): DriveFileFixture[] {
   const files: DriveFileFixture[] = [];
-  for (let i = 1; i <= LARGE_TRACKS; i++) {
+  for (let i = 1; i <= tracks; i++) {
     if (i % 50 === 0) continue; // in the collection, not in Drive
     files.push({ id: `lf-${i}`, name: fileName(i), mimeType: 'audio/mpeg', parents: [`lf-genre-${i % GENRES}`] });
     if (i % 100 === 1) {

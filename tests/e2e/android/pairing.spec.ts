@@ -1,16 +1,11 @@
-import { approvePairing, drive, expect, expectAudible, fillIn, openPlaylist, play, SIGN_IN, test } from './fixtures';
+import { approvePairing, askForCode, drive, expect, expectAudible, openPlaylist, play, test } from './fixtures';
 
 /** Signing in as people do: the app shows a code, a signed-in browser approves it (ADR 20261220-52). */
 
 test('an approved code leaves the code screen and opens the collection', async ({ device }) => {
   // A real collection takes a while; the app once stayed on the code screen until it was there.
   await drive.delayCollection(15_000);
-  const page = await device.launch();
-  await page.locator('.dev-sign-in summary').click();
-  await fillIn(page, 'Server URL', SIGN_IN.server);
-  await fillIn(page, 'Drive API base', SIGN_IN.drive);
-  await page.getByRole('button', { name: 'Pair with this server' }).click();
-  const code = (await page.locator('.pair-code').textContent())!.trim();
+  const { page, code } = await askForCode(device);
   expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
   await expect(page.locator('.pairing svg.qr')).toBeVisible();
 
