@@ -10,6 +10,8 @@ import { defineConfig } from '@playwright/test';
 const PORT = Number(process.env.ANDROID_E2E_PORT ?? 5401);
 const DRIVE_PORT = PORT + 1;
 const GOOGLE_PORT = PORT + 2;
+const SPOTIFY_PORT = PORT + 3;
+const SPOTIFY = `http://127.0.0.1:${SPOTIFY_PORT}`;
 // The specs run in a worker process, which inherits these.
 process.env.ANDROID_E2E_SERVER_PORT = String(PORT);
 process.env.ANDROID_E2E_DRIVE_PORT = String(DRIVE_PORT);
@@ -43,6 +45,12 @@ export default defineConfig({
       env: { FAKE_GOOGLE_PORT: String(GOOGLE_PORT) },
     },
     {
+      command: 'node fake-spotify.mjs',
+      port: SPOTIFY_PORT,
+      reuseExistingServer: false,
+      env: { FAKE_SPOTIFY_PORT: String(SPOTIFY_PORT) },
+    },
+    {
       command: 'cd ../.. && cargo run --release --locked -p server',
       port: PORT,
       reuseExistingServer: false,
@@ -61,6 +69,12 @@ export default defineConfig({
         GoogleOAuth__RevokeEndpoint: `http://127.0.0.1:${GOOGLE_PORT}/revoke`,
         AuthSession__CookieSecret: 'e2e-cookie-secret-that-is-at-least-32-characters',
         AuthSession__RateLimitPerMinute: '600',
+        Spotify__ClientId: 'fake-spotify-client',
+        Spotify__ClientSecret: 'fake-spotify-secret',
+        Spotify__RedirectUri: `http://localhost:${PORT}/api/spotify/callback`,
+        Spotify__AuthorizeEndpoint: `${SPOTIFY}/authorize`,
+        Spotify__TokenEndpoint: `${SPOTIFY}/token`,
+        Spotify__ApiBase: `${SPOTIFY}/v1`,
         Drive__FilesEndpoint: `http://127.0.0.1:${DRIVE_PORT}/drive/v3/files`,
       },
     },
