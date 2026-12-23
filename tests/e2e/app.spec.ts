@@ -526,6 +526,11 @@ test.describe('unmatched tracks', () => {
 
     const toggle = page.locator('.missing-list button');
     await expect(toggle).toContainText('1 of 2 tracks has no matching file in Drive');
+    // It looks like the app's text buttons, not the browser's own white one.
+    await expect(toggle).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(toggle).toHaveCSS('border-top-width', '0px');
+    const accent = await page.locator('.top-row .link-button').evaluate((el) => getComputedStyle(el).color);
+    await expect(toggle).toHaveCSS('color', accent);
 
     // Counting them is not enough — you cannot act on a count.
     await expect(page.locator('.missing-name')).toHaveCount(0);
