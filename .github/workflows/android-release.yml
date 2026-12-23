@@ -18,8 +18,10 @@ on:
         type: boolean
         default: true
 
+# One queue per branch: GitHub cancels a waiting run when a newer one joins its group, so pull requests in the same
+# group would drop master's release. On master the newest commit wins, and it holds the ones before it.
 concurrency:
-  group: android-release
+  group: android-release-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -33,7 +35,7 @@ env:
   WIF_PROVIDER: projects/194132977379/locations/global/workloadIdentityPools/github/providers/github
   RELEASE_SA: tgd-android-release@traktor-toni-2025.iam.gserviceaccount.com
   TRACK_APP: internal
-  TRACK_CAR: automotive:internal
+  TRACK_CAR: automotive:qa
 
 jobs:
   release:
