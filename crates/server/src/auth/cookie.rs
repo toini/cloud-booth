@@ -38,6 +38,8 @@ pub struct Payload {
     pub issued_at: i64,
     /// The OAuth client the refresh token belongs to; device sessions only.
     pub client_id: Option<String>,
+    /// The Google account a Spotify session was connected by (ADR 20261222-46); `None` in the others.
+    pub user: Option<String>,
 }
 
 impl Payload {
@@ -47,6 +49,7 @@ impl Payload {
             refresh_token: refresh_token.into(),
             issued_at,
             client_id: None,
+            user: None,
         }
     }
 }
@@ -57,6 +60,8 @@ struct WireOut<'a> {
     iat: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     cid: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    usr: Option<&'a str>,
 }
 
 #[derive(Deserialize)]
@@ -66,6 +71,8 @@ struct WireIn {
     iat: i64,
     #[serde(default)]
     cid: Option<String>,
+    #[serde(default)]
+    usr: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -103,6 +110,11 @@ impl Sealer {
     /// A device session: `d1.`, under the same keys.
     pub fn device(current: &str, previous: &[String]) -> Result<Self, SecretTooShort> {
         Self::new("d1", "device_session", current, previous)
+    }
+
+    /// A Spotify session (ADR 20261222-46): the same seal, under a name of its own.
+    pub fn spotify(current: &str, previous: &[String]) -> Result<Self, SecretTooShort> {
+        Self::new("p1", "spotify_session", current, previous)
     }
 
     fn new(
@@ -143,6 +155,7 @@ impl Sealer {
             rt: &payload.refresh_token,
             iat: payload.issued_at,
             cid: payload.client_id.as_deref(),
+            usr: payload.user.as_deref(),
         };
         let plaintext = serde_json::to_vec(&wire).unwrap_or_default();
         let aad = self.aad(&self.current_kid);
@@ -198,6 +211,7 @@ impl Sealer {
             refresh_token: rt,
             issued_at: wire.iat,
             client_id: wire.cid,
+            user: wire.usr,
         })
     }
 
@@ -231,7 +245,7 @@ pub fn deleted_cookie() -> String {
     )
 }
 
-fn http_date(at: DateTime<Utc>) -> String {
+pub(crate) fn http_date(at: DateTime<Utc>) -> String {
     at.format("%a, %d %b %Y %H:%M:%S GMT").to_string()
 }
 

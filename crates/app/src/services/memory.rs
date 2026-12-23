@@ -95,8 +95,10 @@ pub fn on_player_changed() {
     // Android's player is a service the page cannot watch, so its position is saved from here too.
     if player::is_casting() || cfg!(not(target_arch = "wasm32")) {
         let now = browser::epoch_ms();
+        // Paused, there may be no later change to save the position at.
+        let paused = player::state() == player::PlaybackState::Paused;
         let due = with(|s| {
-            let due = now - s.last_cast_save >= CAST_SAVE_INTERVAL_MS;
+            let due = paused || now - s.last_cast_save >= CAST_SAVE_INTERVAL_MS;
             if due {
                 s.last_cast_save = now;
             }

@@ -155,6 +155,9 @@ build taught us, beyond the spike:
   session commands, which only the app's own uid may send. A new sign-in flow on the phone/TV must go through
   those commands too, never write `CredentialStore` from the UI process. `onTaskRemoved` plays on while playing and
   stops the service when paused (`TaskRemovedTest`).
+- **A start could stay a white page** (2026-12-23). tao read its messages only when `ALooper` reported a wake, and `ALooper` reports
+  only the lifecycle event when both land in one poll. The page's "initialize" then waited for a wake that never came. We vendor
+  tao 0.34.8 with upstream's fix (`patches/tao`, see its `PATCHED.md`), because Dioxus 0.7 can't use the version that has it.
 - **Configuration changes stay in the activity.** Re-creating the activity would end the process (above). The
   manifest's `configChanges` lists every change Android can report, so rotation, density and font size during playback
   keep the UI and the playback. When the system drops the activity anyway ("Don't keep activities", or the process is
@@ -220,8 +223,9 @@ and the Android build renders the web's own pages (`crate::App`).
   (`platform::native::server_origin`).
 - **The player's output is a seam of its own** (`services/audio.rs`). On the web it is `player.js`, unchanged. On Android it is the Media3
   `PlaybackService`: `PlayerService` (queue, continuous play, gig preview) stays the same Rust, and the output queues Drive files as
-  `file|<fileId>` media ids (`MediaBridge.playFiles`), with the next one queued in the service (`setNext`) when continuous play or gig
-  preview would advance. That way playback goes on with the screen off. The bridge has no callbacks, so a poller reads the service
+  `file|<fileId>` media ids (`MediaBridge.playFiles`), with the next one always queued in the service (`setNext`), so Next works from a
+  headset and the lock screen (since 2026-12-22). That way playback also goes on with the screen off. When neither continuous play nor
+  gig preview is on, the next one is marked `waits` and the service stops before it; only Next goes on to it. The bridge has no callbacks, so a poller reads the service
   four times a second and raises the events `player.js` raised.
 - **One activity per process** (added 2026-12-22, after a crash on a Tab S11). tao aborts when Android creates a second activity in a
   live process, and ends the process when the first is destroyed. Android does both: a relaunch that clears the task makes the new
@@ -229,6 +233,8 @@ and the Android build renders the web's own pages (`crate::App`).
   again. `OneActivityApp` (the application class, in `android/media`) catches both before the native side runs, and `RestartActivity`,
   in a process of its own, starts the activity in a fresh process, on the same page when it was made again. Releasing
   `ndk_context` ourselves was not enough, because the process still exits with the old activity.
+  Since 2026-12-23 the app ends its process itself, two seconds after tao's event loop: tao's `exit` runs the exit handlers, which took
+  the graphics driver down under threads that still drew, and that aborted. The two seconds let the media service of a paused app stop.
 - **A page that starts joins what the service plays** (`audio::adopt`). It used to load its remembered track, paused, over it, which
   stopped the music after every restart of the UI.
 - **What stays web-only for now.** Cast: the Web Sender SDK does not run in a WebView, so the Cast button does not show and the system
@@ -238,6 +244,9 @@ and the Android build renders the web's own pages (`crate::App`).
   (`services/sampled_peaks.rs`, since 2026-12-22): four worker threads ask the page's task for 64 KB blocks, because the token lives there,
   and jump with `Decoder::seek_near`, which may land a little off. An exact seek reads a variable bit rate MP3 up to the target. For a
   one-hour file this reads 2 to 6% of an MP3, 3 to 5% of an M4A and 8 to 14% of a FLAC. The picture is kept in the seam's cache.
+  A FLAC over 5 MB goes another way (same day, after a six-minute one took over 75 seconds): it has no index, so the decoder searched for
+  each point with several reads one after another. Now 15 reads spread over the file map time to bytes, and each point is one read of 64 KB
+  (more when the frames are long) decoded by itself behind a copy of the header, read again if it fell outside its bar.
 - **Bandcamp previews play in the media service** (added 2026-12-22). The page queues one as `file|<id>` with the server's preview route;
   the service asks that route with its Bearer token, gets the CDN address, and the DJ engine reads it in ranges as it reads the cast
   relay. The address is signed: it is never logged or kept. The server that knows Bearer on that route must be live before the app that

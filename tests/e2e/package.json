@@ -6,11 +6,12 @@
     "test": "playwright test",
     "test:remote": "playwright test -c playwright.remote.config.ts",
     "test:auth": "playwright test -c playwright.auth.config.ts",
+    "test:android": "playwright test -c playwright.android.config.ts",
     "test:headed": "playwright test --headed",
     "test:ui": "playwright test --ui",
     "report": "playwright show-report"
   },
   "devDependencies": {
-    "@playwright/test": "^1.59.1"
+    "@playwright/test": "^1.60.0"
   }
 }

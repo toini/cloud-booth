@@ -76,6 +76,8 @@ chrono = { version = "0.4", default-features = false, features = ["std", "clock"
 # The Android UI's bridge to android/media (src/android/bridge.rs): a manganis FFI plugin.
 [target.'cfg(target_os = "android")'.dependencies]
 manganis = "0.7"
+# Ends the app's process when its window is gone (src/android/mod.rs).
+rustix = { version = "1", default-features = false, features = ["process"] }
 
 [lints]
 workspace = true

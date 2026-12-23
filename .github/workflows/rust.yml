@@ -10,8 +10,10 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels the older run. On master every commit has a group of its own and gets its result,
+# because a release needs one (scripts/require-suite.sh).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 env:
@@ -89,6 +91,8 @@ jobs:
           cache-dependency-path: tests/e2e/package-lock.json
       - run: npm ci
         working-directory: tests/e2e
+      - name: Every feature has its row, every spec its feature
+        run: node tests/e2e/check-features.mjs
       - id: playwright
         working-directory: tests/e2e
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
@@ -109,6 +113,10 @@ jobs:
       - name: Playwright (remote)
         if: ${{ !cancelled() }}
         run: npx playwright test --config playwright.remote.config.ts
+        working-directory: tests/e2e
+      - name: Playwright (spotify)
+        if: ${{ !cancelled() }}
+        run: npx playwright test --config playwright.spotify.config.ts
         working-directory: tests/e2e
       - uses: actions/upload-artifact@v4
         if: ${{ failure() }}
@@ -167,4 +175,83 @@ jobs:
           path: |
             target/android/cloud-booth-debug.apk
             android/automotive/build/outputs/apk/debug/*.apk
+          retention-days: 7
+
+  android-e2e:
+    name: Cloud Booth on an emulator (${{ matrix.device }})
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: phone
+            profile: pixel_7
+            target: google_apis
+            api: 36
+            apk: target/android/cloud-booth-debug.apk
+          - device: tablet
+            profile: pixel_tablet
+            target: google_apis
+            api: 36
+            apk: target/android/cloud-booth-debug.apk
+          - device: tv
+            profile: tv_1080p
+            target: google-tv
+            api: 36
+            apk: target/android/cloud-booth-debug.apk
+          - device: car
+            profile: automotive_1024p_landscape
+            target: android-automotive
+            api: 33
+            apk: android/automotive/build/outputs/apk/debug/automotive-debug.apk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android-e2e-server
+          cache-on-failure: true
+      - run: cargo build --release --locked -p server
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+      # Playwright's own browsers are not needed: it drives the app's WebView.
+      - run: npm ci
+        working-directory: tests/e2e
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-debug-apks
+          path: apks
+      - name: Let the runner use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Playwright on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_SERIAL: emulator-5554
+          ANDROID_APK: ${{ github.workspace }}/apks/${{ matrix.apk }}
+          ANDROID_DEVICE: ${{ matrix.device }}
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          profile: ${{ matrix.profile }}
+          cores: 4
+          ram-size: 4096M
+          disk-size: 6G
+          working-directory: tests/e2e
+          script: npx playwright test --config playwright.android.config.ts
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() }}
+        with:
+          name: android-e2e-${{ matrix.device }}
+          path: tests/e2e/test-results
           retention-days: 7

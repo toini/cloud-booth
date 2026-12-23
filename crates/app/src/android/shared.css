@@ -49,6 +49,8 @@ html, body { -webkit-tap-highlight-color: transparent; }
 .tv a[href], .tv button, .tv summary, .tv input, .tv select { min-height: var(--hit); }
 /* The round buttons stay round at that height. */
 .tv .play-button, .tv .player-toggle, .tv .player-step { width: var(--hit); height: var(--hit); }
+/* The table's play cell clips what runs past it: room for the button and its focus ring. */
+.tv #playlist-table .col-play { width: calc(var(--hit) + 1rem); padding-left: 0; padding-right: 0; }
 .tv :focus-visible,
 .tv :focus {
     outline: none;
@@ -56,7 +58,5 @@ html, body { -webkit-tap-highlight-color: transparent; }
     transform: scale(1.02);
 }
 .tv .currently-playing { box-shadow: inset 4px 0 0 var(--cb-playing, #4fc3f7); }
-/* The player bar is fixed at the bottom: a focused row scrolls clear of it. */
-.tv main article :focus { scroll-margin: 8rem 0 12rem; }
 /* Text follows the system font size (MediaBridge): a large one wraps the brand, and the head grows with it. */
 .cb-shared .sidebar-head { height: auto; min-height: 3.5rem; }

@@ -308,6 +308,7 @@ async fn device_code_inner(state: &AppState, body: Option<&serde_json::Value>) -
         refresh_token: rt.to_owned(),
         issued_at: state.clock.now().timestamp(),
         client_id: Some(client_id.to_owned()),
+        user: None,
     };
     web::json(
         StatusCode::OK,
@@ -436,6 +437,7 @@ pub async fn pair_poll(
                 refresh_token: rt,
                 issued_at: state.clock.now().timestamp(),
                 client_id: Some(web_client),
+                user: None,
             };
             web::json(
                 StatusCode::OK,
@@ -540,7 +542,7 @@ pub async fn pair_approve(
     }
 }
 
-fn html_escape(text: &str) -> String {
+pub(crate) fn html_escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -548,12 +550,16 @@ fn html_escape(text: &str) -> String {
         .replace('\'', "&#39;")
 }
 
-/// A small standalone page: no script, not frameable, never cached.
 fn pair_html(status: StatusCode, body: &str) -> Response {
+    html_page(status, "Pair a device", body)
+}
+
+/// A small standalone page: no script, not frameable, never cached.
+pub(crate) fn html_page(status: StatusCode, title: &str, body: &str) -> Response {
     let page = format!(
         r#"<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pair a device · Cloud Booth</title>
+<title>{title} · Cloud Booth</title>
 <style>body{{font-family:system-ui,sans-serif;background:#141414;color:#e8e8e8;max-width:28rem;margin:3rem auto;padding:0 1rem;line-height:1.5}}
 h1{{color:#ff6a00}}a{{color:#ff9a4d}}input,button{{font-size:1.4rem;padding:.6rem .8rem;border-radius:.4rem;border:1px solid #444}}
 input{{background:#0c0f14;color:#fff;width:10ch;letter-spacing:.1em;text-transform:uppercase}}button{{background:#ff6a00;color:#000;border:0;font-weight:600;margin-left:.5rem}}
