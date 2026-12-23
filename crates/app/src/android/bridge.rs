@@ -344,6 +344,8 @@ pub struct QueueItem {
     pub preview: Option<String>,
     pub title: String,
     pub artist: String,
+    /// Playback stops before it: only Next goes on to it.
+    pub waits: bool,
 }
 
 #[derive(serde::Serialize)]

@@ -19,14 +19,15 @@ what is correct.
 | `crates/mobile-ffi` | UniFFI bindings over `core` plus an API client (device sign-in and pairing, the collection from Drive, cast-ticket stream URLs), and `DjPlayer`: the DJ engine with ranged reads from the cast relay and one decode thread per item, for Kotlin. The one crate allowed `unsafe` (UniFFI's scaffolding). `scripts/build-mobile-ffi.sh` builds its `.so` for arm64-v8a, armeabi-v7a and x86_64 and its Kotlin bindings into `android/media/generated/` (gitignored) |
 | `android/media` | Kotlin Media3 `MediaLibraryService` (browse tree, search, and `EnginePlayer`: a `SimpleBasePlayer` that plays through the DJ engine into an `AudioTrack`, ADR 20261220-83 §5), shared by the phone, TV and car builds. Also the manganis FFI plugin `MediaBridge` for the Dioxus app (sign-in and pairing, the shared pages' environment and access token, `file|<fileId>` queues, playback commands and state, Back, opening store pages), and the TV launcher entry and banner. In that app the service runs in its own `:playback` process, because the UI's process exits with its activity; the UI reaches it only through a `MediaBrowser` and custom session commands. Its `preBuild` runs `scripts/build-mobile-ffi.sh` |
 | `scripts/android-release.gradle`, `scripts/fetch-upload-key.sh`, `scripts/play-upload.sh` | Release signing with the Play upload key (from Secret Manager, never in the repo), versionCode from `git rev-list --count HEAD`, and the Play Developer API upload ([ADR 20261220-91](docs/decisions/20261220-91-ota-updates.md)) |
+| `scripts/require-suite.sh` | The test gate: says yes only when the `rust` workflow passed on that commit's push to `master`. `android-release.yml` runs it before the Play upload, and a web deploy before traffic moves (ADR 20261220-91, amendment "the test gate") |
 | `.github/workflows/android-release.yml` | Every merge to `master` that touches the apps builds, signs and (once the repository variable `PLAY_UPLOAD` is `true`) uploads both AABs to their Play internal tracks; GCP through Workload Identity Federation |
 | `patches/manganis` | manganis 0.7.10 with its 64-bit-only `compile_error!` removed, for 32-bit TVs (`[patch.crates-io]`, see its `PATCHED.md`) |
 | `android/automotive` | The Polestar 2 (AAOS) media app: no launcher activity, only one screen for signing in and out (the car's settings button opens it). `android/` is one Gradle project (wrapper committed) holding both modules |
-| `tests/e2e` | Playwright (plus `fake-google.mjs` and `fake-drive.mjs`, dev-only stand-ins for Google's OAuth and Drive APIs), the behaviour contract, with Google mocked at the network level. Three configs: default, `auth`, `remote` |
-| `.github/workflows/rust.yml` | CI on every pull request and on pushes to `master`: fmt, clippy (host, wasm32 for `crates/app` and `crates/dj-web`, aarch64-linux-android for `crates/app`), tests, the web build with all three Playwright configs under `E2E_SERVER=rust`, the Android Gradle build and `build-android.sh`. Pins the Rust toolchain, dx, wasm-bindgen and cargo-ndk versions; the .NET app has no CI |
+| `tests/e2e` | Playwright (plus `fake-google.mjs` and `fake-drive.mjs`, dev-only stand-ins for Google's OAuth and Drive APIs), the behaviour contract, with Google mocked at the network level. Four configs: default, `auth`, `remote`, and `android`, which drives the installed app on an emulator (`android/`: the WebView over its DevTools socket, and adb for the media session, the audio output and the windows) |
+| `.github/workflows/rust.yml` | CI on every pull request and on pushes to `master`: fmt, clippy (host, wasm32 for `crates/app` and `crates/dj-web`, aarch64-linux-android for `crates/app`), tests, the web build with all three Playwright configs under `E2E_SERVER=rust`, the Android Gradle build and `build-android.sh`, then the `android` Playwright config with that APK on a phone and a tablet emulator. Pins the Rust toolchain, dx, wasm-bindgen and cargo-ndk versions; the .NET app has no CI |
 | `tests/fixtures` | Recorded store pages and API answers. No test calls a real store |
 | `docs/decisions/` | ADRs (see `README.md` there for naming and lifecycle) |
-| `docs/specs/` | Living specs: what the code does **now** (API, remote protocol, UX per device and colour schemes) |
+| `docs/specs/` | Living specs: what the code does **now** (API, remote protocol, UX per device and colour schemes), and [`feature-tests.md`](docs/specs/feature-tests.md): every feature by device and the test that covers it |
 
 Crates and Android modules are added by the phases of the ADR. This table lists them all ahead of time; a path that doesn't exist yet has not been ported.
 
@@ -49,6 +50,10 @@ gcloud builds submit --config cloudbuild.yaml --substitutions=_TAG=$(git rev-par
 cd tests/e2e && npx playwright test       # builds the web app, starts cargo run -p server
                                           # (also with --config playwright.auth.config.ts | playwright.remote.config.ts;
                                           #  E2E_PORT / AUTH_E2E_PORT / REMOTE_E2E_PORT move the ports)
+ANDROID_SERIAL=emulator-5580 npx playwright test --config playwright.android.config.ts
+                                          # in tests/e2e: the app itself, on that emulator (never a real device; its data is cleared).
+                                          # ANDROID_APK names the APK (default target/android/cloud-booth-debug.apk), ANDROID_E2E_PORT moves
+                                          # the ports: two emulators run side by side with two of each
 scripts/build-mobile-ffi.sh [--release]   # mobile-ffi .so for 3 ABIs + Kotlin bindings (Gradle runs it too)
 eval "$(GCLOUD_ACCOUNT=<gmail account> scripts/fetch-upload-key.sh "$(mktemp -d)")"   # upload key, for the two below
 crates/app/build-android.sh release       # with the key: signed target/android/cloud-booth-release.{apk,aab}
@@ -83,6 +88,9 @@ adb, which drops them: set them again after a build), install the APK, then
   file's Layout table and `CONTEXT.md` terms. The PR body names the docs it updated, or says why none apply.
 - **The e2e suite is the contract.** Keep the DOM classes, ids and `localStorage`/`sessionStorage` keys the specs use. A change to a spec is
   listed in the PR.
+- **A new feature adds its row and its test.** [`docs/specs/feature-tests.md`](docs/specs/feature-tests.md) lists every feature by device
+  with the spec that covers it; `node tests/e2e/check-features.mjs` (CI runs it) checks the names. A bug found by hand gets a test that
+  fails on the old code.
 - **Rust:** edition 2024. `unsafe_code = "forbid"` except in `mobile-ffi`. Clippy `-D warnings`, with pedantic lints on where they help.
   Use `thiserror` for library errors and `anyhow` only in binaries. No `unwrap`/`expect` outside tests and startup config. Use `tracing` for logs.
   Prefer pure functions with table tests next to the code (`#[cfg(test)]`), and inject HTTP clients so tests use fixtures.
