@@ -270,6 +270,29 @@ test('a hidden page whose audio is suspended plays on through <audio>, and the e
   await expect(page.locator('.error-banner')).toHaveCount(0);
 });
 
+test('the engine takes the track back when the audio wakes late', async ({ page }) => {
+  await mockDrive(page, { wavSeconds: 60 });
+  await seedToken(page);
+  await engineOn(page);
+  await hideable(page);
+  await page.goto(`/playlist/${PSYTECH}`);
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(0.3);
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__hide(true);
+    // Firefox takes about two seconds to start a suspended context again.
+    const resume = w.__ctx.resume.bind(w.__ctx);
+    w.__ctx.resume = () => new Promise<void>((done) => setTimeout(() => resume().then(done), 2_000));
+    return w.__ctx.suspend();
+  });
+  await expect.poll(async () => (await engine(page)).backend).toBe('audio');
+  await page.evaluate(() => (window as any).__hide(false));
+  await expect.poll(async () => (await engine(page)).backend, { timeout: 8_000 }).toBe('engine');
+  const at = await position(page);
+  await expect.poll(() => position(page)).toBeGreaterThan(at + 0.5);
+});
+
 test('tracks go on in the background, one after the other', async ({ page }) => {
   await mockDrive(page, { wavSeconds: 5 });
   await seedToken(page);
