@@ -143,3 +143,18 @@ test('jumping an hour ahead in a two-hour MP3 does not download what it skips', 
   // Half of the file is 29 MB; a minute of audio around the new place is 0.5 MB.
   expect(await drive.bytesOf('drive-z11-3')).toBeLessThan(10_000_000);
 });
+
+test('with Continuous on, the next track follows without a break in the sound', async ({ app, device }) => {
+  await openPlaylist(app, 'Gig Prep');
+  await play(app, 'Gig Four');
+  await app.locator('[data-continuous-play]').check();
+  await expectAudible(device);
+  await play(app, 'Gig Two'); // 40 seconds long
+  await expect.poll(async () => (await device.session())?.title).toBe('Gig Two');
+  await expect.poll(async () => (await device.session())?.title, { timeout: 60_000 }).toBe('Gig Three');
+  await new Promise((r) => setTimeout(r, 2500));
+  expect(await device.breaks()).toEqual([]);
+  // Nor does it start over: the page follows the player, and must not take that for a second press on the row.
+  const log = await device.shell('logcat -d -v brief -s EnginePlayer:I');
+  expect(log.slice(log.lastIndexOf('started '))).not.toContain('seek to');
+});
