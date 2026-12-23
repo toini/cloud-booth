@@ -6,6 +6,8 @@ on:
   pull_request:
   push:
     branches: [master]
+  # For a commit of master whose push started no run: gh workflow run rust.yml --ref master (scripts/require-suite.sh).
+  workflow_dispatch:
 
 permissions:
   contents: read
