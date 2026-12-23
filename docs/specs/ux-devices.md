@@ -175,4 +175,5 @@ An adaptive icon, `android/media/src/main/res/mipmap-anydpi-v26/cb_launcher.xml`
 under "Your apps"): a graphite record with a Traktor-blue label, a small cloud cut into the label and an orange tonearm, on `#151515`
 (the `traktor` scheme's colours; no cloud silhouette, which reads as SoundCloud's mark), drawn on the 108dp grid inside the 66dp safe zone,
 with a monochrome layer for themed icons. It has its own name because the generated app's `ic_launcher` would win over a library's.
-The TV banner (`tv_banner.png`) is unchanged.
+The TV banner (`tv_banner.png`, 320x180) shows the same record and colours next to the name; it is rendered from
+[`tv-banner.svg`](tv-banner.svg).
