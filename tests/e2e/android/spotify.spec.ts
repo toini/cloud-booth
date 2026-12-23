@@ -22,6 +22,7 @@ async function returnFromBrowser(device: Device): Promise<void> {
 }
 
 test('connects through a browser, lists, survives a restart, stores nothing, disconnects', async ({ app, device }) => {
+  test.skip(await device.isTv(), 'Spotify is not offered on a TV');
   await open(app, 'Connect Spotify');
   await app.getByRole('button', { name: 'Accept and connect' }).click();
   const code = (await app.locator('[data-spotify-code]').textContent())!;
@@ -60,4 +61,11 @@ test('connects through a browser, lists, survives a restart, stores nothing, dis
   await open(page, 'Spotify connection');
   await page.getByRole('button', { name: 'Disconnect Spotify' }).click();
   await expect(page.getByRole('heading', { name: 'Connect Spotify' })).toBeVisible();
+});
+
+test('a TV shows nothing of Spotify', async ({ app, device }) => {
+  test.skip(!(await device.isTv()), 'Only a TV leaves it out');
+  await expect(app.locator('.folder-tree .tree-label').first()).toBeAttached();
+  await new Promise((r) => setTimeout(r, 3000)); // it would come after the server's answer
+  await expect(nav(app)).toHaveCount(0);
 });
