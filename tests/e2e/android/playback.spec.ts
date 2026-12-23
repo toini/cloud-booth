@@ -25,6 +25,18 @@ test('next and previous step through the playlist', async ({ app, device }) => {
   await expectAudible(device);
 });
 
+test('Next on a headset or the lock screen goes to the next track, without Continuous', async ({ app, device }) => {
+  await openPlaylist(app, 'Psytech 2024');
+  await play(app, 'Alpha Drift');
+  await expectAudible(device);
+  for (const title of ['Beta Pulse', 'Gamma Echo']) {
+    await device.mediaKey('next');
+    await expect.poll(async () => (await device.session())?.title).toBe(title);
+    await expect(app.locator('.player-title')).toContainText(title);
+  }
+  await expectAudible(device);
+});
+
 test('without Continuous the music stops at the end of the track', async ({ app, device }) => {
   await openPlaylist(app, 'Psytech 2024');
   await play(app, 'Alpha Drift');
