@@ -91,6 +91,71 @@ test('a change of the system theme overlay brings the app back on the same page'
   }
 });
 
+/** Swipes the app away from Recents. */
+async function swipeAway(device: Device): Promise<void> {
+  const task = /taskId=(\d+): \S*cloudbooth\//.exec(await device.shell('am stack list'))?.[1];
+  expect(task, 'the app is in Recents').toBeTruthy();
+  await device.shell(`am stack remove ${task}`);
+  await expect.poll(async () => (await device.shell('am stack list')).includes(`${APP}/`)).toBe(false);
+  await device.detach();
+}
+
+test('swiped away from Recents while it plays, the music goes on, and the app comes back to it', async ({ app, device }) => {
+  await playing(app, device);
+  await swipeAway(device);
+  await expectAudible(device);
+  const at = (await device.session())!.positionMs;
+  await stillPlaying(await device.launch(), device, at);
+});
+
+test('swiped away from Recents while paused, it leaves nothing running', async ({ app, device }) => {
+  await playing(app, device);
+  await app.locator('.player-toggle').click();
+  await expectSilent(device);
+  await swipeAway(device);
+  // No session, or on Android 16's TV an empty one.
+  await expect.poll(async () => (await device.session())?.state ?? 'NONE').toBe('NONE');
+});
+
+test('a resized window keeps the page and the music', async ({ app, device }) => {
+  test.skip(await device.isTv(), 'A TV has no resizable windows');
+  await playing(app, device);
+  const at = (await device.session())!.positionMs;
+  const [, w, h] = /Physical size: (\d+)x(\d+)/.exec(await device.shell('wm size'))!.map(Number);
+  const width = await app.evaluate(() => innerWidth);
+  try {
+    await device.shell(`wm size ${Math.round(w * 0.7)}x${h}`);
+    const page = await device.attach();
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThan(width);
+    await playlistOpen(page);
+    await stillPlaying(page, device, at);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 'nothing sticks out sideways').toBeLessThanOrEqual(0);
+  } finally {
+    await device.shell('wm size reset');
+  }
+});
+
+test('the system font size makes the text larger, and keeps the page and the music', async ({ app, device }) => {
+  await playing(app, device);
+  const at = (await device.session())!.positionMs;
+  const titleHeight = (page: Page) => page.locator('.player-title').evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getClientRects()[0].height;
+  });
+  const before = await titleHeight(app);
+  try {
+    await device.shell('settings put system font_scale 1.3');
+    await new Promise((r) => setTimeout(r, 3000));
+    const page = await device.attach();
+    await expect.poll(() => titleHeight(page)).toBeGreaterThan(before * 1.15);
+    await playlistOpen(page);
+    await stillPlaying(page, device, at);
+  } finally {
+    await device.shell('settings put system font_scale 1.0');
+  }
+});
+
 test('Back returns to the previous page, then leaves the app', async ({ app, device }) => {
   await openPlaylist(app, 'Psytech 2024');
   await openPlaylist(app, 'Gig Prep');
