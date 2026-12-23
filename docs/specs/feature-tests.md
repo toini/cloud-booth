@@ -66,7 +66,6 @@ How the tests run:
 | Waveform of an uncompressed file | `player`, `waveform-sampling` | `android/playback` | `android/playback` | none | – |
 | Waveform of a compressed file | `gig-preview` | `android/playback` | `android/playback` | none | – |
 | Cue markers and preview range on the waveform | `gig-preview` | none | none | none | – |
-| Media keys and lock screen | `media-session` | none | none | none | none |
 | Prefetch: plays on through a network drop | `prefetch`, `dj-engine` | none | none | none | none |
 | The last track comes back after a restart | `remember` | none | none | none | – |
 | The player bar stays while browsing | `player` | none | none | none | – |
@@ -76,7 +75,7 @@ How the tests run:
 | Feature | Web | Phone | Tablet | TV | Car |
 |---|---|---|---|---|---|
 | Title and position in the system's media controls | – | `android/smoke` | `android/smoke` | none | none |
-| Media buttons and lock screen: play, pause, next, previous | – | `android/system` (media keys) | `android/system` (media keys) | none | none |
+| Media buttons and lock screen: play, pause, next, previous | `media-session` | `android/system` (media keys) | `android/system` (media keys) | none | none |
 | Plays on with the screen off or the app in the background | – | `android/system` | `android/system` | none | none |
 | Swiped from Recents: playing goes on, paused stops | – | none (unit: `TaskRemovedTest`) | none (unit: `TaskRemovedTest`) | none | – |
 | The app starts again while it is running | – | `android/system` | `android/system` | none | – |
