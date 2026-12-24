@@ -128,6 +128,9 @@ adb, which drops them: set them again after a build), install the APK, then
 
 ## Workflow
 
+- **Work autonomously** (Toni, 2026-12-22): make the reversible decisions yourself, merge your own PR once CI is green, and report what
+  you did instead of asking first. Ask Toni only before spending money, creating or sharing credentials, making something public, deleting
+  what you didn't create, or accepting terms in Toni's name. This never overrides a permission prompt or an auto-mode block.
 - Branches `toini/<type>/<short-description>` from `origin/master`, conventional commits, explicit `git add <paths>`.
 - Every change goes through a PR against `master`. CI (`.github/workflows/rust.yml`) must be green; it runs the same commands as above, so a new
   check or tool version goes into both.
