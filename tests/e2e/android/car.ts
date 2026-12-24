@@ -2,6 +2,8 @@ import { expect } from '@playwright/test';
 import { Device } from './device';
 
 export const CAR_APP = 'io.github.toini.cloudbooth.car';
+/** The car's own player. Without the storage permission it puts a "Missing permission." dialog over whatever the media app shows. */
+const CAR_PLAYER = 'com.android.car.media.localmediaplayer';
 const SERVICE = `${CAR_APP}/dev.tgd.media.PlaybackService`;
 
 interface Node {
@@ -44,8 +46,13 @@ export class Car extends Device {
     super(serial, CAR_APP, CAR_APP);
   }
 
-  /** Also restarts the car's media app: it would wait for ever on its connection to the process that `pm clear` kills. */
+  /**
+   * Also restarts the car's media app: it would wait for ever on its connection to the process that `pm clear` kills. Its own player,
+   * which it starts with after a boot, gets its permission, and a restart to notice it.
+   */
   override async reset(): Promise<void> {
+    await this.shell(`pm grant --user current ${CAR_PLAYER} android.permission.READ_EXTERNAL_STORAGE; `
+      + `am force-stop --user current ${CAR_PLAYER}`);
     await this.shell('am force-stop --user current com.android.car.media');
     await super.reset();
   }
@@ -76,6 +83,9 @@ export class Car extends Device {
       // Right after boot the car can still put its own default player over ours.
       if (nodes.some((n) => n.text === 'Local Media Player')) {
         console.warn("the car's own player took over; opening our library again");
+        // Its dialog stays over our library until it is answered.
+        const cancel = nodes.find((n) => n.text === 'Cancel');
+        if (cancel) await this.shell(`input tap ${Math.round(cancel.x)} ${Math.round(cancel.y)}`);
         await this.openMedia();
       }
       found = nodes.find((n) => n.text === name || n.description === name || n.id === name);
