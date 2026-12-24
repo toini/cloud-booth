@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaConstants
@@ -58,6 +59,11 @@ class PlaybackService : MediaLibraryService() {
                     ?: BrowseTree.allPlayable(library).firstOrNull { it.fileId == fileId }
                     ?: return
                 io.execute { repo.recent.add(track) }
+            }
+
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                // Posted: Media3 publishes the empty queue after this listener has run.
+                if (timeline.isEmpty) mainExecutor.execute { session?.takeIf { player.mediaItemCount == 0 }?.let(EmptyQueue::withdrawMetadata) }
             }
         })
         val builder = MediaLibrarySession.Builder(this, player, Callback())
