@@ -28,6 +28,9 @@ pub struct Snapshot {
     #[serde(rename = "fileId")]
     pub file_id: String,
     pub title: Option<String>,
+    /// Not in records from before 2026-12-24.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artist: Option<String>,
     #[serde(rename = "isWav")]
     pub is_wav: bool,
     pub duration: f64,
@@ -85,6 +88,7 @@ pub fn on_player_changed() {
             v: VERSION,
             file_id: id,
             title: player::current_title(),
+            artist: player::current_artist(),
             is_wav: player::current_is_wav(),
             duration: player::duration(),
             position: 0.0,
@@ -111,7 +115,12 @@ pub fn on_player_changed() {
             due
         });
         if due {
-            store::save_progress(title, player::duration(), player::current_time());
+            store::save_progress(
+                title,
+                player::current_artist(),
+                player::duration(),
+                player::current_time(),
+            );
         }
     }
 }
@@ -194,6 +203,7 @@ pub async fn restore() {
     player::cue(
         &snapshot.file_id,
         snapshot.title.clone(),
+        snapshot.artist.clone(),
         snapshot.is_wav,
         snapshot.duration,
         snapshot.position,
@@ -224,7 +234,12 @@ mod store {
     }
 
     /// The TV's position. The page starts a track with its title and length, so the record has those.
-    pub fn save_progress(_title: Option<String>, _duration: f64, seconds: f64) {
+    pub fn save_progress(
+        _title: Option<String>,
+        _artist: Option<String>,
+        _duration: f64,
+        seconds: f64,
+    ) {
         let _ = js::remember_save_position(seconds);
     }
 }
@@ -264,7 +279,12 @@ mod store {
     }
 
     #[allow(clippy::cast_possible_truncation)]
-    pub fn save_progress(title: Option<String>, duration: f64, seconds: f64) {
+    pub fn save_progress(
+        title: Option<String>,
+        artist: Option<String>,
+        duration: f64,
+        seconds: f64,
+    ) {
         if !seconds.is_finite() {
             return;
         }
@@ -277,6 +297,7 @@ mod store {
             return;
         }
         record.title = title.or(record.title);
+        record.artist = artist.or(record.artist);
         if duration.is_finite() && duration > 0.0 {
             record.duration = duration;
         }
@@ -322,6 +343,18 @@ mod tests {
             s.map(|s| (s.file_id, s.position)),
             Some(("f".to_owned(), 0.0))
         );
+    }
+
+    #[test]
+    fn keeps_the_artist_and_reads_a_record_without_one() {
+        let with = r#"{"v":1,"fileId":"f","title":"T","artist":"A","isWav":true,"duration":10.0,"position":2.0,"savedAt":1}"#;
+        let without = with.replace(r#""artist":"A","#, "");
+        for (record, artist) in [(with, Some("A")), (without.as_str(), None)] {
+            let s = parse(Some(record));
+            assert_eq!(s.as_ref().and_then(|s| s.artist.as_deref()), artist);
+            let json = s.and_then(|s| serde_json::to_string(&s).ok());
+            assert_eq!(json.as_deref(), Some(record));
+        }
     }
 
     #[test]

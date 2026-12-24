@@ -27,6 +27,8 @@ Two surfaces render on these devices:
   lift; what is playing is the accent bar on the row's left edge and the title in `--cb-playing`.
 - **A failure is one short sentence** on every Android screen (`Failures.kt`): never an exception's class, detail or stack, which go to the
   log. In the car a missing sign-in comes with a "Sign in" button, while browsing and while playing.
+- **Tracks mix only in a preview set,** on the web, phone, tablet and TV. Everywhere else, and always in the car, they follow each
+  other without a gap ([ADR 20261220-83](../decisions/20261220-83-rust-dj-engine.md), amendment "one mixing rule on every device").
 - **Colours come from scheme tokens** (below); status colours (preview yellow, error red, success green) are not themed.
 
 ## Sign-in by pairing

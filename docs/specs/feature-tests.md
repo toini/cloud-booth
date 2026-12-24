@@ -65,6 +65,7 @@ How the tests run:
 | Next and previous | `gig-preview`, `duplicate-rows` | `android/playback`, `android/system` | `android/playback`, `android/system` | `android/playback`, `android/system` | `android/car` (next) |
 | Continuous play | `gig-preview` | `android/playback` | `android/playback` | `android/playback` | `android/car` |
 | Gapless hand-over | `gapless`, `dj-engine` | `android/playback` | `android/playback` | `android/playback` | none |
+| Mixing on the beat between two tracks with a beatgrid (preview set) | `dj-engine` | `android/playback` | `android/playback` | `android/playback` | – |
 | Preview set (load cue to exit loop) | `gig-preview`, `dj-engine` | `android/playback` (load cue) | `android/playback` (load cue) | `android/playback` (load cue) | – |
 | WAV, MP3, FLAC, AAC and AIFF files play | `gig-preview` (WAV, one refused file) | `android/playback` (WAV, MP3, FLAC) | `android/playback` (WAV, MP3, FLAC) | `android/playback` (WAV, MP3, FLAC) | `android/car` (WAV, MP3) |
 | Waveform of an uncompressed file | `player`, `waveform-sampling` | `android/playback` | `android/playback` | `android/playback` | – |

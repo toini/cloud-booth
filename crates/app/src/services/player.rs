@@ -105,6 +105,8 @@ struct State {
     play_generation: u64,
 
     title: Option<String>,
+    /// The remembered track's file and artist, shown until its row is here.
+    cued_artist: Option<(String, String)>,
     file: Option<Row>,
     is_wav: bool,
     continuous: bool,
@@ -141,6 +143,7 @@ impl Default for State {
             requested: None,
             play_generation: 0,
             title: None,
+            cued_artist: None,
             file: None,
             is_wav: false,
             continuous: false,
@@ -313,6 +316,19 @@ pub fn current_title() -> Option<String> {
         return r.track.and_then(|t| t.title);
     }
     with(|s| s.title.clone())
+}
+
+/// The loaded track's artist: its row's, or the remembered one until the row is here.
+#[must_use]
+pub fn current_artist() -> Option<String> {
+    with(|s| match &s.file {
+        Some(f) => f.track.as_ref().and_then(|t| t.artist.clone()),
+        None => s
+            .cued_artist
+            .as_ref()
+            .filter(|(id, _)| s.local_file_id.as_deref() == Some(id.as_str()))
+            .map(|(_, artist)| artist.clone()),
+    })
 }
 
 /// The proxy URL for the loaded file. No token in it: auth.js keeps the
@@ -647,7 +663,7 @@ fn url_for(file: &FileEntry) -> String {
 
 /// What the DJ engine needs of a track to mix into or out of it (ADR 20261220-83 §3): its tempo and the start of
 /// its beatgrid cue (`CUE_V2 TYPE="4"`), in ms.
-fn grid_of(track: Option<&tgd_core::nml::Track>) -> (Option<f64>, Option<f64>) {
+pub(crate) fn grid_of(track: Option<&tgd_core::nml::Track>) -> (Option<f64>, Option<f64>) {
     let Some(t) = track else {
         return (None, None);
     };
@@ -1203,7 +1219,14 @@ pub async fn sign_in_to_continue() {
 
 /// Loads a track paused at `position` without playing it: a reload brings back
 /// the last session's track.
-pub async fn cue(file_id: &str, title: Option<String>, is_wav: bool, duration: f64, position: f64) {
+pub async fn cue(
+    file_id: &str,
+    title: Option<String>,
+    artist: Option<String>,
+    is_wav: bool,
+    duration: f64,
+    position: f64,
+) {
     if with(|s| s.local_file_id.is_some()) {
         return;
     }
@@ -1212,6 +1235,7 @@ pub async fn cue(file_id: &str, title: Option<String>, is_wav: bool, duration: f
         return; // the user pressed play meanwhile
     }
     let adopted = playing.is_some();
+    let cued_artist = artist.map(|a| (file_id.to_owned(), a));
     let (file_id, title, is_wav, duration, position) = match playing {
         // Its row, and whether it is a WAV, come with the playlist's rows.
         Some(p) if p.id != file_id => (p.id, Some(p.title), false, p.duration, p.position),
@@ -1232,6 +1256,7 @@ pub async fn cue(file_id: &str, title: Option<String>, is_wav: bool, duration: f
             s.last_index = index_in(&s.queue, f);
         }
         s.title = title;
+        s.cued_artist = cued_artist;
         s.current_url = Some(url.clone());
         s.is_wav = is_wav;
         s.local_file_id = Some(file_id.to_owned());

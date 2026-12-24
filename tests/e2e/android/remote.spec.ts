@@ -66,6 +66,13 @@ test('another device sees what the app plays, and pauses, seeks and resumes it',
     await other.command('play');
     await expectAudible(device);
     await expectPosition(device, 90, 120);
+
+    // Play straight after pause, before the app's page has heard of the pause. Five times: whether it has is a matter of luck.
+    for (let i = 0; i < 5; i++) {
+      await other.command('pause');
+      await other.command('play');
+      await expectAudible(device);
+    }
   } finally {
     other.leave();
   }
