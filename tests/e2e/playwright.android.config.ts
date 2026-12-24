@@ -11,6 +11,8 @@ const PORT = Number(process.env.ANDROID_E2E_PORT ?? 5401);
 const DRIVE_PORT = PORT + 1;
 const GOOGLE_PORT = PORT + 2;
 const SPOTIFY_PORT = PORT + 3;
+/** The server itself. The app talks to PORT, where google-front.mjs passes on what Google's front end would. */
+const SERVER_PORT = PORT + 5;
 const SPOTIFY = `http://127.0.0.1:${SPOTIFY_PORT}`;
 // The specs run in a worker process, which inherits these.
 process.env.ANDROID_E2E_SERVER_PORT = String(PORT);
@@ -52,12 +54,18 @@ export default defineConfig({
       env: { FAKE_SPOTIFY_PORT: String(SPOTIFY_PORT) },
     },
     {
-      command: 'cd ../.. && cargo run --release --locked -p server',
+      command: 'node google-front.mjs',
       port: PORT,
+      reuseExistingServer: false,
+      env: { FRONT_PORT: String(PORT), SERVER_PORT: String(SERVER_PORT) },
+    },
+    {
+      command: 'cd ../.. && cargo run --release --locked -p server',
+      port: SERVER_PORT,
       reuseExistingServer: false,
       timeout: 900_000,
       env: {
-        PORT: String(PORT),
+        PORT: String(SERVER_PORT),
         // The app brings its own pages; the server only has to start.
         STATIC_DIR: 'crates/app/assets',
         ASPNETCORE_ENVIRONMENT: 'Development',
