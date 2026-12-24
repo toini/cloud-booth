@@ -71,7 +71,7 @@ pub enum DjEvent {
 
 /// What a feeder thread is told from outside.
 struct Feeder {
-    /// Bumped by every seek, so frames decoded before it are dropped.
+    /// Bumped by every seek, so frames decoded before it are dropped. Changes only under `seek_to`'s lock.
     generation: AtomicU64,
     seek_to: Mutex<Option<f64>>,
     stop: AtomicBool,
@@ -308,8 +308,16 @@ impl Drop for DjPlayer {
 
 impl Feeder {
     fn restart_at(&self, seconds: f64) {
-        *lock(&self.seek_to) = Some(seconds);
+        let mut seek_to = lock(&self.seek_to);
+        *seek_to = Some(seconds);
         self.generation.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// The generation and the seek that began it, if it is still to be done. Read apart, a seek that lands in between
+    /// is done under the old generation, and its first frames are dropped.
+    fn take_seek(&self) -> (u64, Option<f64>) {
+        let mut seek_to = lock(&self.seek_to);
+        (self.generation.load(Ordering::SeqCst), seek_to.take())
     }
 }
 
@@ -415,8 +423,8 @@ fn feed(shared: &Shared, id: TrackId, feeder: &Feeder, mut decoder: Decoder) {
     let mut ended = false;
     let fail = |detail: String| lock(&shared.failures).push(DjEvent::Failed { id, detail });
     while !feeder.stop.load(Ordering::SeqCst) {
-        let generation = feeder.generation.load(Ordering::SeqCst);
-        if let Some(seconds) = lock(&feeder.seek_to).take() {
+        let (generation, seek_to) = feeder.take_seek();
+        if let Some(seconds) = seek_to {
             if let Err(e) = decoder.seek(seconds) {
                 fail(e.to_string());
                 return;
@@ -503,8 +511,9 @@ mod tests {
     use crate::stream::tests::relay_over;
 
     const OUT_RATE: u32 = 48_000;
-    /// One second of clicks at 44.1 kHz (crates/dj-engine/tests/fixtures).
-    const CLICKS: &[u8] = include_bytes!("../../dj-engine/tests/fixtures/clicks.flac");
+    /// One second of clicks at 44.1 kHz (crates/dj-engine/tests/fixtures). Not the FLAC: symphonia 0.6.1 loses the
+    /// start of one under about 16 KB when it seeks back there.
+    const CLICKS: &[u8] = include_bytes!("../../dj-engine/tests/fixtures/clicks.aiff");
 
     struct Urls;
 
@@ -518,7 +527,7 @@ mod tests {
         DjItem {
             id,
             file_id: format!("file-{id}"),
-            mime_type: "audio/flac".into(),
+            mime_type: "audio/aiff".into(),
             start_ms: 0,
             end_ms: None,
             bpm: None,
@@ -631,6 +640,26 @@ mod tests {
         assert!(events.contains(&DjEvent::Started { id: 2 }), "{events:?}");
         // Half of the first second, and the whole of the second one.
         assert!((72_000..=72_000 + 480).contains(&frames), "{frames}");
+    }
+
+    #[test]
+    fn a_seek_is_taken_with_its_own_generation() {
+        const SEEKS: u64 = 200_000;
+        let feeder = Feeder {
+            generation: AtomicU64::new(0),
+            seek_to: Mutex::new(None),
+            stop: AtomicBool::new(false),
+        };
+        thread::scope(|s| {
+            // Each seek goes to the second that its generation has as a number.
+            s.spawn(|| (1..=SEEKS).for_each(|n| feeder.restart_at(n as f64)));
+            let mut generation = 0;
+            while generation < SEEKS {
+                let (now, seek_to) = feeder.take_seek();
+                assert!(seek_to.is_none_or(|s| s == now as f64), "{seek_to:?}");
+                generation = now;
+            }
+        });
     }
 
     #[test]
