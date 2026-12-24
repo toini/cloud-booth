@@ -25,6 +25,8 @@ Two surfaces render on these devices:
   layout's sizes, some of them smaller ("Web app on these devices").
 - **Focus and playing never share one look.** Focus is a ring in `--cb-focus` (light on dark schemes) with a small
   lift; what is playing is the accent bar on the row's left edge and the title in `--cb-playing`.
+- **A failure is one short sentence** on every Android screen (`Failures.kt`): never an exception's class, detail or stack, which go to the
+  log. In the car a missing sign-in comes with a "Sign in" button, while browsing and while playing.
 - **Colours come from scheme tokens** (below); status colours (preview yellow, error red, success green) are not themed.
 
 ## Sign-in by pairing

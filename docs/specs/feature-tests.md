@@ -34,7 +34,7 @@ How the tests run:
 | Development sign-in (debug builds) | – | `android/smoke` | `android/smoke` | `android/smoke` | `android/car` |
 | Sign out: stops the music, forgets the session | `auth-session` | `android/smoke` | `android/smoke` | `android/smoke` | `android/car` |
 | The session renews by itself during playback | `auth-session`, `token-expiry` | `android/session` | `android/session` | `android/session` | none |
-| An expired or revoked session asks to sign in again, and resumes | `auth-session`, `token-expiry`, `app` | `android/session` | `android/session` | `android/session` | none |
+| An expired or revoked session asks to sign in again, and resumes | `auth-session`, `token-expiry`, `app` | `android/session` | `android/session` | `android/session` | `android/car` |
 
 ## Collection and playlists
 
@@ -42,7 +42,7 @@ How the tests run:
 |---|---|---|---|---|---|
 | Folders and playlists from the NML | `app` | `android/smoke` | `android/smoke` | `android/smoke` | `android/car` |
 | Choosing among several `collection.nml` files | `app` | none | none | none | none |
-| Readable errors when Drive fails | `app` | `android/library` | `android/library` | `android/library` | none |
+| Readable errors when Drive or a track fails | `app` | `android/library`, `android/playback` | `android/library`, `android/playback` | `android/library`, `android/playback` | none |
 | Collection and file index cached and refreshed | `perf`, `app` | none | none | none | none |
 | First start with a large library within its time budget | `perf` | `android/large-library` | `android/large-library` | `android/large-library` | none |
 | Playlist table: every entry, unresolved ones marked | `app`, `unresolved-entries`, `duplicate-rows` | `android/smoke` (rows only) | `android/smoke` (rows only) | `android/smoke` (rows only) | – |
@@ -114,4 +114,5 @@ How the tests run:
 | Feature | Web | Phone | Tablet | TV | Car |
 |---|---|---|---|---|---|
 | Remote control: see and drive another device | `remote` | none | none | none | – |
+| Remote control: be seen and driven by another device | `remote` | `android/remote` | `android/remote` | `android/remote` | – |
 | Cast to a TV | `cast` | – | – | – | – |

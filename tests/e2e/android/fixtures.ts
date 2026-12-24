@@ -128,11 +128,12 @@ export async function expectAudible(device: Device): Promise<void> {
 export async function expectSilent(device: Device): Promise<void> {
   // Buffering is not silence: after a seek the track plays on.
   await expect.poll(async () => (await device.session())?.state ?? 'NONE').not.toMatch(/PLAYING|BUFFERING/);
-  const before = await device.session();
+  const [before, heard] = [await device.session(), await device.output()];
   await new Promise((r) => setTimeout(r, 1500));
   const [after, output] = [await device.session(), await device.output()];
   expect(after?.positionMs).toBe(before?.positionMs);
-  expect(output, 'an audio track is still active').toBeNull();
+  // Android 13 can keep a paused track in its list of active ones: what counts is that it takes no more sound.
+  if (output) expect(output.frames, 'the audio output still takes sound').toBe(heard?.frames);
 }
 
 /** The table row of a track, by its title. */

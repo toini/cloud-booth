@@ -168,3 +168,15 @@ test('with Continuous on, the next track follows without a break in the sound', 
   const log = await device.shell('logcat -d -v brief -s EnginePlayer:I');
   expect(log.slice(log.lastIndexOf('started '))).not.toContain('seek to');
 });
+
+test('a track that cannot play says so in a plain sentence', async ({ app }) => {
+  await openPlaylist(app, 'Psytech 2024');
+  await drive.fail(500);
+  await row(app, 'Gamma Echo').locator('.play-button').click();
+  const banner = app.locator('.error-banner', { hasText: 'Playback failed' });
+  await expect(banner).toBeVisible({ timeout: 40_000 });
+  await banner.getByRole('button', { name: /show details/i }).click();
+  const detail = app.locator('.error-detail', { hasText: 'fileId' });
+  await expect(detail).toContainText('This track can’t be played');
+  await expect(detail).not.toContainText(/Exception|ERROR_CODE|detail=|dev\.tgd/);
+});

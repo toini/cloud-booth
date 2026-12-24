@@ -30,6 +30,7 @@ import dev.tgd.ffi.DjEvent
 import dev.tgd.ffi.DjItem
 import dev.tgd.ffi.DjPlayer
 import dev.tgd.ffi.StreamUrls
+import dev.tgd.ffi.TgdException
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 
@@ -57,6 +58,8 @@ internal fun playbackState(empty: Boolean, prepared: Boolean, failed: Boolean, e
 class EnginePlayer(
     private val context: Context,
     streamUrl: (fileId: String, fresh: Boolean) -> String,
+    /** The error to show for a track that failed: the service knows whether the sign-in is what is missing. */
+    private val errorFor: (Throwable) -> PlaybackException,
 ) : SimpleBasePlayer(Looper.getMainLooper()) {
 
     private class Entry(val id: Long, val item: MediaItem)
@@ -282,7 +285,7 @@ class EnginePlayer(
                 durationsMs.putAll(durations)
                 if (token == loadToken) {
                     if (failure != null) {
-                        error = playbackError(failure)
+                        error = errorFor(failure)
                     } else {
                         loaded = true
                         queuedId = queued
@@ -360,7 +363,7 @@ class EnginePlayer(
                 is DjEvent.Failed -> {
                     Log.w(TAG, "item ${event.id} failed: ${event.detail}")
                     if (event.id.toLong() == entries.getOrNull(index)?.id) {
-                        error = PlaybackException(event.detail, null, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+                        error = errorFor(TgdException.Playback(event.detail))
                         loaded = false
                         updateOutput()
                     } else if (event.id.toLong() == queuedId) {
@@ -404,15 +407,12 @@ class EnginePlayer(
     }
 
     private fun onRenderFailed(e: Exception) {
-        error = playbackError(e)
+        error = errorFor(e)
         loaded = false
         onWorker { dj.stop() }
         updateOutput()
         invalidateState()
     }
-
-    private fun playbackError(e: Throwable) =
-        PlaybackException(e.message ?: "playback failed", e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
 
     /** Starts or stops the audio thread's writing, focus, the noisy receiver and the locks, from the state. */
     private fun updateOutput() {
