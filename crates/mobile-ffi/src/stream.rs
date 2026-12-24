@@ -17,8 +17,13 @@ use crate::http::{Http, HttpRequest, HttpResponse};
 /// One ranged read: about 6 s of a 44.1 kHz WAV, a minute of a 320 kbps MP3.
 pub(crate) const CHUNK: u64 = 2 * 1024 * 1024;
 
-/// Mints a stream URL for the file; `fresh` skips any cached ticket.
-pub(crate) type Mint = Box<dyn Fn(bool) -> Result<String, String> + Send + Sync>;
+/// Mints a stream URL for the file; `fresh` skips any cached ticket. Fails with [`unreachable`] when there is no connection.
+pub(crate) type Mint = Box<dyn Fn(bool) -> io::Result<String> + Send + Sync>;
+
+/// The server did not answer at all: the connection's fault, not the file's.
+pub(crate) fn unreachable(detail: String) -> io::Error {
+    io::Error::new(io::ErrorKind::NotConnected, detail)
+}
 
 pub(crate) struct TicketStream {
     http: Arc<dyn Http>,
@@ -65,7 +70,7 @@ impl TicketStream {
             let url = match (&self.url, fresh) {
                 (Some(url), false) => url.clone(),
                 _ => {
-                    let url = (self.mint)(fresh).map_err(io::Error::other)?;
+                    let url = (self.mint)(fresh)?;
                     self.url = Some(url.clone());
                     url
                 }
@@ -73,7 +78,7 @@ impl TicketStream {
             let response = self
                 .http
                 .send(HttpRequest::get(url).header("range", format!("bytes={at}-{last}")))
-                .map_err(io::Error::other)?;
+                .map_err(unreachable)?;
             if !fresh && ticket_refused(&response) {
                 fresh = true;
                 continue;
