@@ -19,6 +19,9 @@ pub mod drive;
 pub mod drive_audio;
 pub mod errors;
 pub mod layout;
+/// Android has its own, from the Media3 service.
+#[cfg(target_arch = "wasm32")]
+pub mod media_session;
 pub mod memory;
 pub mod player;
 pub mod remote;

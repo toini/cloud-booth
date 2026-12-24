@@ -248,6 +248,14 @@ stays there.
   module to a worklet there. **Not checked on an iPhone:** when iOS suspends the context, and whether it lets the element start from a
   hidden page, need a real device before the engine becomes the default.
 
+## Amendment 2026-12-22: Media Session
+
+Media keys, headset buttons and the lock screen show and control what this tab plays, on the engine path and the `<audio>` path alike.
+It is a web-only Rust module (`crates/app/src/services/media_session.rs`) that calls the player service, so gig preview and the queue
+behave as from the player bar. `web-sys` has the API only behind `web_sys_unstable_apis`, so the module declares the few bindings it
+uses. While casting or controlling another device the tab gives the media keys up. There are no skip-by-seconds buttons: iOS shows
+those in place of Previous and Next. On Android the Media3 service has its own session (§5).
+
 ## Amendment 2026-12-22: seeking in an MP3
 
 An MP3 has no index, so symphonia's exact seek reads every frame on the way: 72 MB to the middle of an hour at 320 kbit/s.
