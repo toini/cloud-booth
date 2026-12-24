@@ -211,6 +211,7 @@ export const drive = {
   /** Traktor saved the collection again, with "Psytech 2024" renamed. */
   editCollection: async () => void (await fetch(drive.url('edit-collection'), { method: 'POST' })),
   largeLibrary: async () => void (await fetch(drive.url('large-library'), { method: 'POST' })),
+  largeCollection: async () => void (await fetch(drive.url('large-collection'), { method: 'POST' })),
   discoverCollection: async () => void (await fetch(drive.url('discover-collection'), { method: 'POST' })),
   bytesOf: async (id: string) => {
     const all = (await (await fetch(drive.url('requests'))).json()) as { id: string; bytes: number }[];

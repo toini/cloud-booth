@@ -18,7 +18,8 @@ internal object EmptyQueue {
     /** On the session's thread. Media3 has no call for this, so it goes through private fields, which consumer-rules.pro keeps. */
     fun withdrawMetadata(session: MediaSession) {
         try {
-            val legacy = listOf("impl", "sessionLegacyStub", "sessionCompat").fold(session as Any, ::field) as MediaSessionCompat
+            val legacy = listOf("impl", "sessionLegacyStub", "sessionCompat").fold(session as Any, ::field) as? MediaSessionCompat
+                ?: throw NoSuchFieldException("sessionCompat")
             legacy.setMetadata(null as MediaMetadataCompat?)
         } catch (e: ReflectiveOperationException) {
             // Another Media3: the bar is back, and the car's sign-out test says so.

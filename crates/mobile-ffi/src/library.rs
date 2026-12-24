@@ -129,7 +129,11 @@ fn non_empty(s: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn media_track(collection: &Collection, track: &Track, index: &DriveIndex) -> Option<MediaTrack> {
+pub(crate) fn media_track(
+    collection: &Collection,
+    track: &Track,
+    index: &DriveIndex,
+) -> Option<MediaTrack> {
     let file = index.resolve(&track.path)?;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let duration_ms = track

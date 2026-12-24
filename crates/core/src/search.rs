@@ -16,7 +16,7 @@ use unicode_normalization::char::is_combining_mark;
 
 use crate::models::playlist_entry::is_separator_text;
 use crate::models::track_date;
-use crate::nml::{Collection, TRAKTOR_ROOT_NODE_NAME};
+use crate::nml::{Collection, TRAKTOR_ROOT_NODE_NAME, Track};
 
 /// One track to index. Empty text means the track has none.
 #[derive(Debug, Clone, Copy, Default)]
@@ -37,6 +37,32 @@ pub struct TrackDoc<'a> {
     /// 0 is unrated.
     pub stars: u8,
     pub added_year: Option<i32>,
+}
+
+impl<'a> TrackDoc<'a> {
+    /// A track of the collection; `None` for a separator, which is not music.
+    #[must_use]
+    pub fn of(c: &'a Collection, id: usize, t: &'a Track) -> Option<Self> {
+        if is_separator_text(t.title.as_deref()) || is_separator_text(t.artist.as_deref()) {
+            return None;
+        }
+        Some(Self {
+            id,
+            title: t.title.as_deref().unwrap_or(""),
+            artist: t.artist.as_deref().unwrap_or(""),
+            album: c.album_of(Some(t)).unwrap_or(""),
+            genre: t.genre.as_deref().unwrap_or(""),
+            label: t.label.as_deref().unwrap_or(""),
+            comment: t.comment.as_deref().unwrap_or(""),
+            comment2: t.rating.as_deref().unwrap_or(""),
+            key: t.key.as_deref().unwrap_or(""),
+            file_name: file_stem(&t.path),
+            bpm: t.bpm,
+            stars: stars_of(c.ranking_of(Some(t))),
+            added_year: track_date::parse(t.import_date.as_deref())
+                .map(|d| chrono::Datelike::year(&d)),
+        })
+    }
 }
 
 /// One playlist to index.
@@ -68,6 +94,62 @@ pub struct Results {
     /// A word had no match as typed: these are near spellings.
     pub approximate: bool,
 }
+
+impl Results {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.tracks.is_empty() && self.playlists.is_empty()
+    }
+}
+
+/// A request to play something, as a voice assistant hears it. Empty text means it did not say.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SpokenRequest<'a> {
+    /// All of it: "midnight ferry by lumen", "my warm-up playlist".
+    pub phrase: &'a str,
+    pub title: &'a str,
+    pub artist: &'a str,
+    pub album: &'a str,
+    pub playlist: &'a str,
+}
+
+/// What a [`SpokenRequest`] plays.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Spoken {
+    /// Play this playlist rather than the tracks.
+    pub playlist: Option<usize>,
+    /// Best first.
+    pub tracks: Vec<usize>,
+}
+
+/// Words people say around a name. Only left out when the phrase finds nothing with them: they are in titles too.
+const SPOKEN_AROUND: [&str; 25] = [
+    "a",
+    "album",
+    "an",
+    "and",
+    "artist",
+    "at",
+    "by",
+    "called",
+    "from",
+    "in",
+    "me",
+    "music",
+    "my",
+    "on",
+    "play",
+    "playlist",
+    "playlists",
+    "please",
+    "some",
+    "song",
+    "songs",
+    "the",
+    "track",
+    "tracks",
+    "with",
+];
 
 /* ---------- text ---------- */
 
@@ -401,6 +483,24 @@ impl Query {
         self.words.is_empty() && !self.has_filters()
     }
 
+    /// Without the words people say around a name.
+    fn bare(&self) -> Self {
+        let mut bare = self.clone();
+        bare.words
+            .retain(|w| w.fields != ANY || !SPOKEN_AROUND.contains(&w.text.as_str()));
+        bare
+    }
+
+    /// The words that may be anywhere, as [`joined`] writes a title.
+    fn phrase(&self) -> String {
+        self.words
+            .iter()
+            .filter(|w| w.fields == ANY)
+            .map(|w| w.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
     fn accepts(&self, facts: &Facts) -> bool {
         let within = |range: Option<Range>, value: Option<f64>| {
             range.is_none_or(|r| value.is_some_and(|v| r.contains(v)))
@@ -628,32 +728,14 @@ impl Index {
     }
 
     /// The whole collection. A track's id is its index in [`Collection::tracks`], a playlist's its place in
-    /// [`Collection::all_playlists`]. Separators are left out: they are not music.
+    /// [`Collection::all_playlists`]. Separators are left out.
     #[must_use]
     pub fn of_collection(c: &Collection) -> Self {
         let tracks = c
             .collection_tracks()
             .iter()
             .enumerate()
-            .filter(|(_, t)| {
-                !is_separator_text(t.title.as_deref()) && !is_separator_text(t.artist.as_deref())
-            })
-            .map(|(id, t)| TrackDoc {
-                id,
-                title: t.title.as_deref().unwrap_or(""),
-                artist: t.artist.as_deref().unwrap_or(""),
-                album: c.album_of(Some(t)).unwrap_or(""),
-                genre: t.genre.as_deref().unwrap_or(""),
-                label: t.label.as_deref().unwrap_or(""),
-                comment: t.comment.as_deref().unwrap_or(""),
-                comment2: t.rating.as_deref().unwrap_or(""),
-                key: t.key.as_deref().unwrap_or(""),
-                file_name: file_stem(&t.path),
-                bpm: t.bpm,
-                stars: stars_of(c.ranking_of(Some(t))),
-                added_year: track_date::parse(t.import_date.as_deref())
-                    .map(|d| chrono::Datelike::year(&d)),
-            });
+            .filter_map(|(id, t)| TrackDoc::of(c, id, t));
         let playlists = c
             .folders
             .iter()
@@ -674,15 +756,96 @@ impl Index {
 
     #[must_use]
     pub fn search(&self, query: &str) -> Results {
-        let query = Query::parse(query);
+        self.answer(&Query::parse(query))
+    }
+
+    /// [`Self::search`] for a query that may have been dictated: when it finds nothing as it is, once more without the
+    /// words people say around a name ("ferry by lumen").
+    #[must_use]
+    pub fn search_dictated(&self, query: &str) -> Results {
+        let whole = Query::parse(query);
+        let results = self.answer(&whole);
+        if results.is_empty() || results.approximate {
+            let bare = self.answer(&whole.bare());
+            if !bare.is_empty() && (results.is_empty() || !bare.approximate) {
+                return bare;
+            }
+        }
+        results
+    }
+
+    fn answer(&self, query: &Query) -> Results {
         if query.is_empty() {
             return Results::default();
         }
-        let mut results = self.run(&query, false);
-        if results.tracks.is_empty() && results.playlists.is_empty() && !query.words.is_empty() {
-            results = self.run(&query, true);
+        let mut results = self.run(query, false);
+        if results.is_empty() && !query.words.is_empty() {
+            results = self.run(query, true);
         }
         results
+    }
+
+    /// What to play for a spoken request; `None` when it names nothing ("play some music").
+    /// Tried in turn: the playlist it names, its title, artist and album, the phrase, and the phrase without the
+    /// words around a name. Near spellings only when none of these finds a match.
+    #[must_use]
+    pub fn spoken(&self, request: &SpokenRequest) -> Option<Spoken> {
+        let named_playlist = self.search(request.playlist);
+        if let Some(hit) = named_playlist.playlists.first().filter(|p| p.by_name) {
+            return Some(Spoken {
+                playlist: Some(hit.id),
+                tracks: Vec::new(),
+            });
+        }
+        let mut fields = Query::default();
+        fields.add_words(request.title, TITLE);
+        fields.add_words(request.artist, ARTIST);
+        fields.add_words(request.album, ALBUM);
+        let whole = Query::parse(request.phrase);
+        let bare = whole.bare();
+        if fields.is_empty() && bare.is_empty() {
+            return None;
+        }
+
+        let says_playlist = whole.words.iter().any(|w| w.text.starts_with("playlist"));
+        let mut near = None;
+        for query in [&fields, &whole, &bare] {
+            let results = self.answer(query);
+            if results.is_empty() {
+                continue;
+            }
+            let spoken = self.pick(query, &results, says_playlist);
+            if !results.approximate {
+                return Some(spoken);
+            }
+            // The last one: without the words around the name, the guess is about the name.
+            near = Some(spoken);
+        }
+        Some(near.unwrap_or_default())
+    }
+
+    /// A playlist when the request says so, when only its name matches, or when it is called exactly that and no track is.
+    fn pick(&self, query: &Query, results: &Results, says_playlist: bool) -> Spoken {
+        let phrase = query.phrase();
+        let title_is_phrase = results
+            .tracks
+            .first()
+            .and_then(|id| self.tracks.iter().find(|t| t.id == *id))
+            .is_some_and(|t| t.title == phrase);
+        let named = results.playlists.first().filter(|p| p.by_name);
+        let playlist = named.filter(|hit| {
+            says_playlist
+                || results.tracks.is_empty()
+                || !title_is_phrase
+                    && self
+                        .playlists
+                        .iter()
+                        .any(|p| p.id == hit.id && p.name == phrase)
+        });
+        Spoken {
+            playlist: playlist.map(|p| p.id),
+            tracks: results.tracks.clone(),
+        }
     }
 
     /// `typos`: for every word; otherwise only for a word that matches nothing anywhere.
@@ -724,13 +887,7 @@ impl Index {
         }
 
         // The whole query as a title or a name comes before the same words scattered.
-        let phrase = query
-            .words
-            .iter()
-            .filter(|w| w.fields == ANY)
-            .map(|w| w.text.as_str())
-            .collect::<Vec<_>>()
-            .join(" ");
+        let phrase = query.phrase();
 
         let mut matched = vec![false; self.tracks.len()];
         let mut tracks: Vec<(u32, &Facts)> = Vec::new();
@@ -1077,6 +1234,78 @@ mod tests {
         );
         // A filter is about tracks, so a name alone is no match.
         assert_eq!(index().search("peak bpm:120").playlists, []);
+    }
+
+    #[test]
+    fn dictated_queries() {
+        for (query, expected) in [
+            ("ferry by lumen", vec![1]),
+            ("play the midnight ferry", vec![0]),
+            ("play deep house music", vec![0]),
+            // A filter keeps its word.
+            ("play title:the ferry", vec![]),
+            // What the box finds stays as it is.
+            ("the midnight", vec![2]),
+            ("midnigth", vec![0, 2]),
+            ("play some music", vec![]),
+        ] {
+            assert_eq!(index().search_dictated(query).tracks, expected, "{query}");
+        }
+    }
+
+    #[test]
+    fn spoken_requests() {
+        let said = |phrase| SpokenRequest {
+            phrase,
+            ..SpokenRequest::default()
+        };
+        let index = index();
+        for (request, playlist, tracks) in [
+            (said("midnight ferry"), None, vec![0]),
+            // The words around a name.
+            (said("ferry by lumen"), None, vec![1]),
+            (said("play some deep house"), None, vec![0]),
+            // They count where they are part of a match: "the midnight tool" is a comment.
+            (said("the midnight"), None, vec![2]),
+            // A playlist: asked for, called exactly that, or the only thing with that name.
+            (said("midnight playlist"), Some(0), vec![0, 2]),
+            (said("my warm-up playlist"), Some(1), vec![]),
+            (said("Midnight Set"), Some(0), vec![]),
+            (said("peak"), Some(2), vec![]),
+            (said("midnight"), None, vec![0, 2]),
+            // Misheard.
+            (said("play the midnigth fery"), None, vec![0]),
+            (said("zzzzzzzz"), None, vec![]),
+            // What the assistant took apart comes first.
+            (
+                SpokenRequest {
+                    phrase: "midnight ferry",
+                    title: "Ferry",
+                    artist: "Lumen",
+                    ..SpokenRequest::default()
+                },
+                None,
+                vec![1],
+            ),
+            (
+                SpokenRequest {
+                    phrase: "warm up",
+                    playlist: "warm up",
+                    ..SpokenRequest::default()
+                },
+                Some(1),
+                vec![],
+            ),
+        ] {
+            assert_eq!(
+                index.spoken(&request),
+                Some(Spoken { playlist, tracks }),
+                "{request:?}"
+            );
+        }
+        for nothing in ["", "play some music", "play music please"] {
+            assert_eq!(index.spoken(&said(nothing)), None, "{nothing}");
+        }
     }
 
     #[test]
