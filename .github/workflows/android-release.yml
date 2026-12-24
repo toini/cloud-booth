@@ -57,6 +57,8 @@ jobs:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }} # as in rust.yml
 
       - uses: cargo-bins/cargo-binstall@main
 
