@@ -38,6 +38,32 @@ test('Next on a headset or the lock screen goes to the next track, without Conti
   await expectAudible(device);
 });
 
+test('Next pressed twice quickly on a headset goes two tracks ahead', async ({ app, device }) => {
+  await openPlaylist(app, 'Psytech 2024');
+  await play(app, 'Alpha Drift');
+  await expectPosition(device, 2, 60);
+  await device.shell('cmd media_session dispatch next; cmd media_session dispatch next');
+  await expect.poll(async () => (await device.session())?.title).toBe('Gamma Echo');
+  await expect(app.locator('.player-title')).toContainText('Gamma Echo');
+  await expectAudible(device);
+});
+
+test('a track reached with Next outside the app comes back under its own name', async ({ app, device }) => {
+  await openPlaylist(app, 'Psytech 2024');
+  await play(app, 'Alpha Drift');
+  // By then the page has told the service which track comes next.
+  await expectPosition(device, 2, 60);
+  await device.mediaKey('next');
+  await expect(app.locator('.player-title')).toContainText('Beta Pulse');
+  await expectPosition(device, 2, 60);
+  await app.locator('.player-toggle').click();
+  await expect(app.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play');
+  await device.detach();
+  await device.shell(`am force-stop ${APP}`);
+  const page = await device.launch();
+  await expect(page.locator('.player-title')).toContainText('Beta Pulse');
+});
+
 test('without Continuous the music stops at the end of the track', async ({ app, device }) => {
   await openPlaylist(app, 'Psytech 2024');
   await play(app, 'Alpha Drift');
@@ -126,4 +152,19 @@ test('jumping an hour ahead in a two-hour MP3 does not download what it skips', 
   await expectAudible(device);
   // Half of the file is 29 MB; a minute of audio around the new place is 0.5 MB.
   expect(await drive.bytesOf('drive-z11-3')).toBeLessThan(10_000_000);
+});
+
+test('with Continuous on, the next track follows without a break in the sound', async ({ app, device }) => {
+  await openPlaylist(app, 'Gig Prep');
+  await play(app, 'Gig Four');
+  await app.locator('[data-continuous-play]').check();
+  await expectAudible(device);
+  await play(app, 'Gig Two'); // 40 seconds long
+  await expect.poll(async () => (await device.session())?.title).toBe('Gig Two');
+  await expect.poll(async () => (await device.session())?.title, { timeout: 60_000 }).toBe('Gig Three');
+  await new Promise((r) => setTimeout(r, 2500));
+  expect(await device.breaks()).toEqual([]);
+  // Nor does it start over: the page follows the player, and must not take that for a second press on the row.
+  const log = await device.shell('logcat -d -v brief -s EnginePlayer:I');
+  expect(log.slice(log.lastIndexOf('started '))).not.toContain('seek to');
 });

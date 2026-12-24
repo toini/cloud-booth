@@ -47,6 +47,21 @@ test('the remote alone opens a playlist, plays a track and goes back', async ({ 
   await expectAudible(device);
 });
 
+test('the open sidebar keeps the focus until Back closes it', async ({ app, device }) => {
+  await expect.poll(() => focused(app.locator('.sidebar-toggle'))).toBe(true);
+  await device.key('DPAD_CENTER');
+  const links = app.locator('.sidebar .folder-tree a:visible');
+  await walkTo(app, device, 'DPAD_DOWN', links.last(), 60);
+  for (const key of ['DPAD_DOWN', 'DPAD_DOWN', 'DPAD_DOWN', 'DPAD_RIGHT']) await device.key(key);
+  await app.waitForTimeout(500);
+  expect(await focused(app.locator('.sidebar'))).toBe(true);
+  // Also on the first page, where Back would leave the app.
+  await device.key('BACK');
+  await expect(app.locator('.page.drawer-open')).toHaveCount(0);
+  expect(await device.inFront()).toBe(true);
+  await expect.poll(() => focused(app.locator('.sidebar-toggle'))).toBe(true);
+});
+
 test('the remote reaches the player bar and pauses there', async ({ app, device }) => {
   await openPlaylist(app, 'Psytech 2024');
   await play(app, 'Alpha Drift');

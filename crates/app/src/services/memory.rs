@@ -39,6 +39,8 @@ pub struct Snapshot {
 #[derive(Default)]
 struct State {
     remembered_id: Option<String>,
+    /// The title last saved with it.
+    remembered_title: Option<String>,
     restore_done: bool,
     last_cast_save: f64,
 }
@@ -97,15 +99,19 @@ pub fn on_player_changed() {
         let now = browser::epoch_ms();
         // Paused, there may be no later change to save the position at.
         let paused = player::state() == player::PlaybackState::Paused;
+        // After Next outside the app the title comes a moment later than the file.
+        let title = player::current_title();
         let due = with(|s| {
-            let due = paused || now - s.last_cast_save >= CAST_SAVE_INTERVAL_MS;
+            let renamed = s.remembered_title != title;
+            let due = paused || renamed || now - s.last_cast_save >= CAST_SAVE_INTERVAL_MS;
             if due {
                 s.last_cast_save = now;
+                s.remembered_title.clone_from(&title);
             }
             due
         });
         if due {
-            store::save_position(player::current_time());
+            store::save_progress(title, player::duration(), player::current_time());
         }
     }
 }
@@ -217,7 +223,8 @@ mod store {
         js::remember_playback(json, &element, restored).map_err(|e| browser::js_error_text(&e))
     }
 
-    pub fn save_position(seconds: f64) {
+    /// The TV's position. The page starts a track with its title and length, so the record has those.
+    pub fn save_progress(_title: Option<String>, _duration: f64, seconds: f64) {
         let _ = js::remember_save_position(seconds);
     }
 }
@@ -257,7 +264,7 @@ mod store {
     }
 
     #[allow(clippy::cast_possible_truncation)]
-    pub fn save_position(seconds: f64) {
+    pub fn save_progress(title: Option<String>, duration: f64, seconds: f64) {
         if !seconds.is_finite() {
             return;
         }
@@ -268,6 +275,10 @@ mod store {
         };
         if record.v != VERSION || current.as_deref() != Some(record.file_id.as_str()) {
             return;
+        }
+        record.title = title.or(record.title);
+        if duration.is_finite() && duration > 0.0 {
+            record.duration = duration;
         }
         record.position = seconds;
         record.saved_at = browser::epoch_ms() as i64;

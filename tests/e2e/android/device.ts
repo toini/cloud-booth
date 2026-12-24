@@ -162,6 +162,20 @@ export class Device {
     return { frames: parseInt(frames[1], 16), power };
   }
 
+  /**
+   * Breaks in the sound of the last ten seconds, in the mixer's record of its level every 50 ms: the lines where the
+   * signal stopped (`]`), started (`[`) or was next to nothing.
+   */
+  // Android 14 keeps only this record, and doesn't name its resolution.
+  async breaks(): Promise<string[]> {
+    const pid = await this.pid(this.playbackProcess);
+    const dump = await this.shell('dumpsys media.audio_flinger');
+    const thread = dump.split(/^(?=Output thread )/m).find((t) => new RegExp(`^.*\\byes\\s+${pid}[/\\s].*$`, 'm').test(t));
+    const lines = /Signal power history(?: \(resolution: 50\.0 ms\))?:\n((?:\s*\d\d-\d\d .*\n)+)/.exec(thread ?? '')?.[1].trimEnd().split('\n');
+    if (!lines) throw new Error('no record of the sound: nothing plays, or the dump looks different');
+    return lines.filter((l) => /[[\]]/.test(l) || [...l.matchAll(/-(\d+\.\d+|inf)/g)].some((m) => m[1] === 'inf' || Number(m[1]) > 75));
+  }
+
   /** Crashes of the app's processes since the last reset: a Java exception, a Rust panic's abort, a native signal. */
   async crashes(): Promise<string> {
     const log = await this.adb('logcat', '-b', 'crash', '-d', '-v', 'brief');
