@@ -45,6 +45,7 @@ pairing and the status.
   what the load is doing until it is there ("Reading your Drive…", "Downloading your collection…"). After 75 seconds, or when it
   fails, it offers Retry. The car's sign-in screen closes at approval too, and its media screen shows the loading.
 - **Sign-out** deletes what the device kept of the collection, in the pages' cache and in the media service.
+  The car then shows the sign-in prompt and no player bar: an emptied queue describes no track to the system (`EmptyQueue.kt`).
 
 ## Spotify
 
