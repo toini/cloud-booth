@@ -483,6 +483,14 @@ impl Query {
         self.words.is_empty() && !self.has_filters()
     }
 
+    /// Without the words people say around a name.
+    fn bare(&self) -> Self {
+        let mut bare = self.clone();
+        bare.words
+            .retain(|w| !SPOKEN_AROUND.contains(&w.text.as_str()));
+        bare
+    }
+
     /// The words that may be anywhere, as [`joined`] writes a title.
     fn phrase(&self) -> String {
         self.words
@@ -751,6 +759,21 @@ impl Index {
         self.answer(&Query::parse(query))
     }
 
+    /// [`Self::search`] for a query that may have been dictated: when it finds nothing as it is, once more without the
+    /// words people say around a name ("ferry by lumen").
+    #[must_use]
+    pub fn search_dictated(&self, query: &str) -> Results {
+        let whole = Query::parse(query);
+        let results = self.answer(&whole);
+        if results.is_empty() || results.approximate {
+            let bare = self.answer(&whole.bare());
+            if !bare.is_empty() && (results.is_empty() || !bare.approximate) {
+                return bare;
+            }
+        }
+        results
+    }
+
     fn answer(&self, query: &Query) -> Results {
         if query.is_empty() {
             return Results::default();
@@ -779,9 +802,7 @@ impl Index {
         fields.add_words(request.artist, ARTIST);
         fields.add_words(request.album, ALBUM);
         let whole = Query::parse(request.phrase);
-        let mut bare = whole.clone();
-        bare.words
-            .retain(|w| !SPOKEN_AROUND.contains(&w.text.as_str()));
+        let bare = whole.bare();
         if fields.is_empty() && bare.is_empty() {
             return None;
         }
@@ -1213,6 +1234,21 @@ mod tests {
         );
         // A filter is about tracks, so a name alone is no match.
         assert_eq!(index().search("peak bpm:120").playlists, []);
+    }
+
+    #[test]
+    fn dictated_queries() {
+        for (query, expected) in [
+            ("ferry by lumen", vec![1]),
+            ("play the midnight ferry", vec![0]),
+            ("play deep house music", vec![0]),
+            // What the box finds stays as it is.
+            ("the midnight", vec![2]),
+            ("midnigth", vec![0, 2]),
+            ("play some music", vec![]),
+        ] {
+            assert_eq!(index().search_dictated(query).tracks, expected, "{query}");
+        }
     }
 
     #[test]

@@ -63,11 +63,54 @@ test('a recorded set plays from Sets, and is then in Recent', async ({ library: 
 });
 
 test('search finds a track, and it plays', async ({ library: car }) => {
-  await car.tap('Search');
-  await car.shell('input text "gas%schamber"');
+  await car.search('gas chamber');
   await car.tap('Gas Chamber');
   await expectAudible(car);
   expect(await title(car)).toBe('Gas Chamber');
+});
+
+test('search finds a playlist by its name, and it opens', async ({ library: car }) => {
+  await car.search('night gig'); // any order, as in the search box
+  await car.tap('Gig Night');
+  await car.tap('Gig One');
+  await expectAudible(car);
+  expect(await title(car)).toBe('Gig One');
+});
+
+test('among 6,000 more tracks, search finds one by its metadata that is in no playlist, and it plays', async ({ car }) => {
+  await drive.largeCollection();
+  await car.openSignIn(SIGN_IN);
+  await car.openMedia();
+  await car.search('label:salt hollow engine 411');
+  await car.tap('Hollow Engine 411');
+  await expectAudible(car);
+  expect(await title(car)).toBe('Hollow Engine 411');
+
+  // After a restart the first search reads the copy the car kept.
+  await car.shell(`am force-stop --user current ${CAR_APP}; am force-stop --user current com.android.car.media; logcat -c`);
+  await car.openMedia();
+  await car.search('label:salt hollow engine 911');
+  await car.find('Hollow Engine 911');
+  const log = await car.shell('logcat -d -s TgdLibrary');
+  const ready = Number(/search: ready in (\d+) ms/.exec(log)?.[1]);
+  const slowest = Math.max(...[...log.matchAll(/search: (\d+) us/g)].map((m) => Number(m[1]) / 1000));
+  console.log(`the first search was ready after ${ready} ms, and the slowest took ${slowest.toFixed(1)} ms`);
+  expect(ready).toBeLessThan(2000);
+  expect(slowest).toBeLessThan(200);
+});
+
+test('a voice request plays a playlist or a track; one that finds nothing leaves the music alone', async ({ library: car }) => {
+  await car.say('play my gig night playlist');
+  await expect.poll(() => title(car)).toBe('Gig One');
+  await expectAudible(car);
+  await car.press('skip_next');
+  await expect.poll(() => title(car), 'the playlist is the queue').toBe('Gig Two');
+  await car.say('play the gas chamber');
+  await expect.poll(() => title(car)).toBe('Gas Chamber');
+  await car.say('zzzzzzzz');
+  await sleep(3);
+  expect(await title(car)).toBe('Gas Chamber');
+  await expectAudible(car);
 });
 
 test('signed out, the car asks to sign in; an approved code opens the library', async ({ car }) => {

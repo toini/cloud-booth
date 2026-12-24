@@ -280,3 +280,21 @@ playable 1.3 s after the tap and the index ready after 15 s. How Drive itself an
 
 Rejected: keeping only the Drive file index and asking Drive for changes, as the pages do. It saves the listing but still needs the
 collection before anything shows, and the car's tree is small enough to keep whole.
+
+## Amendment 2026-12-24: the car searches with the shared index
+
+The car's typed and voice search matched title, artist and album in Kotlin, over the playlists' tracks only. It now asks the search
+box's index (`crates/core/src/search.rs`) through `mobile-ffi`'s `LibrarySearch`.
+
+- **What a search looks at is a second file on the device** (`search.json`, next to `library.json`, with the same rules: private, out of
+  backups, versioned, deleted at sign-out). It holds every playable track with its label, comments, file name, stars and year, and which
+  playlists hold it.
+- **A start does not read it.** The first search does, and builds the index. An app updated from before it has no such file: its first
+  search waits for the refresh every start makes.
+- **Voice requests** are interpreted in core (`Index::spoken`), with a table test.
+
+On a car emulator with 6,000 made-up tracks the index took about 15 ms to build and a search 0.2 to 7 ms.
+
+Rejected: the extra fields in `library.json`. Every start would read them, a track is in it once per playlist entry, and the new version
+would make the first start after the update wait for Drive. Also rejected: indexing the media library as it was, which lacks the tracks
+in no playlist and most of the metadata.

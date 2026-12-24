@@ -230,9 +230,9 @@ impl LibrarySearch {
         u32::try_from(self.stored.tracks.len()).unwrap_or(u32::MAX)
     }
 
-    /// What the search box finds for `query`, of what the car can play. At most `most_tracks` tracks.
+    /// What the search box finds for `query`, of what the car can play; the car's keyboard takes dictation. At most `most_tracks` tracks.
     pub fn find(&self, query: &str, most_tracks: u32) -> Found {
-        let results = self.index().search(query);
+        let results = self.index().search_dictated(query);
         Found {
             tracks: self.tracks(&results.tracks, most_tracks),
             playlists: results

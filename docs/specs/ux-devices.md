@@ -71,6 +71,14 @@ remote-control snapshot. The matching is `crates/core/src/search.rs`.
 - **Results:** playlists found by name (4, then "Show all"), tracks (20, then "Show more tracks"), then the playlists that hold those
   tracks. A track plays in place, and the results it was played from stay the queue while the person types on. A playlist opens, and Back
   returns to the results. Enter moves to the first result.
+- **The car** (its media app's own search page) finds the same tracks, in the same order, less those Drive has no file for. Headings:
+  "Playlists" (up to 4 by name), "Tracks" (up to 100), "More playlists" (up to 20). A playlist opens, a track plays. The car's
+  keyboard takes dictation, so a query that finds nothing is tried without words such as "play" and "by". The index is built with the
+  first search, never at the start.
+- **By voice** ("play …", in the car and through the phone's and TV's media service): what the assistant recognised (playlist, title,
+  artist, album), else the phrase, else the phrase without words such as "play", "by" and "playlist". A playlist plays when the request
+  says "playlist", when only a playlist has that name, or when it is called exactly that. "Play some music" plays the recent tracks, or
+  the sets. Nothing found leaves alone what is playing.
 - **Google TV:** the box takes the focus. For the arrows a found track counts as its whole row, so Down from the box reaches it.
   The box opens the TV's keyboard, which keeps the arrows until Back closes it. The player bar is hidden while it is open.
 
