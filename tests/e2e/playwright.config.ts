@@ -32,7 +32,7 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-    // The same promises on `<audio>`, which iPhones and iPads play through and the engine falls back to.
+    // The same promises on `<audio>`, which Safari, iPhones and iPads play through and the engine falls back to.
     {
       name: 'audio-element',
       testMatch: /(player|gig-preview|prefetch|remember|token-expiry)\.spec\.ts/,

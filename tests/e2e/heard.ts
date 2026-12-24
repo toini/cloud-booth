@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 
 /**
  * What plays, whichever player it is: the DJ engine (the default) or the
- * `<audio>` element (iPhone and iPad, and the 'audio-element' project).
+ * `<audio>` element (Safari, iPhone and iPad, and the 'audio-element' project).
  * `src` is a `blob:` address once the track plays from its downloaded copy, and names the file either way.
  */
 export const heard = (page: Page) =>

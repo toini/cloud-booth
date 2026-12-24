@@ -791,13 +791,13 @@ const gridOf = new Map();       // fileId -> { bpm, gridMs }, from plan()
 let nextPlan = null;            // plan()'s next track
 
 /**
- * Everywhere but on an iPhone or iPad, whose background playback nobody has
- * checked on a device yet. Every browser there is WebKit, and an iPad says it
- * is a Mac: only its touch screen tells.
+ * In Chromium's browsers and Firefox. Not in WebKit, which is Safari and every
+ * browser on an iPhone or iPad (they call themselves CriOS and FxiOS there):
+ * its page froze after a reload in 2 of about 70 test runs with the engine
+ * (ADR 83, amendment 2026-12-23).
  */
 function engineByDefault() {
-    const ua = navigator.userAgent;
-    return !/iPhone|iPad|iPod/.test(ua) && !(/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    return /(Chrome|Firefox)\//.test(navigator.userAgent);
 }
 
 function engineEnabled() {
