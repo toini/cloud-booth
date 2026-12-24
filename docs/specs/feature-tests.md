@@ -43,7 +43,7 @@ How the tests run:
 | Folders and playlists from the NML | `app` | `android/smoke` | `android/smoke` | `android/smoke` | `android/car` |
 | Choosing among several `collection.nml` files | `app` | `android/library` | `android/library` | `android/library` | none |
 | Readable errors when Drive or a track fails | `app` | `android/library`, `android/playback` | `android/library`, `android/playback` | `android/library`, `android/playback` | `android/car` |
-| Collection and file index cached and refreshed | `perf`, `app` | `android/library` | `android/library` | `android/library` | none |
+| Collection and file index cached and refreshed | `perf`, `app` | `android/library` | `android/library` | `android/library` | `android/car` (cached) |
 | First start with a large library within its time budget | `perf` | `android/large-library` | `android/large-library` | `android/large-library` | `android/car` |
 | Playlist table: every entry, unresolved ones marked | `app`, `unresolved-entries`, `duplicate-rows` | `android/smoke` (rows only) | `android/smoke` (rows only) | `android/smoke` (rows only) | – |
 | Columns: Rating, Release, BPM, colour, Comment 2, added | `app`, `rating-release`, `bpm` | `android/library` | `android/library` | `android/library` | – |

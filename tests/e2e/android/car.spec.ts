@@ -1,5 +1,5 @@
 import { test as base } from '@playwright/test';
-import { Car } from './car';
+import { Car, CAR_APP } from './car';
 import { approvePairing, drive, expect, expectAudible, expectPosition, expectSilent, google, SIGN_IN, withDevice } from './fixtures';
 
 /** The car: browsing, playing, searching and signing in through the car's own media app (docs/specs/ux-devices.md). */
@@ -214,4 +214,22 @@ test('with a large library, the first start has a playlist to play within its ti
   expect(seconds).toBeLessThan(50);
   await car.tap('Alpha Drift');
   await expectAudible(car);
+});
+
+test('from the second start on, a large library shows at once from the copy the car kept', async ({ car }) => {
+  await drive.largeLibrary();
+  await car.openSignIn(SIGN_IN);
+  const secondsToPlaylists = async () => {
+    const asked = Date.now();
+    await car.openMedia();
+    await car.tap('Playlists');
+    await car.find('My Sets');
+    return (Date.now() - asked) / 1000;
+  };
+  const first = await secondsToPlaylists();
+  await car.shell(`am force-stop --user current ${CAR_APP}; am force-stop --user current com.android.car.media`);
+  const second = await secondsToPlaylists();
+  console.log(`playlists after ${first.toFixed(1)} s, on the second start ${second.toFixed(1)} s`);
+  // The first start waits for two listing pages in a row, 7 s each; the second for none. Both include the same taps.
+  expect(first - second, 'seconds saved').toBeGreaterThan(8);
 });
