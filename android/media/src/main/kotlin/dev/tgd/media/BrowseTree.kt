@@ -34,6 +34,13 @@ object BrowseTree {
     const val EXTRA_BPM = "dev.tgd.bpm"
     const val EXTRA_GRID_MS = "dev.tgd.grid_ms"
 
+    /** Where a preview set plays a track from and to; without them, the whole of it. */
+    const val EXTRA_START_MS = "dev.tgd.start_ms"
+    const val EXTRA_END_MS = "dev.tgd.end_ms"
+
+    /** On an item of the app's own queue that the track before it is mixed into: a preview set's (ADR 20261220-83). */
+    const val EXTRA_MIX = "dev.tgd.mix"
+
     /** On an item the player stops before: Next goes to it, the end of the one before it does not (Continuous off). */
     const val EXTRA_WAITS = "dev.tgd.waits"
 

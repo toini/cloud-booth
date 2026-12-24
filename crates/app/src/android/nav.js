@@ -50,6 +50,9 @@
   // The page scrolls on behind the bars, so a bar comes after everything in the page: only Up leaves the player
   // bar and only Down the header.
   function nearest(from, dir) {
+    // An open drawer covers the page: Back or « closes it, no arrow leads out.
+    const drawer = document.querySelector('.drawer-open .sidebar');
+    if (drawer && drawer.contains(from)) return nearestOf(from, dir, (el) => drawer.contains(el));
     const { top, bottom } = fixedBars();
     const bars = [top, bottom].filter(Boolean);
     const inPage = (el) => !bars.some((bar) => bar.contains(el));
@@ -175,5 +178,9 @@
     else window.tgdFocusFirst(true);
   });
 
-  window.addEventListener('tgd-back', () => dioxus.send('back'));
+  window.addEventListener('tgd-back', () => {
+    // layout.rs closes the drawer on Esc.
+    if (document.querySelector('.drawer-open')) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    else dioxus.send('back');
+  });
 })();

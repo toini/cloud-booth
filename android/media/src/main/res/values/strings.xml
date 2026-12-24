@@ -2,4 +2,10 @@
 <resources>
     <string name="tgd_sign_in">Sign in</string>
     <string name="tgd_sign_in_needed">Sign in to play your Traktor collection</string>
+    <string name="tgd_not_allowed">This Google account can’t use Cloud Booth</string>
+    <string name="tgd_no_connection">Can’t reach Cloud Booth. Check the connection and try again.</string>
+    <string name="tgd_server_problem">Cloud Booth isn’t answering properly right now. Try again in a moment.</string>
+    <string name="tgd_not_found">This file isn’t in your Google Drive any more</string>
+    <string name="tgd_cannot_play">This track can’t be played. Try again, or play another one.</string>
+    <string name="tgd_something_failed">Something went wrong. Try again.</string>
 </resources>

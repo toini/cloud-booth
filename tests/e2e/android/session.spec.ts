@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { approvePairing, askForCode, drive, expect, expectAudible, google, openPlaylist, play, test as base } from './fixtures';
+import { approvePairing, askForCode, drive, expect, expectAudible, google, openPlaylist, play, row, test as base } from './fixtures';
 
 /** A paired device's session: Google's access token lives an hour, a set is longer. Here it lives 70 s. */
 
@@ -39,6 +39,21 @@ test('when the token runs out, the music goes on and the next track plays with a
 test('a revoked session asks to sign in again', async ({ paired: page }) => {
   await google.revokeAll();
   await sleep(TOKEN_S - 55); // the app has to renew by now
-  await play(page, 'Gamma Echo');
+  await row(page, 'Gamma Echo').locator('.play-button').click(); // the card can come before the player shows the title
+  await expect(page.locator('.login-card')).toBeVisible();
+});
+
+test('a revoked session asks to sign in again, also when another page found it first', async ({ paired: page, device }) => {
+  test.skip(await device.isTv(), 'Spotify is not offered on a TV');
+  await google.revokeAll();
+  await sleep(TOKEN_S - 55);
+  const spotify = page.locator('[data-spotify-nav] a').first();
+  const toggle = page.locator('.sidebar-toggle');
+  if (await toggle.isVisible()) await toggle.click();
+  await spotify.click();
+  // Asks for a token, and stays on the page without one.
+  await page.getByRole('button', { name: 'Accept and connect' }).click();
+  await expect(page.getByText('Signed out of Google')).toBeVisible();
+  await page.locator('.player-bar').getByRole('button', { name: /next/i }).click();
   await expect(page.locator('.login-card')).toBeVisible();
 });
