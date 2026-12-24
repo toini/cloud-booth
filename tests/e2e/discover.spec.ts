@@ -164,6 +164,25 @@ test.describe('Discover', () => {
     await expect(page.locator('[data-current] [data-track-title]')).toHaveText('Hunger');
   });
 
+  test('text being typed into a seed survives a redraw of the page', async ({ page }) => {
+    await open(page, '/discover/H/seeds');
+    await addCarnivor(page);
+    const heardThrough = seedRow(page, 'Carnivor Records').locator('[data-watermark]');
+    await heardThrough.fill('2020-0');
+    // Another field changes, which draws the page again, as saving does. The focus stays where it was.
+    const name = page.locator('[data-manual-name]');
+    await name.evaluate((input: HTMLInputElement) => {
+      input.value = 'Someone';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await expect(page.locator('[data-manual-add]')).toBeEnabled();
+    await expect(heardThrough).toHaveValue('2020-0');
+    await heardThrough.pressSequentially('8');
+    await heardThrough.press('Tab');
+    await expect(heardThrough).toHaveValue('2020-08');
+    await expect(page.locator('[data-bad-watermark]')).toHaveCount(0);
+  });
+
   test('shortlist: liked tracks to decide, buy list with links, copy and bought', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await open(page, '/discover/H/seeds');
