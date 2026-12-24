@@ -45,6 +45,13 @@ fn read_note(seed: &Seed, p: &SeedProgress) -> String {
     }
 }
 
+/// A seed's text fields.
+#[derive(Clone, Copy, PartialEq)]
+enum Field {
+    Url,
+    Watermark,
+}
+
 #[component]
 pub fn SeedsTab(genre: String) -> Element {
     notify::watch_discover();
@@ -56,6 +63,13 @@ pub fn SeedsTab(genre: String) -> Element {
     let mut manual_url = use_signal(String::new);
     let mut manual_error = use_signal(|| None::<String>);
     let mut bad_watermark = use_signal(HashSet::<String>::new);
+    // What is being typed into a seed's field, and which: a redraw writes the fields again, and must not drop it.
+    // Read with `peek`: a key press need not draw the table.
+    let mut draft = use_signal(|| None::<(Field, String, String)>);
+    let shown = move |field: Field, key: &str, saved: Option<&String>| match &*draft.peek() {
+        Some((f, k, text)) if *f == field && k == key => text.clone(),
+        _ => saved.cloned().unwrap_or_default(),
+    };
 
     let seeds = service::seeds_of(&genre);
     let searching = service::searching();
@@ -121,6 +135,7 @@ pub fn SeedsTab(genre: String) -> Element {
                                     let labels = service::watched_labels_of(seed.kind, &seed.name, &seed.genre);
                                     let via = if labels.is_empty() { String::new() } else { format!(" Its releases appear via {}.", labels.join(", ")) };
                                     let (k1, k2, k3, k4, k5, k6, k7, k8) = (key.clone(), key.clone(), key.clone(), key.clone(), key.clone(), key.clone(), key.clone(), key.clone());
+                                    let (k9, k10) = (key.clone(), key.clone());
                                     let force = !p.refs.is_empty();
                                     let release_count = service::release_count(&seed.key);
                                     let bad = bad_watermark.read().contains(&seed.key);
@@ -149,8 +164,12 @@ pub fn SeedsTab(genre: String) -> Element {
                                                         class: "discover-input",
                                                         "data-seed-url": "",
                                                         placeholder: "https://….bandcamp.com",
-                                                        value: seed.bandcamp_url.clone().unwrap_or_default(),
-                                                        onchange: crate::platform::on_ui(move |e: Event<FormData>| service::set_seed_url(&k2, Some(&e.value()))),
+                                                        value: shown(Field::Url, &key, seed.bandcamp_url.as_ref()),
+                                                        oninput: move |e| draft.set(Some((Field::Url, k9.clone(), e.value()))),
+                                                        onchange: crate::platform::on_ui(move |e: Event<FormData>| {
+                                                            draft.set(None);
+                                                            service::set_seed_url(&k2, Some(&e.value()));
+                                                        }),
                                                     }
                                                     if no_url {
                                                         span { class: "discover-warn", "data-no-url": "", "No Bandcamp page yet, so this seed finds nothing. Paste one, or:" }
@@ -170,7 +189,8 @@ pub fn SeedsTab(genre: String) -> Element {
                                                 input {
                                                     class: "discover-input month",
                                                     "data-watermark": "",
-                                                    value: seed.watermark.clone().unwrap_or_default(),
+                                                    value: shown(Field::Watermark, &key, seed.watermark.as_ref()),
+                                                    oninput: move |e| draft.set(Some((Field::Watermark, k10.clone(), e.value()))),
                                                     placeholder: "YYYY-MM-DD",
                                                     title: "Heard everything up to this month or day",
                                                     onchange: crate::platform::on_ui(move |e: Event<FormData>| {
@@ -180,6 +200,7 @@ pub fn SeedsTab(genre: String) -> Element {
                                                             bad_watermark.write().insert(k5.clone());
                                                             return;
                                                         }
+                                                        draft.set(None);
                                                         service::set_watermark(&k5, (!v.is_empty()).then_some(v));
                                                     }),
                                                 }

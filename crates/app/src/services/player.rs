@@ -746,6 +746,7 @@ fn failed(id: &str, title: &str, preview: bool) {
         );
         return;
     }
+    let reason = audio::failure().map_or_else(String::new, |r| format!(" {r}"));
     let failures = with(|s| {
         s.consecutive_failures += 1;
         s.consecutive_failures
@@ -757,13 +758,13 @@ fn failed(id: &str, title: &str, preview: bool) {
         errors::report(
             "Gig preview stopped",
             Some(format!(
-                "{MAX_CONSECUTIVE_FAILURES} tracks in a row failed to play. Last: {title} (fileId {id})."
+                "{MAX_CONSECUTIVE_FAILURES} tracks in a row failed to play. Last: {title} (fileId {id}).{reason}"
             )),
         );
     } else {
         errors::info(
             &format!("Skipped \"{title}\" — it would not play"),
-            Some(format!("fileId {id}.")),
+            Some(format!("fileId {id}.{reason}")),
         );
         advance();
     }
