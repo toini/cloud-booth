@@ -149,8 +149,8 @@ export class Device {
     const thread = dump.split(/^(?=Output thread )/m).find((t) => track.test(t));
     if (!thread) return null;
     const row = track.exec(thread)![0];
-    // … Server FrmCnt FrmRdy F …: the frames the mixer has consumed, in hex.
-    const frames = /\s([0-9A-F]{8})\s+\d+\s+\d+\s+[A-Z]\s/.exec(row);
+    // … Server FrmCnt FrmRdy F …: the frames the mixer has consumed, in hex. F is `f` while the track's buffer first fills.
+    const frames = /\s([0-9A-F]{8})\s+\d+\s+\d+\s+[A-Za-z]\s/.exec(row);
     if (!frames) throw new Error(`cannot read the frame counter from: ${row}`);
     const history = thread.split(/Signal power history.*:\n/)[1] ?? '';
     const power: number[] = [];
