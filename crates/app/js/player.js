@@ -1158,14 +1158,17 @@ function onEngine(ev) {
     if (ev.type === 'context' && waking && dj.running() && !document.hidden) { toEngine(); return; }
     if (backend !== 'engine') return;
     switch (ev.type) {
-        case 'tick':
+        case 'tick': {
             if (ev.fileId !== currentId) return;
             engineTime = ev.position;
-            if (ev.duration) engineDuration = ev.duration;
+            const measured = !!ev.duration && ev.duration !== engineDuration;
+            if (measured) engineDuration = ev.duration;
             announceTime(engineTime, false);
-            reportProgress(false);
+            // The file's own length replaces the collection's at once, as on <audio>'s durationchange.
+            reportProgress(measured);
             if (net === 'buffering') setNet('');
             break;
+        }
         case 'handover': {
             if (ev.from !== currentId) return;
             transitions.push({ from: ev.from, to: ev.to, gapMs: ev.gapMs, primed: true, at: 0, kind: ev.kind, engine: true });
