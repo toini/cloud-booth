@@ -13,7 +13,10 @@ const SERVER_PORT = Number(process.env.SERVER_PORT ?? 5406);
 /** The same request to the server, with the headers as they came (Host too: the server compares Origin with it). */
 const passOn = (req) => request({ host: '127.0.0.1', port: SERVER_PORT, method: req.method, path: req.url, headers: req.headers });
 
-const front = createServer((req, res) => {
+/** Google keeps an idle connection open for minutes. Node closes it after 6 s, and a request sent at that moment is lost. */
+const KEEP_OPEN = { keepAliveTimeout: 240_000 };
+
+const front = createServer(KEEP_OPEN, (req, res) => {
   const saysItsLength = 'content-length' in req.headers || 'transfer-encoding' in req.headers;
   if (['POST', 'PUT', 'PATCH'].includes(req.method) && !saysItsLength) {
     console.error(`411 ${req.method} ${req.url.split('?')[0]}: no Content-Length`);

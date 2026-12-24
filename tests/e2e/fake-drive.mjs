@@ -207,7 +207,10 @@ function media(req, res, id) {
 
 const appData = new Map();
 
-createServer((req, res) => {
+/** Google keeps an idle connection open for minutes. Node closes it after 6 s, and a request sent at that moment is lost. */
+const KEEP_OPEN = { keepAliveTimeout: 240_000 };
+
+createServer(KEEP_OPEN, (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   const path = url.pathname;
   if (path === '/__control/requests') return json(res, 200, requests);
