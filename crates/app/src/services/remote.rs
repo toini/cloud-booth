@@ -247,6 +247,19 @@ pub fn remote_position() -> f64 {
     })
 }
 
+/// Shows the remote player in `state` before it has answered, so that a second press on the button means the opposite.
+/// Its next snapshot decides. Returns the state it was in.
+pub fn assume_state(state: &str) -> Option<String> {
+    let position = remote_position();
+    with(|s| {
+        remote_snapshot_of(s)?;
+        let snapshot = s.room.as_mut()?.snapshot.as_mut()?;
+        snapshot.position = position;
+        s.snapshot_received_at = browser::epoch_ms();
+        Some(std::mem::replace(&mut snapshot.state, state.to_owned()))
+    })
+}
+
 /* ---------- remote.js ---------- */
 
 #[derive(Deserialize)]
