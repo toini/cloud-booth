@@ -198,3 +198,20 @@ test('two tracks with a beatgrid follow each other without a mix', async ({ libr
   expect((await car.output())?.frames ?? 0, 'frames played').toBeGreaterThan(39 * 48_000);
   await expectAudible(car);
 });
+
+test('with a large library, the first start has a playlist to play within its time budget', async ({ car }) => {
+  await drive.largeLibrary();
+  await car.openSignIn(SIGN_IN);
+  const asked = Date.now();
+  await car.openMedia();
+  await car.tap('Playlists');
+  await car.tap('My Sets');
+  await car.tap('Psytech 2024');
+  await car.find('Alpha Drift');
+  const seconds = (Date.now() - asked) / 1000;
+  console.log(`the playlist after ${seconds.toFixed(1)} s`);
+  // The car waits for the file index: 14 s here, listed in parts; page by page it would be 49 s or more. The taps themselves take 13 s.
+  expect(seconds).toBeLessThan(50);
+  await car.tap('Alpha Drift');
+  await expectAudible(car);
+});

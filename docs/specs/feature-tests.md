@@ -44,7 +44,7 @@ How the tests run:
 | Choosing among several `collection.nml` files | `app` | `android/library` | `android/library` | `android/library` | none |
 | Readable errors when Drive or a track fails | `app` | `android/library`, `android/playback` | `android/library`, `android/playback` | `android/library`, `android/playback` | `android/car` |
 | Collection and file index cached and refreshed | `perf`, `app` | `android/library` | `android/library` | `android/library` | none |
-| First start with a large library within its time budget | `perf` | `android/large-library` | `android/large-library` | `android/large-library` | none |
+| First start with a large library within its time budget | `perf` | `android/large-library` | `android/large-library` | `android/large-library` | `android/car` |
 | Playlist table: every entry, unresolved ones marked | `app`, `unresolved-entries`, `duplicate-rows` | `android/smoke` (rows only) | `android/smoke` (rows only) | `android/smoke` (rows only) | – |
 | Columns: Rating, Release, BPM, colour, Comment 2, added | `app`, `rating-release`, `bpm` | `android/library` | `android/library` | `android/library` | – |
 | Column picker, widths and headers | `columns`, `resize`, `header-layout` | `android/library` (picker) | `android/library` (picker) | `android/library` (picker) | – |
@@ -88,8 +88,8 @@ How the tests run:
 | Back goes to the previous page, then leaves the app | – | `android/system` | `android/system` | `android/system`, `android/tv` | none |
 | System font size | – | `android/system` | `android/system` | `android/system` | – |
 | D-pad navigation and focus | – | – | – | `android/tv` | – |
-| Layout on this screen size | `sidebar-layout`, `header-layout`, `device-screenshots`, `screenshots` | none | none | `android/tv` (overscan margin) | none |
-| Calls itself Cloud Booth: header, drawer, sign-in page, page titles | `app-name` | none | none | none | none |
+| Layout on this screen size | `sidebar-layout`, `header-layout`, `device-screenshots`, `screenshots` | `android/layout` | `android/layout` | `android/layout`, `android/tv` (overscan margin) | none |
+| Calls itself Cloud Booth: header, drawer, sign-in page, page titles | `app-name` | `android/layout` | `android/layout` | `android/layout` | `android/car` (error message) |
 
 ## Discover and crates
 
