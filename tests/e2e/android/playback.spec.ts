@@ -181,6 +181,22 @@ test('a preview set mixes two tracks with a beatgrid on the beat, and the second
   await expectMix(device, 'Mix One', 'Mix Two', 7.6);
 });
 
+test('a preview set mixes out of a track brought back after a restart', async ({ app, device }) => {
+  await openPlaylist(app, 'Beat Mix');
+  await play(app, 'Mix One');
+  await expectAudible(device);
+  await app.locator('.player-toggle').click();
+  await expect(app.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play');
+  await device.detach();
+  await device.shell(`am force-stop ${APP}`);
+  const page = await device.launch();
+  await expect(page.locator('.player-title')).toContainText('Mix One');
+  await openPlaylist(page, 'Beat Mix');
+  await page.locator('[data-preview-set]').click();
+  await expect.poll(() => device.shell('logcat -d -s EnginePlayer'), { timeout: 30_000 }).toMatch(/queued \d+: BEAT_MATCHED(?![\s\S]*queued)/);
+  await expectAudible(device);
+});
+
 test('with Continuous on, the same two tracks follow each other without a mix', async ({ app, device }) => {
   await openPlaylist(app, 'Beat Mix');
   await play(app, 'Mix One');
