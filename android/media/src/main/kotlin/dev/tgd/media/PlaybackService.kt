@@ -20,6 +20,10 @@ import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import dev.tgd.ffi.MediaLibrary
+import dev.tgd.ffi.MediaTrack
+import dev.tgd.ffi.SpokenAnswer
+import dev.tgd.ffi.SpokenSearch
 import java.util.concurrent.Executors
 
 /**
@@ -56,6 +60,7 @@ class PlaybackService : MediaLibraryService() {
                 val library = repo.library ?: return
                 val track = library.sets.firstOrNull { it.fileId == fileId }
                     ?: BrowseTree.allPlayable(library).firstOrNull { it.fileId == fileId }
+                    ?: repo.foundTrack(fileId)
                     ?: return
                 io.execute { repo.recent.add(track) }
             }
@@ -201,7 +206,7 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<LibraryResult<MediaItem>> = io.submit<LibraryResult<MediaItem>> {
             try {
                 if (mediaId == BrowseTree.ROOT) return@submit LibraryResult.ofItem(BrowseTree.root(), null)
-                val item = BrowseTree.item(mediaId, repo.loadLibrary(), repo.recent.all())
+                val item = BrowseTree.item(mediaId, repo.loadLibrary(), repo.recent.all(), repo::foundTrack)
                     ?: return@submit LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
                 LibraryResult.ofItem(item, null)
             } catch (e: Exception) {
@@ -216,8 +221,7 @@ class PlaybackService : MediaLibraryService() {
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<Void>> = io.submit<LibraryResult<Void>> {
             try {
-                repo.loadLibrary()
-                session.notifySearchResultChanged(browser, query, repo.search(query).size, params)
+                session.notifySearchResultChanged(browser, query, search(query).size, params)
                 LibraryResult.ofVoid()
             } catch (e: Exception) {
                 failure(e)
@@ -233,12 +237,27 @@ class PlaybackService : MediaLibraryService() {
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = io.submit<LibraryResult<ImmutableList<MediaItem>>> {
             try {
-                repo.loadLibrary()
-                val results = repo.search(query).map { BrowseTree.playable("track|${it.fileId}", it) }
-                LibraryResult.ofItemList(page(results, page, pageSize), params)
+                LibraryResult.ofItemList(page(search(query), page, pageSize), params)
             } catch (e: Exception) {
                 failure(e)
             }
+        }
+
+        private fun search(query: String): List<MediaItem> =
+            BrowseTree.found(repo.timedSearch({ it.tracks.size + it.playlists.size }) { it.find(query, BrowseTree.MOST_FOUND) })
+
+        /**
+         * What a voice request plays. "Play some music" plays the last tracks again, or the recorded sets. Nothing found
+         * is a failure: Media3 then leaves alone what is playing, where an empty queue would stop it.
+         */
+        private fun spoken(request: SpokenSearch, library: MediaLibrary, recent: List<MediaTrack>): List<MediaItem> {
+            val answer = repo.timedSearch({ (it as? SpokenAnswer.Tracks)?.tracks?.size ?: 1 }) { it.spoken(request, BrowseTree.MOST_FOUND) }
+            val items = when (answer) {
+                is SpokenAnswer.Anything -> recent.ifEmpty { library.sets }.map { BrowseTree.playable("track|${it.fileId}", it) }
+                is SpokenAnswer.Playlist -> BrowseTree.children("playlist|${answer.uuid}", library, recent).orEmpty()
+                is SpokenAnswer.Tracks -> answer.tracks.map { BrowseTree.playable("track|${it.fileId}", it) }
+            }
+            return items.ifEmpty { throw NoSuchElementException("nothing found") }
         }
 
         /** Controllers send bare media ids (or a voice search); give each its playable form. */
@@ -254,9 +273,9 @@ class PlaybackService : MediaLibraryService() {
                 mediaItems.flatMap { item ->
                     val query = item.requestMetadata.searchQuery
                     when {
-                        query != null -> repo.search(query).map { BrowseTree.playable("track|${it.fileId}", it) }
+                        query != null -> spoken(SpokenRequest.of(query, item.requestMetadata.extras), library, recent)
                         item.mediaId.startsWith(BrowseTree.FILE_PREFIX) -> listOfNotNull(BrowseTree.fileItem(item))
-                        else -> listOfNotNull(BrowseTree.item(item.mediaId, library, recent)?.takeIf { it.localConfiguration != null })
+                        else -> listOfNotNull(BrowseTree.item(item.mediaId, library, recent, repo::foundTrack)?.takeIf { it.localConfiguration != null })
                     }
                 }.toMutableList()
             }
@@ -290,7 +309,7 @@ class PlaybackService : MediaLibraryService() {
                 )
             }
             return io.submit<MediaItemsWithStartPosition> {
-                val (items, start) = BrowseTree.queue(single.mediaId, repo.loadLibrary(), repo.recent.all())
+                val (items, start) = BrowseTree.queue(single.mediaId, repo.loadLibrary(), repo.recent.all(), repo::foundTrack)
                     ?: (emptyList<MediaItem>() to 0)
                 MediaItemsWithStartPosition(items, start, startPositionMs)
             }

@@ -3,6 +3,9 @@ package dev.tgd.media
 import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.session.MediaConstants
+import dev.tgd.ffi.Found
+import dev.tgd.ffi.FoundPlaylist
 import dev.tgd.ffi.MediaLibrary
 import dev.tgd.ffi.MediaEntryKind
 import dev.tgd.ffi.MediaPlaylist
@@ -19,7 +22,7 @@ import dev.tgd.ffi.MediaTrack
  * └── Recent        the last tracks played                     track|<fileId>
  * ```
  *
- * Search results are `track|<fileId>`. Playing an entry queues the rest of its playlist after it.
+ * Search results are `track|<fileId>` and `playlist|<uuid>` ([found]). Playing an entry queues the rest of its playlist after it.
  *
  * The phone/tablet/TV app's own pages queue Drive files directly as `file|<fileId>`, with the title and artist
  * in the item's metadata ([fileItem]); those are not part of the tree.
@@ -52,6 +55,33 @@ object BrowseTree {
         folder(RECENT, "Recent", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
     )
 
+    /** How many tracks a search shows, and a voice request queues. */
+    const val MOST_FOUND = 100u
+    private const val FIRST_PLAYLISTS = 4
+    private const val MORE_PLAYLISTS = 20
+
+    /**
+     * Search results under headings, in the search box's order: a few playlists found by name, the tracks, then the
+     * other playlists (more by name, and those that hold these tracks).
+     */
+    fun found(found: Found): List<MediaItem> {
+        val (byName, holding) = found.playlists.partition { it.byName }
+        val more = (byName.drop(FIRST_PLAYLISTS) + holding).take(MORE_PLAYLISTS)
+        return byName.take(FIRST_PLAYLISTS).map { under("Playlists", foundPlaylist(it)) } +
+            found.tracks.map { under("Tracks", playable("track|${it.fileId}", it)) } +
+            more.map { under("More playlists", foundPlaylist(it)) }
+    }
+
+    private fun foundPlaylist(p: FoundPlaylist): MediaItem =
+        folder("playlist|${p.uuid}", p.name, MediaMetadata.MEDIA_TYPE_PLAYLIST, count(p.playable.toInt(), "track"))
+
+    /** The car shows items with the same heading as one group. */
+    private fun under(heading: String, item: MediaItem): MediaItem {
+        val extras = Bundle(item.mediaMetadata.extras ?: Bundle.EMPTY)
+        extras.putString(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE, heading)
+        return item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
+    }
+
     fun children(parentId: String, library: MediaLibrary, recent: List<MediaTrack>): List<MediaItem>? {
         val parts = parentId.split('|')
         return when (parts[0]) {
@@ -68,7 +98,7 @@ object BrowseTree {
         }
     }
 
-    fun item(mediaId: String, library: MediaLibrary, recent: List<MediaTrack>): MediaItem? {
+    fun item(mediaId: String, library: MediaLibrary, recent: List<MediaTrack>, found: (String) -> MediaTrack?): MediaItem? {
         if (mediaId == ROOT) return root()
         categories().firstOrNull { it.mediaId == mediaId }?.let { return it }
         val parts = mediaId.split('|')
@@ -77,15 +107,21 @@ object BrowseTree {
                 library.folders.getOrNull(i)?.let { folder(mediaId, it.name, MediaMetadata.MEDIA_TYPE_FOLDER_PLAYLISTS) }
             }
             "playlist" -> parts.getOrNull(1)?.let { playlist(library, it) }?.let(::playlistItem)
-            else -> queue(mediaId, library, recent)?.let { (items, start) -> items[start] }
+            else -> queue(mediaId, library, recent, found)?.let { (items, start) -> items[start] }
         }
     }
 
     /**
      * What playing [mediaId] queues, and where in it to start: an entry queues its playlist from that
      * entry on; a set or a single track queues itself. `null` for an id that names nothing playable.
+     * [found] looks up a track no playlist holds.
      */
-    fun queue(mediaId: String, library: MediaLibrary, recent: List<MediaTrack>): Pair<List<MediaItem>, Int>? {
+    fun queue(
+        mediaId: String,
+        library: MediaLibrary,
+        recent: List<MediaTrack>,
+        found: (String) -> MediaTrack?,
+    ): Pair<List<MediaItem>, Int>? {
         val parts = mediaId.split('|')
         return when (parts[0]) {
             "entry" -> {
@@ -100,6 +136,7 @@ object BrowseTree {
                 val track = library.sets.firstOrNull { it.fileId == fileId }
                     ?: recent.firstOrNull { it.fileId == fileId }
                     ?: allPlayable(library).firstOrNull { it.fileId == fileId }
+                    ?: found(fileId)
                     ?: return null
                 listOf(playable(mediaId, track)) to 0
             }
