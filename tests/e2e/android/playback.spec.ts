@@ -160,6 +160,22 @@ test('jumping an hour ahead in a two-hour MP3 does not download what it skips', 
   expect(await drive.bytesOf('drive-z11-3')).toBeLessThan(10_000_000);
 });
 
+test('the waveform shows Traktor\'s cues and loops, and what a preview plays', async ({ app }) => {
+  // Drawn in Rust (waveform_native.rs), so the shapes are known by their colours.
+  const drawn = (fill: string) => app.locator(`.waveform-canvas rect[fill="${fill}"]`);
+  await openPlaylist(app, 'Gig Prep');
+  await play(app, 'Gig One');
+  await expect(drawn('rgba(76,175,80,0.3)'), 'loops').toHaveCount(2);
+  await expect(drawn('#4caf50'), 'cues').toHaveCount(1);
+  await expect(drawn('#ffb300'), 'load cues').toHaveCount(1);
+  await expect(drawn('rgba(255,255,255,0.08)'), 'the preview range').toHaveCount(0);
+
+  await app.locator('[data-preview-set]').click();
+  await row(app, 'Gas Chamber').locator('.play-button').click();
+  await expect(app.locator('[data-preview-range]')).toHaveAttribute('data-start', '120');
+  await expect(drawn('rgba(255,255,255,0.08)'), 'the preview range').toHaveCount(1);
+});
+
 test('with Continuous on, the next track follows without a break in the sound', async ({ app, device }) => {
   await openPlaylist(app, 'Gig Prep');
   await play(app, 'Gig Four');
@@ -179,6 +195,22 @@ test('a preview set mixes two tracks with a beatgrid on the beat, and the second
   await openPlaylist(app, 'Beat Mix');
   await app.locator('[data-preview-set]').click();
   await expectMix(device, 'Mix One', 'Mix Two', 7.6);
+});
+
+test('a preview set mixes out of a track brought back after a restart', async ({ app, device }) => {
+  await openPlaylist(app, 'Beat Mix');
+  await play(app, 'Mix One');
+  await expectAudible(device);
+  await app.locator('.player-toggle').click();
+  await expect(app.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play');
+  await device.detach();
+  await device.shell(`am force-stop ${APP}`);
+  const page = await device.launch();
+  await expect(page.locator('.player-title')).toContainText('Mix One');
+  await openPlaylist(page, 'Beat Mix');
+  await page.locator('[data-preview-set]').click();
+  await expect.poll(() => device.shell('logcat -d -s EnginePlayer'), { timeout: 30_000 }).toMatch(/queued \d+: BEAT_MATCHED(?![\s\S]*queued)/);
+  await expectAudible(device);
 });
 
 test('with Continuous on, the same two tracks follow each other without a mix', async ({ app, device }) => {
@@ -214,4 +246,21 @@ test('a track that cannot play says so in a plain sentence', async ({ app }) => 
   const detail = app.locator('.error-detail', { hasText: 'fileId' });
   await expect(detail).toContainText('This track can’t be played');
   await expect(detail).not.toContainText(/Exception|ERROR_CODE|detail=|dev\.tgd/);
+});
+
+test('without a connection, a track says that the connection is missing', async ({ app, device }) => {
+  test.skip(await device.isTv(), 'The TV emulator is on Ethernet, which airplane mode leaves on');
+  await openPlaylist(app, 'Psytech 2024');
+  try {
+    await device.shell('cmd connectivity airplane-mode enable');
+    await expect.poll(() => device.online(), 'the network is gone').toBe(false);
+    await row(app, 'Gamma Echo').locator('.play-button').click();
+    const banner = app.locator('.error-banner', { hasText: 'Playback failed' });
+    await expect(banner).toBeVisible({ timeout: 40_000 });
+    await banner.getByRole('button', { name: /show details/i }).click();
+    await expect(app.locator('.error-detail', { hasText: 'fileId' })).toContainText('Can’t reach Cloud Booth');
+  } finally {
+    await device.shell('cmd connectivity airplane-mode disable');
+  }
+  await expect.poll(() => device.online(), { timeout: 30_000 }).toBe(true);
 });

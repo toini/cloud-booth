@@ -115,3 +115,39 @@ test('a Drive that fails gives a readable error, not an empty page', async ({ de
   await drive.fail(0);
   await restart(device);
 });
+
+test('another collection file can be chosen, and stays chosen after a restart', async ({ app, device }) => {
+  const select = (page: Page) => page.locator('#collection-select');
+  await expect(select(app).locator('option')).toHaveCount(4);
+  await expect(select(app)).toHaveValue('nml-v441');
+  expect(await drive.bytesOf('nml-v40')).toBe(0);
+  await select(app).selectOption('nml-v40');
+  await expect.poll(() => drive.bytesOf('nml-v40')).toBeGreaterThan(0);
+  await openPlaylist(app, 'Psytech 2024');
+
+  const page = await restart(device);
+  await expect(select(page)).toHaveValue('nml-v40');
+});
+
+test('an unchanged collection is not downloaded again, and a changed one is', async ({ app, device }) => {
+  await openPlaylist(app, 'Psytech 2024');
+  await new Promise((r) => setTimeout(r, 5000)); // the app keeps its copy two seconds after it read the file
+  const once = await drive.bytesOf('nml-v441');
+  expect(once).toBeGreaterThan(0);
+  await openPlaylist(await restart(device), 'Psytech 2024');
+  expect(await drive.bytesOf('nml-v441')).toBe(once);
+
+  await drive.editCollection();
+  await openPlaylist(await restart(device), 'Psytech 2024 (edited)');
+  expect(await drive.bytesOf('nml-v441')).toBeGreaterThan(once);
+});
+
+test('the columns show what Traktor knows of a track', async ({ app }) => {
+  await openPlaylist(app, 'Psytech 2024');
+  const cells = (cell: string) => app.locator(`#playlist-table tbody tr ${cell}`);
+  expect(await cells('td.col-bpm').allTextContents()).toEqual(['128', '127.5', '142', '']);
+  await expect(cells('.rating-stars').first()).toHaveAttribute('aria-label', '5 of 5 stars');
+  await app.getByRole('button', { name: 'Columns' }).click();
+  await app.getByRole('group', { name: 'Visible columns' }).getByRole('checkbox', { name: 'Release', exact: true }).check();
+  expect((await cells('.cell-release').allTextContents()).slice(0, 2)).toEqual(['Fixture Album', 'Another Release']);
+});

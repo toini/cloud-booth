@@ -92,10 +92,10 @@ export class Car extends Device {
   }
 
   /**
-   * Presses a button of the car's player by its id, also while music plays: the view tree has no texts, but unlike the
+   * Presses the middle of a control of the car's player by its id, also while music plays: the view tree has no texts, but unlike the
    * UI dump it does not wait for a still screen.
    */
-  async press(id: 'play_pause_stop' | 'skip_next' | 'skip_prev'): Promise<void> {
+  async press(id: 'play_pause_stop' | 'skip_next' | 'skip_prev' | 'playback_seek_bar'): Promise<void> {
     let at: [number, number] | undefined;
     await expect.poll(async () => (at = buttonIn(await this.shell('dumpsys activity com.android.car.media'), id)),
       { message: `the "${id}" button in the car's player` }).toBeTruthy();
