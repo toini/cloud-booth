@@ -13,10 +13,13 @@ class EnginePlaybackStateTest {
         loaded: Boolean = false,
     ) = playbackState(empty, prepared, failed, ended, loaded)
 
-    /** The car's first call on a fresh install; it crashed the service, so the car had no Sign in button. */
+    /**
+     * The car's first call on a fresh install. As BUFFERING it crashed the service, so the car had no Sign in button; as ENDED
+     * the car drew an empty player bar.
+     */
     @Test
-    fun preparingAnEmptyQueueIsEndedAndNotLoading() {
-        assertEquals(Player.STATE_ENDED, state(empty = true))
+    fun preparingAnEmptyQueueIsIdle() {
+        assertEquals(Player.STATE_IDLE, state(empty = true))
     }
 
     @Test

@@ -77,6 +77,7 @@ How the tests run:
 | Prefetch: plays on through a network drop | `prefetch`, `dj-engine` | `android/library` | `android/library` | none | `android/car` |
 | The last track comes back after a restart | `remember` | `android/library`, `android/playback` | `android/library`, `android/playback` | `android/library`, `android/playback` | – |
 | The player bar stays while browsing | `player` | `android/library` | `android/library` | `android/library` | – |
+| No empty player bar when the car starts, before anything plays | – | – | – | – | `android/car` |
 
 ## The device's own
 
