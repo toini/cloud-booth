@@ -40,18 +40,14 @@ pub struct PlanItem {
     pub url: Option<String>,
     pub start: Option<f64>,
     /// The gig preview's end.
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub end: Option<f64>,
     pub stream: bool,
-    /// The tempo and the beatgrid's start in ms, for the web's DJ engine to mix by.
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    /// The tempo and the beatgrid's start in ms, for the DJ engine to mix by.
     pub bpm: Option<f64>,
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub grid_ms: Option<f64>,
     /// The player moves on to this file by itself (continuous play or gig preview), so the output queues it.
     pub auto: bool,
     /// Beat-match or crossfade into it (gig preview) rather than follow gaplessly.
-    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub mix: bool,
     /// For the system's media controls.
     pub title: String,
@@ -280,7 +276,7 @@ mod native {
         handler: Option<Handler>,
         /// The file the app asked for, as `player.js`'s `currentId`.
         current: Option<String>,
-        /// The preview's end bound, in seconds.
+        /// The preview's end bound, in seconds; the service stops there by itself.
         end_at: Option<f64>,
         next: Option<Queued>,
         /// The file the service moved on from by itself, still in its queue: Previous goes back to it.
@@ -288,12 +284,12 @@ mod native {
         /// The state last reported, so each change is reported once.
         reported: String,
         last_whole_second: i64,
-        /// A seek to apply once the planned next file starts (gig preview's load cue).
-        next_start: Option<f64>,
         polling: bool,
         /// The service has been on `current`: if it is elsewhere now, it moved by itself. Until then it may still be on
         /// the track before, which says nothing.
         reached: bool,
+        /// `current` was taken over from the service, and player.rs has not called `play` for it yet.
+        adopted: bool,
     }
 
     thread_local! {
@@ -340,7 +336,7 @@ mod native {
     #[cfg(target_os = "android")]
     mod service {
         pub use crate::android::bridge::{
-            QueueItem, pause, play_files, player_state, resume, seek, set_next, stop,
+            QueueItem, pause, play_files, player_state, resume, seek, set_end, set_next, stop,
         };
     }
 
@@ -368,6 +364,11 @@ mod native {
             pub title: String,
             pub artist: String,
             pub waits: bool,
+            pub start_ms: Option<i64>,
+            pub end_ms: Option<i64>,
+            pub bpm: Option<f64>,
+            pub grid_ms: Option<f64>,
+            pub mix: bool,
         }
         pub fn player_state() -> PlayerState {
             PlayerState {
@@ -378,6 +379,7 @@ mod native {
         }
         pub fn play_files(_: &[QueueItem], _: usize, _: i64, _: bool) {}
         pub fn set_next(_: &[QueueItem]) {}
+        pub fn set_end(_: &str, _: Option<i64>) {}
         pub fn pause() {}
         pub fn resume() {}
         pub fn stop() {}
@@ -403,6 +405,11 @@ mod native {
         (seconds.max(0.0) * 1000.0).round() as i64
     }
 
+    /// A track the service moved on to is past its start already, give or take the rounding: no seek is needed.
+    fn starts_there(position_ms: i64, start: f64) -> bool {
+        position_ms + 500 >= millis(start)
+    }
+
     /// The server's route for a store preview, which the service resolves itself; a Drive file needs only its id.
     fn preview_of(url: &str) -> Option<String> {
         url.starts_with(PREVIEW_PATH).then(|| url.to_owned())
@@ -413,14 +420,23 @@ mod native {
         use crate::services::player;
         let file = player::current_file().filter(|f| f.drive_file_id == file_id);
         let track = file.as_ref().and_then(|f| f.track.clone());
+        let (bpm, grid_ms) = player::grid_of(track.as_ref());
         service::QueueItem {
             id: file_id.to_owned(),
             preview: preview_of(url),
             title: player::current_title()
                 .or_else(|| track.as_ref().and_then(|t| t.title.clone()))
                 .unwrap_or_else(|| "Cloud Booth".to_owned()),
-            artist: track.and_then(|t| t.artist).unwrap_or_default(),
+            artist: track
+                .and_then(|t| t.artist)
+                .or_else(player::current_artist)
+                .unwrap_or_default(),
             waits: false,
+            start_ms: None,
+            end_ms: with(|o| o.end_at).map(millis),
+            bpm,
+            grid_ms,
+            mix: false,
         }
     }
 
@@ -428,7 +444,7 @@ mod native {
     fn poll() {
         let state = service::player_state();
         let file = file_of(&state.media_id).map(str::to_owned);
-        let (current, reached, next, previous, end_at) = with(|o| {
+        let (current, reached, next, previous) = with(|o| {
             (
                 o.current.clone(),
                 o.reached,
@@ -437,7 +453,6 @@ mod native {
                     .filter(|n| Some(&n.after) == o.current.as_ref())
                     .map(|n| (n.item.id.clone(), n.item.waits)),
                 o.previous.clone(),
-                o.end_at,
             )
         });
         let Some(current) = current else {
@@ -453,17 +468,15 @@ mod native {
             let moved = if file.is_some() && file == previous {
                 with(|o| {
                     o.next = None;
-                    o.next_start = None;
                     o.previous = None;
                 });
-                Some(("skippedBack", None))
+                Some("skippedBack")
             } else if let Some(next) = next.filter(|(id, _)| Some(id) == file.as_ref()) {
-                let start = with(|o| {
+                with(|o| {
                     o.next = None;
                     o.previous = Some(current.clone());
-                    o.next_start.take()
                 });
-                Some((if next.1 { "skipped" } else { "ended" }, start))
+                Some(if next.1 { "skipped" } else { "ended" })
             } else if file.is_some() {
                 // To a track queued before this page started: it shows what the service says.
                 with(|o| o.current.clone_from(&file));
@@ -472,18 +485,16 @@ mod native {
             } else {
                 None
             };
-            if let Some((event, start)) = moved {
+            if let Some(event) = moved {
                 report(event);
                 // player.rs advanced to the same file: `play` found it already playing. Else adopt it.
                 if with(|o| o.current.as_deref() != file.as_deref()) {
                     with(|o| {
                         o.current.clone_from(&file);
                         o.reached = true;
+                        o.adopted = true;
                     });
                     report("loading");
-                }
-                if let Some(start) = start.filter(|s| *s > 0.0) {
-                    service::seek(millis(start));
                 }
             }
             return;
@@ -496,15 +507,6 @@ mod native {
         let whole = time.floor() as i64;
         if with(|o| std::mem::replace(&mut o.last_whole_second, whole)) != whole {
             raise(Event::Progress(time, duration));
-        }
-
-        if let Some(end) = end_at
-            && state.playing
-            && time >= end
-        {
-            with(|o| o.end_at = None);
-            report("previewEnd");
-            return;
         }
 
         let now = if !state.error.is_empty() {
@@ -556,6 +558,9 @@ mod native {
         let state = service::player_state();
         let playing_file = file_of(&state.media_id).map(str::to_owned);
         let same = with(|o| o.current.as_deref() == Some(file_id));
+        // player.rs following the service to a track it moved on to by itself, not a second press on the same row:
+        // the track plays on from where it is.
+        let followed = with(|o| std::mem::take(&mut o.adopted)) && same;
         if !same {
             with(|o| {
                 o.current = Some(file_id.to_owned());
@@ -568,9 +573,10 @@ mod native {
             if playing_file.as_deref() == Some(file_id) {
                 // Already there: the service moved on to it by itself.
                 with(|o| o.reached = true);
-                if let Some(start) = start.filter(|s| *s > 0.0) {
+                if let Some(start) = start.filter(|s| !starts_there(state.position_ms, *s)) {
                     service::seek(millis(start));
                 }
+                service::set_end(file_id, stop.map(millis));
                 service::resume();
                 send_next();
             } else {
@@ -581,9 +587,12 @@ mod native {
         }
         if rebound {
             with(|o| o.end_at = stop);
-            if let Some(start) = start {
+            if let Some(start) = start
+                && !(followed && starts_there(state.position_ms, start))
+            {
                 service::seek(millis(start));
             }
+            service::set_end(file_id, stop.map(millis));
         }
         if state.idle || playing_file.as_deref() != Some(file_id) {
             let at = start.unwrap_or_else(|| seconds(state.position_ms));
@@ -659,7 +668,6 @@ mod native {
             o.end_at = None;
             o.next = None;
             o.previous = None;
-            o.next_start = None;
         });
         service::stop();
         report("idle");
@@ -678,7 +686,13 @@ mod native {
     }
 
     pub fn set_bounds(stop: Option<f64>) {
-        with(|o| o.end_at = stop);
+        let current = with(|o| {
+            o.end_at = stop;
+            o.current.clone()
+        });
+        if let Some(id) = current {
+            service::set_end(&id, stop.map(millis));
+        }
     }
 
     /// The Media3 service plays through the DJ engine, but takes no tempo or EQ from the app yet.
@@ -698,7 +712,6 @@ mod native {
             let preview = n.url.as_deref().and_then(preview_of);
             (!n.stream || preview.is_some()).then_some((preview, n))
         });
-        let start = next.as_ref().and_then(|(_, n)| n.start);
         let next = next.map(|(preview, n)| Queued {
             after: current.id.clone(),
             item: service::QueueItem {
@@ -707,13 +720,27 @@ mod native {
                 title: n.title.clone(),
                 artist: n.artist.clone(),
                 waits: !n.auto,
+                start_ms: n.start.map(millis),
+                end_ms: n.end.map(millis),
+                bpm: n.bpm,
+                grid_ms: n.grid_ms,
+                mix: n.mix,
             },
         });
-        let key = |q: &Queued| (q.after.clone(), q.item.id.clone(), q.item.waits);
+        let key = |q: &Queued| {
+            let i = &q.item;
+            (
+                q.after.clone(),
+                i.id.clone(),
+                i.waits,
+                i.start_ms,
+                i.end_ms,
+                i.mix,
+            )
+        };
         let playing = with(|o| {
             let changed = o.next.as_ref().map(key) != next.as_ref().map(key);
             o.next = next;
-            o.next_start = start;
             changed && o.current.as_deref() == Some(current.id.as_str())
         });
         // Else `play` sends it, once the file it follows starts.
@@ -751,6 +778,8 @@ mod native {
         fn seconds_and_millis() {
             assert_eq!(millis(1.2345), 1235);
             assert_eq!(millis(-3.0), 0);
+            assert!(starts_there(7618, 7.619));
+            assert!(!starts_there(0, 7.619));
             assert!((seconds(1500) - 1.5).abs() < f64::EPSILON);
         }
     }

@@ -69,3 +69,15 @@ for (const engine of ['off', 'on']) {
     await expect(page.locator('.error-banner')).toHaveCount(0);
   });
 }
+
+test('the track of the last visit shows with its artist before any playlist is open', async ({ page }) => {
+  await mockDrive(page);
+  await seedToken(page);
+  await captureSession(page);
+  await page.addInitScript(() => localStorage.setItem('playback:v1', JSON.stringify({
+    v: 1, fileId: 'drive-beta', title: 'Beta Pulse', artist: 'Remembered Artist', isWav: true, duration: 2, position: 1, savedAt: Date.now(),
+  })));
+  await page.goto('/music');
+  await expect(page.locator('.player-title')).toContainText('Beta Pulse');
+  await expect.poll(() => session(page)).toMatchObject({ title: 'Beta Pulse', artist: 'Remembered Artist', state: 'paused' });
+});

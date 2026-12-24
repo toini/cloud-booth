@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.os.Bundle
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.LibraryResult
@@ -48,7 +49,7 @@ class PlaybackService : MediaLibraryService() {
         super.onCreate()
         repo = TgdRepository.get(this)
         // The Rust DJ engine plays (ADR 20261220-83 §5); it reads the same cast-relay URLs ExoPlayer did.
-        val player = EnginePlayer(this) { fileId, fresh -> repo.streamUrl(fileId, fresh) }
+        val player = EnginePlayer(this, { fileId, fresh -> repo.streamUrl(fileId, fresh) }, ::playbackError)
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val fileId = mediaItem?.let(BrowseTree::fileIdOf) ?: return
@@ -104,20 +105,32 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /** The error that makes the car show a "Sign in" button that opens [ACTION_SIGN_IN]. */
-    private fun <V : Any> signInRequired(): LibraryResult<V> {
-        val extras = Bundle()
+    private fun <V : Any> signInRequired(): LibraryResult<V> = LibraryResult.ofError<V>(
+        SessionError(SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED, getString(R.string.tgd_sign_in_needed), signInExtras()),
+    )
+
+    private fun signInExtras() = Bundle().apply {
         signInIntent()?.let {
-            extras.putParcelable(MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_ACTION_INTENT_COMPAT, it)
-            extras.putString(MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_ACTION_LABEL_COMPAT, getString(R.string.tgd_sign_in))
+            putParcelable(MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_ACTION_INTENT_COMPAT, it)
+            putString(MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_ACTION_LABEL_COMPAT, getString(R.string.tgd_sign_in))
         }
-        return LibraryResult.ofError<V>(
-            SessionError(SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED, getString(R.string.tgd_sign_in_needed), extras),
+    }
+
+    /**
+     * A track that failed, as the player shows it. The engine asks for stream addresses through Rust, which keeps only the text of a
+     * [SignedOutException], so the credentials say whether the sign-in is gone.
+     */
+    private fun playbackError(e: Throwable): PlaybackException {
+        val text = Failures.readable(this, "playing a track", e)
+        if (repo.credentials.isSignedIn) return PlaybackException(text, e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+        return PlaybackException(
+            getString(R.string.tgd_sign_in_needed), e, PlaybackException.ERROR_CODE_AUTHENTICATION_EXPIRED, signInExtras(),
         )
     }
 
     private fun <V : Any> failure(e: Throwable): LibraryResult<V> = when (e) {
         is SignedOutException -> signInRequired<V>()
-        else -> LibraryResult.ofError<V>(SessionError(SessionError.ERROR_IO, e.message ?: "error"))
+        else -> LibraryResult.ofError<V>(SessionError(SessionError.ERROR_IO, Failures.readable(this, "browsing", e)))
     }
 
     private fun <T> page(items: List<T>, page: Int, pageSize: Int): List<T> {
@@ -346,8 +359,7 @@ class PlaybackService : MediaLibraryService() {
         } catch (e: SignedOutException) {
             reply.fail("Not signed in.")
         } catch (e: Exception) {
-            // The message names the failure, never a token.
-            reply.fail("${e.javaClass.simpleName}: ${e.message ?: ""}")
+            reply.fail(Failures.readable(this, action, e))
         }
         return reply
     }

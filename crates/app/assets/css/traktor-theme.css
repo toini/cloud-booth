@@ -714,5 +714,6 @@ h1, h2, h3, h4, h5, h6 {
     /* The player is a scrolling pane here: the panel opens inside it. */
     .mixer { width: 100%; text-align: center; }
     .mixer-panel { position: static; width: 100%; margin-top: 0.6rem; box-shadow: none; text-align: left; }
+    .player-signin { flex-wrap: wrap; justify-content: center; text-align: center; white-space: normal; }
     .content { padding-bottom: 1.5rem; }
 }

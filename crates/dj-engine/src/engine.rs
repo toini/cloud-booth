@@ -107,6 +107,7 @@ pub struct Engine {
 impl Engine {
     #[must_use]
     pub fn new(out_rate: u32, opts: TransitionOptions) -> Self {
+        crate::resample::kernel(); // now, not in the first render
         Self {
             out_rate,
             opts,

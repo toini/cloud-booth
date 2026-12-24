@@ -16,6 +16,7 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import dev.tgd.media.Failures
 import dev.tgd.media.PlaybackService
 import dev.tgd.media.TgdRepository
 import java.util.concurrent.Executors
@@ -137,7 +138,8 @@ class SignInActivity : Activity() {
                 }
                 poll(interval)
             } catch (e: Exception) {
-                runOnUiThread { status.text = "Could not get a code: ${e.javaClass.simpleName} ${e.message ?: ""}" }
+                val why = Failures.readable(this, "getting a code", e)
+                runOnUiThread { status.text = why }
             }
         }
     }
@@ -219,8 +221,7 @@ class SignInActivity : Activity() {
                 PlaybackService.signInChanged()
                 "Signed in: ${library.sets.size} sets, ${library.playableTrackCount} playable tracks."
             } catch (e: Exception) {
-                // The message names the failure, never the token.
-                "Sign-in failed: ${e.javaClass.simpleName} ${e.message ?: ""}"
+                Failures.readable(this, "signing in", e)
             }
             runOnUiThread {
                 status.text = message

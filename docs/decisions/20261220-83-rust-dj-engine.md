@@ -281,3 +281,39 @@ the very start of a file.
 - **Only where the engine plays.** With the engine off, on Cast, or when another device plays, the button is not there. `<audio>` standing
   in for the engine on a hidden page keeps the tempo and key lock, but has no EQ.
 - **Android has no controls yet.** The engine there has the same calls; the app does not reach them.
+
+## Amendment 2026-12-23: sample-rate conversion by a windowed sinc
+
+`resample` was a 4-point cubic Hermite curve. Measured with pure tones from a 44.1 kHz file on a 48 kHz output, it lost 1.7 dB at 15 kHz
+and added false tones only 14 dB below the music there (26 dB at 10 kHz). It is now a sinc under a Kaiser window, 24 zero crossings on each
+side: level within 0.1 dB up to 18 kHz, and false tones more than 90 dB down. Chromium's own conversion of the same file is at 74 dB, with
+0.7 dB lost at 18 kHz.
+
+- **Same rate in and out is still bit-exact.** When the output rate is lower, or varispeed plays faster, the kernel widens with the step,
+  so what does not fit is filtered out instead of folding back.
+- **A track's edges are mirrored, not padded with silence.** Interpolating towards silence made one low frame where two tracks meet, a
+  tick in a continuous mix split into tracks.
+- **Cost:** about half as much CPU again: 0.3% of one core on an M-series Mac for a whole mix, 0.6% in a beat-matched fade with key lock on
+  both decks (`examples/bench.rs`). The weights are stored in the order they are read, for the small caches of TV chips.
+- **No cheaper filter for slow devices,** because of that headroom: a TV core 20 times slower than the Mac's would spend an estimated 12% on
+  the worst fade. Not measured on the 32-bit Bravia. If the bench there says otherwise, `LOBES` is the number to lower: the cost follows it.
+- `cargo run --release -p tgd-dj-engine --example render` writes the engine's output to a file, to compare with another player's.
+
+## Amendment 2026-12-23: one mixing rule on every device
+
+The web mixed only in gig preview. The phone, tablet and TV never mixed, because the app handed the player no tempo or beatgrid, and the
+car mixed any two tracks with a tempo, in ordinary playlists too. The same playlist now sounds the same everywhere:
+
+| Device | Ordinary playlist, with Continuous | Gig preview ("Preview set") |
+|---|---|---|
+| Web, phone, tablet, TV | gapless | mixed, on the beat when both tracks have a tempo |
+| Car | gapless | has none |
+
+- **The app sends the player each queued file's tempo, grid cue, start, end and whether to mix into it** (`QueueItem`, `MixRule.kt`). The
+  engine stops at a preview's end and starts the next track at its load cue by itself, so this also works with the screen off. Before,
+  the page watched for the end and sought to the load cue after the track had started.
+- **Whether two tracks mix is the incoming one's setting alone** (`DjItem.mix`), as on the web. A track without a tempo follows
+  gaplessly, in gig preview too. So does a recorded set, unless Traktor has analysed it and written a tempo.
+- **`DjPlayer::set_end`** moves the playing track's end, when gig preview is turned on or off or a seek goes past the end.
+- **The car's own mixing stays in the code behind `MixRule.MIX_IN_CAR`, which is off.** With it on, every playlist in the car mixes,
+  except into and out of recorded sets. It is there in case a "mix in the car" setting is wanted.

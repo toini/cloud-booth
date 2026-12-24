@@ -34,7 +34,7 @@ How the tests run:
 | Development sign-in (debug builds) | – | `android/smoke` | `android/smoke` | `android/smoke` | `android/car` |
 | Sign out: stops the music, forgets the session | `auth-session` | `android/smoke` | `android/smoke` | `android/smoke` | `android/car` |
 | The session renews by itself during playback | `auth-session`, `token-expiry` | `android/session` | `android/session` | `android/session` | none |
-| An expired or revoked session asks to sign in again, and resumes | `auth-session`, `token-expiry`, `app` | `android/session` | `android/session` | `android/session` | none |
+| An expired or revoked session asks to sign in again, and resumes | `auth-session`, `token-expiry`, `app` | `android/session` | `android/session` | `android/session` | `android/car` |
 
 ## Collection and playlists
 
@@ -42,7 +42,7 @@ How the tests run:
 |---|---|---|---|---|---|
 | Folders and playlists from the NML | `app` | `android/smoke` | `android/smoke` | `android/smoke` | `android/car` |
 | Choosing among several `collection.nml` files | `app` | none | none | none | none |
-| Readable errors when Drive fails | `app` | `android/library` | `android/library` | `android/library` | none |
+| Readable errors when Drive or a track fails | `app` | `android/library`, `android/playback` | `android/library`, `android/playback` | `android/library`, `android/playback` | none |
 | Collection and file index cached and refreshed | `perf`, `app` | none | none | none | none |
 | First start with a large library within its time budget | `perf` | `android/large-library` | `android/large-library` | `android/large-library` | none |
 | Playlist table: every entry, unresolved ones marked | `app`, `unresolved-entries`, `duplicate-rows` | `android/smoke` (rows only) | `android/smoke` (rows only) | `android/smoke` (rows only) | – |
@@ -64,7 +64,8 @@ How the tests run:
 | Seeking far ahead in a long MP3 does not download what it skips | none | `android/playback` | `android/playback` | `android/playback` | none |
 | Next and previous | `gig-preview`, `duplicate-rows` | `android/playback`, `android/system` | `android/playback`, `android/system` | `android/playback`, `android/system` | `android/car` (next) |
 | Continuous play | `gig-preview` | `android/playback` | `android/playback` | `android/playback` | `android/car` |
-| Gapless hand-over | `gapless`, `dj-engine` | none | none | none | none |
+| Gapless hand-over | `gapless`, `dj-engine` | `android/playback` | `android/playback` | `android/playback` | none |
+| Mixing on the beat between two tracks with a beatgrid (preview set) | `dj-engine` | `android/playback` | `android/playback` | `android/playback` | – |
 | Preview set (load cue to exit loop) | `gig-preview`, `dj-engine` | `android/playback` (load cue) | `android/playback` (load cue) | `android/playback` (load cue) | – |
 | WAV, MP3, FLAC, AAC and AIFF files play | `gig-preview` (WAV, one refused file) | `android/playback` (WAV, MP3, FLAC) | `android/playback` (WAV, MP3, FLAC) | `android/playback` (WAV, MP3, FLAC) | `android/car` (WAV, MP3) |
 | Waveform of an uncompressed file | `player`, `waveform-sampling` | `android/playback` | `android/playback` | `android/playback` | – |
@@ -115,4 +116,5 @@ How the tests run:
 | Feature | Web | Phone | Tablet | TV | Car |
 |---|---|---|---|---|---|
 | Remote control: see and drive another device | `remote` | none | none | none | – |
+| Remote control: be seen and driven by another device | `remote` | `android/remote` | `android/remote` | `android/remote` | – |
 | Cast to a TV | `cast` | – | – | – | – |
