@@ -2,7 +2,7 @@ import { test, expect, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mockDrive, seedToken } from './drive-mock';
+import { mockDrive, noPrefetch, seedToken } from './drive-mock';
 
 /**
  * The DJ engine path (ADR 20261220-83 §4), on with localStorage
@@ -22,6 +22,7 @@ const title = (page: Page) => page.locator('.player-title');
 type Transition = { from: string; to: string; kind: string; gapMs: number };
 type EngineState = {
   backend: string;
+  parked: boolean;
   running: string | null;
   current: { fileId: string; position: number; id: number } | null;
   loaded: { id: number; fileId: string }[];
@@ -222,6 +223,285 @@ test('a queued track replaced and asked for again is queued again', async ({ pag
   await expect.poll(async () => (await engine(page)).loaded.map((l) => l.fileId)).toEqual([a, c]);
   await next(b!);
   await expect.poll(async () => (await engine(page)).loaded.map((l) => l.fileId)).toEqual([a, b]);
+});
+
+/** Captures the page's AudioContext, and lets a test hide the page: Chromium itself never suspends a hidden page's audio. */
+async function hideable(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as any;
+    const Real = window.AudioContext;
+    w.AudioContext = class extends Real { constructor(o?: AudioContextOptions) { super(o); w.__ctx = this; } };
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', { get: () => hidden });
+    w.__hide = (on: boolean) => { hidden = on; document.dispatchEvent(new Event('visibilitychange')); };
+  });
+}
+const position = (page: Page) => page.evaluate(async () => (await import('/player.js')).position()!.current as number);
+
+test('a hidden page whose audio is suspended plays on through <audio>, and the engine takes over again', async ({ page }) => {
+  await mockDrive(page, { wavSeconds: 60 });
+  await seedToken(page);
+  await engineOn(page);
+  await hideable(page);
+  await page.goto(`/playlist/${PSYTECH}`);
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(0.3);
+  await page.evaluate(async () => (await import('/player.js')).seek(20));
+  await expect.poll(() => position(page)).toBeGreaterThan(20.3);
+
+  // Hidden alone changes nothing: a desktop browser plays on.
+  await page.evaluate(() => (window as any).__hide(true));
+  await page.waitForTimeout(300);
+  expect((await engine(page)).backend).toBe('engine');
+
+  // Suspended as well, as mobile Safari does.
+  await page.evaluate(() => (window as any).__ctx.suspend());
+  await expect.poll(async () => (await engine(page)).backend).toBe('audio');
+  await expect.poll(() => position(page)).toBeGreaterThan(20.8);
+  expect(await position(page)).toBeLessThan(26);
+  await expect(page.locator('.player-toggle')).toHaveAttribute('aria-label', 'Pause');
+
+  const left = await position(page);
+  await page.evaluate(() => (window as any).__hide(false));
+  await expect.poll(async () => (await engine(page)).backend).toBe('engine');
+  await expect.poll(() => position(page)).toBeGreaterThan(left + 0.5);
+  expect(await position(page)).toBeLessThan(left + 6);
+  expect(await engine(page)).toMatchObject({ parked: false, running: 'running' });
+  await expect(page.locator('.error-banner')).toHaveCount(0);
+});
+
+test('the engine takes the track back when the audio wakes late', async ({ page }) => {
+  await mockDrive(page, { wavSeconds: 60 });
+  await seedToken(page);
+  await engineOn(page);
+  await hideable(page);
+  await page.goto(`/playlist/${PSYTECH}`);
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(0.3);
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__hide(true);
+    // Firefox takes about two seconds to start a suspended context again.
+    const resume = w.__ctx.resume.bind(w.__ctx);
+    w.__ctx.resume = () => new Promise<void>((done) => setTimeout(() => resume().then(done), 2_000));
+    return w.__ctx.suspend();
+  });
+  await expect.poll(async () => (await engine(page)).backend).toBe('audio');
+  await page.evaluate(() => (window as any).__hide(false));
+  await expect.poll(async () => (await engine(page)).backend, { timeout: 8_000 }).toBe('engine');
+  const at = await position(page);
+  await expect.poll(() => position(page)).toBeGreaterThan(at + 0.5);
+});
+
+test('tracks go on in the background, one after the other', async ({ page }) => {
+  await mockDrive(page, { wavSeconds: 5 });
+  await seedToken(page);
+  await engineOn(page);
+  await hideable(page);
+  await page.addInitScript(() => localStorage.setItem('player:continuous-play', '1'));
+  await page.goto(`/playlist/${PSYTECH}`);
+  const nextId = (await playButtons(page).nth(1).getAttribute('data-drive-file-id'))!;
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(0.3);
+  await page.evaluate(() => { (window as any).__hide(true); return (window as any).__ctx.suspend(); });
+  await expect.poll(async () => (await engine(page)).backend).toBe('audio');
+  await expect(page.locator(`.play-button[data-drive-file-id="${nextId}"]`).first()).toHaveClass(/playing/, { timeout: 15_000 });
+  expect((await engine(page)).backend).toBe('audio');
+  await page.evaluate(() => (window as any).__hide(false));
+  await expect.poll(async () => (await engine(page)).current?.fileId).toBe(nextId);
+});
+
+test('a play the browser refuses without a click is reported, not shown as playing', async ({ page }) => {
+  await mockDrive(page);
+  await seedToken(page);
+  await engineOn(page);
+  await page.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      return (window as any).__refuse
+        ? Promise.reject(new DOMException('play() needs a user gesture', 'NotAllowedError')) : play.call(this);
+    };
+  });
+  await page.goto(`/playlist/${PSYTECH}`);
+  await page.evaluate(() => { (window as any).__refuse = true; });
+  await playButtons(page).first().click();
+  await expect(page.locator('.error-banner')).toContainText('Playback blocked by the browser');
+  await expect(page.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play');
+  await page.evaluate(() => { (window as any).__refuse = false; });
+  await page.locator('.player-toggle').click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(0.3);
+});
+
+test('a pause while the track still opens holds it there', async ({ page }) => {
+  let release!: () => void;
+  const mediaGate = new Promise<void>((r) => { release = r; });
+  await mockDrive(page, { mediaGate });
+  await seedToken(page);
+  await engineOn(page);
+  await page.goto(`/playlist/${PSYTECH}`);
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).backend).toBe('engine');
+  await page.evaluate(async () => (await import('/player.js')).pause());
+  release();
+  await expect.poll(async () => (await engine(page)).loaded.length).toBeGreaterThan(0);
+  await expect.poll(async () => (await engine(page)).current).not.toBeNull();
+  await page.waitForTimeout(500);
+  expect((await engine(page)).current!.position).toBeLessThan(0.05);
+  await expect(page.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play');
+});
+
+test('the position is remembered across a reload, and play goes on from there', async ({ page }) => {
+  await mockDrive(page, { wavSeconds: 60 });
+  await seedToken(page);
+  await engineOn(page);
+  await page.goto(`/playlist/${PSYTECH}`);
+  const id = (await playButtons(page).first().getAttribute('data-drive-file-id'))!;
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('playback:v1') ?? 'null'));
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(0.3);
+  await page.evaluate(async () => (await import('/player.js')).seek(20));
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(20.5);
+
+  // Still playing: leaving the page saves where it was, not the last 5 s step.
+  await page.reload();
+  await expect(page.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play');
+  const left = await saved();
+  expect(left).toMatchObject({ fileId: id, duration: 60 });
+  expect(left.position).toBeGreaterThan(20.4);
+  expect(left.position).toBeLessThan(40);
+
+  await page.locator('.player-toggle').click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(left.position + 0.2);
+  await page.locator('.player-toggle').click();
+  await expect(page.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play');
+  // A pause saves at once.
+  await expect.poll(async () => (await saved()).position).toBeGreaterThan(left.position + 0.2);
+});
+
+/** Reloads on a track left at 20 s, whose file is not answered until `release`. */
+async function rememberedButNotOpen(page: Page, answer: (route: Route) => Promise<void> = (route) => route.fallback()) {
+  await mockDrive(page, { wavSeconds: 60 });
+  await seedToken(page);
+  await engineOn(page);
+  await page.goto(`/playlist/${PSYTECH}`);
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(0.3);
+  await page.evaluate(async () => (await import('/player.js')).seek(20));
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(20.1);
+  await page.locator('.player-toggle').click();
+  await expect(page.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play');
+
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  let asked!: () => void;
+  const opening = new Promise<void>((r) => { asked = r; });
+  await page.route((u) => u.pathname.startsWith('/api/proxy/drive/'), async (route) => {
+    asked();
+    await gate;
+    await answer(route);
+  });
+  await page.reload();
+  await opening;
+  await expect.poll(async () => (await engine(page)).backend).toBe('engine');
+  return release;
+}
+
+test('play pressed while the remembered track still opens is not lost', async ({ page }) => {
+  const release = await rememberedButNotOpen(page);
+  await page.locator('.player-toggle').click();
+  release();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0, { timeout: 8_000 }).toBeGreaterThan(20.8);
+  expect((await engine(page)).current!.position).toBeLessThan(30);
+});
+
+async function playedToItsEnd(page: Page) {
+  await mockDrive(page, { wavSeconds: 3 });
+  await seedToken(page);
+  await engineOn(page);
+  await page.goto(`/playlist/${PSYTECH}`);
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(0.3);
+  await expect(page.locator('.player-toggle')).not.toHaveClass(/playing/, { timeout: 10_000 });
+}
+
+test('play after a track has ended starts it again', async ({ page }) => {
+  await playedToItsEnd(page);
+  await page.locator('.player-toggle').click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0, { timeout: 8_000 }).toBeGreaterThan(0.3);
+  // And it ends again: a player that only says it plays never does.
+  await expect(page.locator('.player-toggle')).not.toHaveClass(/playing/, { timeout: 10_000 });
+});
+
+test('a seek after a track has ended is where play starts it', async ({ page }) => {
+  await playedToItsEnd(page);
+  await page.evaluate(async () => (await import('/player.js')).seek(2));
+  await page.locator('.player-toggle').click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0, { timeout: 8_000, intervals: [50] }).toBeGreaterThan(2);
+});
+
+test('a seek while the track still opens is where it starts', async ({ page }) => {
+  const release = await rememberedButNotOpen(page);
+  await page.evaluate(async () => (await import('/player.js')).seek(40));
+  release();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0, { timeout: 8_000 }).toBeCloseTo(40, 0);
+  await page.locator('.player-toggle').click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0, { timeout: 8_000 }).toBeGreaterThan(40.3);
+});
+
+test('a track refused while it opens is renewed for once, and opens at its place after a sign-in', async ({ page }) => {
+  let valid = false;
+  // Every renewal gives a token that is refused as well.
+  await page.addInitScript(() => {
+    (window as any).__renewals = 0;
+    Object.defineProperty(window, 'authRefreshToken', {
+      get: () => async () => { (window as any).__renewals += 1; return 'still-refused'; },
+      set: () => {},
+    });
+  });
+  const release = await rememberedButNotOpen(page, (route) =>
+    valid ? route.fallback() : route.fulfill({ status: 401, body: '' }));
+  release();
+  const renewals = () => page.evaluate(() => (window as any).__renewals as number);
+  await expect.poll(renewals).toBeGreaterThan(0);
+  await page.waitForTimeout(1_000);
+  const settled = await renewals();
+  await page.waitForTimeout(1_500);
+  expect(await renewals()).toBe(settled);
+
+  valid = true;
+  expect(await page.evaluate(async () => (await import('/player.js')).resume())).toBe(true);
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0, { timeout: 8_000 }).toBeGreaterThan(20.4);
+  expect((await engine(page)).current!.position).toBeLessThan(30);
+});
+
+test('a long track renews its sign-in silently every time it expires, not only the first', async ({ page }) => {
+  let refused = false;
+  await page.exposeFunction('__renewed', () => { refused = false; });
+  await page.addInitScript(() => {
+    (window as any).__renewals = 0;
+    Object.defineProperty(window, 'authRefreshToken', {
+      get: () => async () => { (window as any).__renewals += 1; await (window as any).__renewed(); return 'renewed'; },
+      set: () => {},
+    });
+  });
+  // Not downloaded, so every seek reads through the proxy.
+  await noPrefetch(page);
+  await mockDrive(page, { wavSeconds: 300 });
+  await page.route((u) => u.pathname.startsWith('/api/proxy/drive/'), (route) =>
+    refused ? route.fulfill({ status: 401, body: '' }) : route.fallback());
+  await seedToken(page);
+  await engineOn(page);
+  await page.goto(`/playlist/${PSYTECH}`);
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(0.3);
+  for (const at of [100, 200]) {
+    const before = await page.evaluate(() => (window as any).__renewals as number);
+    refused = true;
+    await page.evaluate(async (s) => (await import('/player.js')).seek(s), at);
+    await expect.poll(async () => (await engine(page)).current?.position ?? 0, { timeout: 10_000 }).toBeGreaterThan(at + 0.3);
+    expect(await page.evaluate(() => (window as any).__renewals as number)).toBeGreaterThan(before);
+    await expect(page.locator('[data-player-signin-button]')).toHaveCount(0);
+  }
 });
 
 test('turning the engine off sends the next load back to <audio>', async ({ page }) => {
