@@ -317,3 +317,16 @@ car mixed any two tracks with a tempo, in ordinary playlists too. The same playl
 - **`DjPlayer::set_end`** moves the playing track's end, when gig preview is turned on or off or a seek goes past the end.
 - **The car's own mixing stays in the code behind `MixRule.MIX_IN_CAR`, which is off.** With it on, every playlist in the car mixes,
   except into and out of recorded sets. It is there in case a "mix in the car" setting is wanted.
+
+## Amendment 2026-12-23: the engine is the web's default, except in Safari and on iPhone and iPad
+
+Drive tracks on the web play through the engine without a switch. The gaps §4's 2026-12-21 amendment listed are closed.
+
+- **Chromium's browsers and Firefox get it.** Playwright's Firefox passes every engine spec.
+- **WebKit stays on `<audio>`:** Safari, and every browser on an iPhone or iPad. In Playwright's WebKit on Linux the engine specs pass, but the
+  page stopped answering after a reload in 2 of about 70 runs of one spec with the engine, and in none of 38 without it. The cause is not
+  known, nor whether Safari itself does it. On an iPhone or iPad it has also not been checked when iOS suspends a hidden page's audio.
+- **`localStorage` `player:engine` still decides when it is set:** `off` keeps a browser on `<audio>`, and `on` tries the engine in Safari or on an iPhone.
+- **The way back** is that switch for one browser, and `engineByDefault()` in `player.js` for everyone.
+- **The e2e contract runs on the engine.** The playback specs run a second time on `<audio>` (project `audio-element`), because Safari and iPhones use it
+  and the engine falls back to it. Specs about what only an element has (the primed spare one, its speed, its errors) run on `<audio>` alone.

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { heard } from './heard';
 import { mockDrive, seedToken, FAKE_TOKEN } from './drive-mock';
 
 const PSYTECH = '0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a'; // in folder "My Sets"
@@ -11,12 +12,7 @@ const stored = (page: Page, key: string) => page.evaluate((k) => localStorage.ge
 const storedPlayback = async (page: Page) => JSON.parse((await stored(page, PLAYBACK_KEY)) ?? 'null');
 
 /** The app's one audio element, through the same module instance Blazor imported. */
-const audioState = (page: Page) =>
-  page.evaluate(async () => {
-    const player = await import('/player.js');
-    const el = player.element() as HTMLAudioElement | null;
-    return el ? { current: el.currentTime, paused: el.paused, src: el.currentSrc } : null;
-  });
+const audioState = heard;
 
 /** Seeds a record for Beta Pulse at 1 s and opens its playlist, so it is cued. */
 async function restoreBeta(page: Page) {
@@ -92,13 +88,13 @@ test.describe('remembers the sidebar', () => {
 
 test.describe('remembers the player', () => {
   test('brings the last track back paused at its position, and play resumes from there', async ({ page }) => {
-    await mockDrive(page);
+    await mockDrive(page, { wavSeconds: 12 });
     await seedToken(page);
     await page.goto(`/playlist/${PSYTECH}`);
 
     await page.locator('#playlist-table tbody tr', { hasText: 'Beta Pulse' }).first().locator('.play-button').click();
     await expect(page.locator('.player-toggle.playing')).toBeVisible();
-    // The fixture WAV is 2 s long; pause about halfway through.
+    // Long enough that the pause comes before the end on a slow machine too.
     await expect.poll(async () => (await audioState(page))?.current ?? 0).toBeGreaterThan(0.6);
     await page.locator('.player-toggle').click();
     await expect(page.locator('.player-toggle')).not.toHaveClass(/playing/);
