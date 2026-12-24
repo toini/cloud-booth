@@ -197,6 +197,22 @@ test('a preview set mixes two tracks with a beatgrid on the beat, and the second
   await expectMix(device, 'Mix One', 'Mix Two', 7.6);
 });
 
+test('a preview set mixes out of a track brought back after a restart', async ({ app, device }) => {
+  await openPlaylist(app, 'Beat Mix');
+  await play(app, 'Mix One');
+  await expectAudible(device);
+  await app.locator('.player-toggle').click();
+  await expect(app.locator('.player-toggle')).toHaveAttribute('aria-label', 'Play');
+  await device.detach();
+  await device.shell(`am force-stop ${APP}`);
+  const page = await device.launch();
+  await expect(page.locator('.player-title')).toContainText('Mix One');
+  await openPlaylist(page, 'Beat Mix');
+  await page.locator('[data-preview-set]').click();
+  await expect.poll(() => device.shell('logcat -d -s EnginePlayer'), { timeout: 30_000 }).toMatch(/queued \d+: BEAT_MATCHED(?![\s\S]*queued)/);
+  await expectAudible(device);
+});
+
 test('with Continuous on, the same two tracks follow each other without a mix', async ({ app, device }) => {
   await openPlaylist(app, 'Beat Mix');
   await play(app, 'Mix One');
@@ -230,4 +246,21 @@ test('a track that cannot play says so in a plain sentence', async ({ app }) => 
   const detail = app.locator('.error-detail', { hasText: 'fileId' });
   await expect(detail).toContainText('This track can’t be played');
   await expect(detail).not.toContainText(/Exception|ERROR_CODE|detail=|dev\.tgd/);
+});
+
+test('without a connection, a track says that the connection is missing', async ({ app, device }) => {
+  test.skip(await device.isTv(), 'The TV emulator is on Ethernet, which airplane mode leaves on');
+  await openPlaylist(app, 'Psytech 2024');
+  try {
+    await device.shell('cmd connectivity airplane-mode enable');
+    await expect.poll(() => device.online(), 'the network is gone').toBe(false);
+    await row(app, 'Gamma Echo').locator('.play-button').click();
+    const banner = app.locator('.error-banner', { hasText: 'Playback failed' });
+    await expect(banner).toBeVisible({ timeout: 40_000 });
+    await banner.getByRole('button', { name: /show details/i }).click();
+    await expect(app.locator('.error-detail', { hasText: 'fileId' })).toContainText('Can’t reach Cloud Booth');
+  } finally {
+    await device.shell('cmd connectivity airplane-mode disable');
+  }
+  await expect.poll(() => device.online(), { timeout: 30_000 }).toBe(true);
 });
