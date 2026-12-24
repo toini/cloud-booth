@@ -3,8 +3,8 @@
 The service, its address and its image are still called `traktor-google-drive`, the project's old name:
 [ADR 20261224-58](docs/decisions/20261224-58-cloud-booth-name.md) says why.
 
-> **Status: live on the Rust server** since 2026-12-20, revision `traktor-google-drive-00096-xef` (since 2026-12-24, the DJ engine on by default), image
-> `gcr.io/traktor-toni-2025/traktor-google-drive:rust-b7ad397` ([ADR 20261220-17](docs/decisions/20261220-17-rust-rewrite.md),
+> **Status: live on the Rust server** since 2026-12-20, revision `traktor-google-drive-00098-poj` (since 2026-12-24, the Cloud Booth name), image
+> `gcr.io/traktor-toni-2025/traktor-google-drive:rust-4d67c10` ([ADR 20261220-17](docs/decisions/20261220-17-rust-rewrite.md),
 > "Strangler"). The last .NET revision, `traktor-google-drive-00056-4h2`, still exists in Cloud Run as a rollback target; its code is in git
 > history (the .NET projects were deleted after the cutover).
 >
