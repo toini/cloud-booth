@@ -242,3 +242,20 @@ An MP3 has no index, so symphonia's exact seek reads every frame on the way: 72 
 
 Both now give, sample for sample, what playing up to there gives. Before, an MP3 seek was wrong for the first frame, and 25 ms late at
 the very start of a file.
+
+## Amendment 2026-12-23: sample-rate conversion by a windowed sinc
+
+`resample` was a 4-point cubic Hermite curve. Measured with pure tones from a 44.1 kHz file on a 48 kHz output, it lost 1.7 dB at 15 kHz
+and added false tones only 14 dB below the music there (26 dB at 10 kHz). It is now a sinc under a Kaiser window, 24 zero crossings on each
+side: level within 0.1 dB up to 18 kHz, and false tones more than 90 dB down. Chromium's own conversion of the same file is at 74 dB, with
+0.7 dB lost at 18 kHz.
+
+- **Same rate in and out is still bit-exact.** When the output rate is lower, or varispeed plays faster, the kernel widens with the step,
+  so what does not fit is filtered out instead of folding back.
+- **A track's edges are mirrored, not padded with silence.** Interpolating towards silence made one low frame where two tracks meet, a
+  tick in a continuous mix split into tracks.
+- **Cost:** about half as much CPU again: 0.3% of one core on an M-series Mac for a whole mix, 0.6% in a beat-matched fade with key lock on
+  both decks (`examples/bench.rs`). The weights are stored in the order they are read, for the small caches of TV chips.
+- **No cheaper filter for slow devices,** because of that headroom: a TV core 20 times slower than the Mac's would spend an estimated 12% on
+  the worst fade. Not measured on the 32-bit Bravia. If the bench there says otherwise, `LOBES` is the number to lower: the cost follows it.
+- `cargo run --release -p tgd-dj-engine --example render` writes the engine's output to a file, to compare with another player's.
