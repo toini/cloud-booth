@@ -229,6 +229,25 @@ re-probed, so there is nothing to hear. A track that is reconnecting reads on fr
 A track opened while there is no network, or while the server fails, goes to `<audio>` for that load only. A file the engine cannot decode
 stays there.
 
+## Amendment 2026-12-22: a hidden page hands over to `<audio>`
+
+- **A silent carrier.** While the engine plays, the page's `<audio>` element loops ten seconds of silence. It holds the media keys and the
+  lock screen, keeps the element allowed to play later without a click, and tells when the browser refuses to play without one.
+- **Parked.** When the page is hidden and the browser suspends the `AudioContext`, `<audio>` takes the track over at the engine's
+  position. Tracks then follow each other as on the `<audio>` path, without mixing. When the page shows again the engine takes over.
+  A browser that keeps the context running, as desktop Chrome does, never parks.
+- **`element()` is `null` whenever the engine is on,** parked or not: the element may hold the carrier. The waveform follows
+  `player:time`, and the remembered position (`playback:v1`) follows the new `player:position` event. Until now the position was not
+  saved on the engine path.
+- **What is asked while a track opens is kept.** Play, pause, a seek or a new preview range that comes before the engine has the file is
+  applied when it opens, also when the open waits for a sign-in or falls back to `<audio>`. An expired session is renewed silently once
+  per failure: a renewed token that is refused too asks for a sign-in, and a later expiry in the same track is renewed again.
+- **Play after the end starts the track again,** as `<audio>` does. The engine lets go of a track that has ended, so `player.js` opens it
+  again, from the top or from where a seek has put it since.
+- **Checked in desktop WebKit** (Playwright's, all the engine specs), which also settles the open question of passing the compiled WASM
+  module to a worklet there. **Not checked on an iPhone:** when iOS suspends the context, and whether it lets the element start from a
+  hidden page, need a real device before the engine becomes the default.
+
 ## Amendment 2026-12-22: seeking in an MP3
 
 An MP3 has no index, so symphonia's exact seek reads every frame on the way: 72 MB to the middle of an hour at 320 kbit/s.
