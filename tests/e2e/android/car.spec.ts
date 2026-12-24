@@ -139,6 +139,18 @@ test('signing out stops the music', async ({ library: car }) => {
   await expectSilent(car);
 });
 
+test('started again after playing, the car shows no empty player bar', async ({ library: car }) => {
+  await car.tap('Z11-3 2021-09-17');
+  await expectAudible(car);
+  await car.shell(`am force-stop --user current com.android.car.media; am force-stop --user current ${CAR_APP}`);
+  await car.openMedia();
+  await car.find('Playlists');
+  await sleep(5); // the car prepares the session some seconds after it has connected
+  expect((await car.screen()).filter((n) => n.id === 'minimized_playback_controls')).toEqual([]);
+  await car.tap('Z11-3 2021-09-17');
+  await expectAudible(car);
+});
+
 test('signed out after playing, the car shows no empty player bar', async ({ library: car }) => {
   await car.tap('Z11-3 2021-09-17');
   await expectAudible(car);
