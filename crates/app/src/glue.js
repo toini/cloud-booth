@@ -42,6 +42,8 @@ export const player_resume = () => mod('player').resume();
 export const player_seek = (s) => mod('player').seek(s);
 export const player_set_bounds = (stop) => mod('player').setBounds(stop);
 export const player_plan = (current, next) => mod('player').plan(current, next);
+export const player_set_mixer = (m) => mod('player').setMixer(m);
+export const player_mixer_tempo = () => mod('player').mixerTempo();
 export const player_element = () => mod('player').element();
 export const player_position = () => mod('player').position();
 

@@ -270,6 +270,18 @@ An MP3 has no index, so symphonia's exact seek reads every frame on the way: 72 
 Both now give, sample for sample, what playing up to there gives. Before, an MP3 seek was wrong for the first frame, and 25 ms late at
 the very start of a file.
 
+## Amendment 2026-12-22: tempo, key lock and EQ in the web player
+
+"EQ · Tempo" in the player bar opens three bands (-24 dB, which silences the band, to +6 dB), the tempo (±8%) and key lock.
+
+- **The settings are the player's, not a track's:** `Engine::set_player_tempo` and `set_player_eq` hold for the track that plays and
+  those after it. They are not remembered: a reload starts flat.
+- **Beat-matching works on top of the player's tempo.** The incoming track glides back to it, not to its own. A tempo change during a
+  fade waits until the fade ends, so the beats stay together.
+- **Only where the engine plays.** With the engine off, on Cast, or when another device plays, the button is not there. `<audio>` standing
+  in for the engine on a hidden page keeps the tempo and key lock, but has no EQ.
+- **Android has no controls yet.** The engine there has the same calls; the app does not reach them.
+
 ## Amendment 2026-12-23: sample-rate conversion by a windowed sinc
 
 `resample` was a 4-point cubic Hermite curve. Measured with pure tones from a 44.1 kHz file on a 48 kHz output, it lost 1.7 dB at 15 kHz

@@ -49,6 +49,8 @@ extern "C" {
     pub fn player_set_bounds(stop_at: JsValue) -> Result<(), JsValue>;
     #[wasm_bindgen(catch)]
     pub fn player_plan(current: JsValue, next: JsValue) -> Result<(), JsValue>;
+    pub fn player_set_mixer(mixer: &JsValue);
+    pub fn player_mixer_tempo() -> JsValue;
     pub fn player_element() -> JsValue;
     pub fn player_position() -> JsValue;
 }
