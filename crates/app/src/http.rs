@@ -29,6 +29,7 @@ pub async fn get(url: &str, token: &str) -> Result<Response, String> {
 
 /// POST `url`, empty body, with `Authorization: Bearer <token>`. Same-origin, so
 /// the browser adds the `Origin` header the server checks.
+#[cfg(target_arch = "wasm32")]
 pub async fn post(url: &str, token: &str) -> Result<Response, String> {
     send("POST", url, Some(token), None).await
 }

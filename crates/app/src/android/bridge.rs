@@ -36,6 +36,7 @@ mod ffi {
         pub fn log(this: &MediaBridge, line: &str) -> String;
         pub fn playFiles(this: &MediaBridge, request: &str) -> String;
         pub fn setNext(this: &MediaBridge, request: &str) -> String;
+        pub fn setEnd(this: &MediaBridge, request: &str) -> String;
         pub fn pause(this: &MediaBridge) -> String;
         pub fn resume(this: &MediaBridge) -> String;
         pub fn stop(this: &MediaBridge) -> String;
@@ -338,6 +339,7 @@ pub fn log(line: &str) {
 
 /// One Drive file or store preview to queue.
 #[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QueueItem {
     pub id: String,
     /// A store preview's route on the server; `None` for a Drive file.
@@ -346,6 +348,14 @@ pub struct QueueItem {
     pub artist: String,
     /// Playback stops before it: only Next goes on to it.
     pub waits: bool,
+    /// The part of it a preview set plays.
+    pub start_ms: Option<i64>,
+    pub end_ms: Option<i64>,
+    /// The tempo and the beatgrid's start, to mix by.
+    pub bpm: Option<f64>,
+    pub grid_ms: Option<f64>,
+    /// The track before it is mixed into it.
+    pub mix: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -373,6 +383,12 @@ pub fn play_files(items: &[QueueItem], index: usize, start_ms: i64, play: bool) 
 pub fn set_next(items: &[QueueItem]) {
     let request = serde_json::json!({ "items": items }).to_string();
     let _ = with(|b| ffi::setNext(b, &request));
+}
+
+/// Where file `id` stops, if it is the playing one; `None` is its own end.
+pub fn set_end(id: &str, end_ms: Option<i64>) {
+    let request = serde_json::json!({ "id": id, "endMs": end_ms }).to_string();
+    let _ = with(|b| ffi::setEnd(b, &request));
 }
 
 pub fn pause() {

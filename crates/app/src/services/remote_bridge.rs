@@ -115,6 +115,11 @@ fn playing_here() -> bool {
         )
 }
 
+/// Whether the state here can lag behind the player: a play right after a pause would find it still playing.
+fn state_is_late() -> bool {
+    cfg!(not(target_arch = "wasm32")) && !player::is_casting()
+}
+
 /// §2.1: a player stays connected while it plays, while it is visible, and for
 /// 15 minutes after it last played; a controller while it is visible and for a
 /// minute after.
@@ -295,14 +300,15 @@ pub async fn handle(command: RemoteCommand) -> CommandResult {
     }
     match command.kind.as_deref() {
         // Pause and play are absolute: on Cast both are one toggle, so guard on
-        // the state rather than flip it twice.
+        // the state rather than flip it twice. Android's player is a service
+        // whose state arrives late here, so there the command always goes on.
         Some(command_kind::PLAY) => {
-            if !playing_here() {
+            if state_is_late() || !playing_here() {
                 player::resume().await;
             }
         }
         Some(command_kind::PAUSE) => {
-            if playing_here() {
+            if state_is_late() || playing_here() {
                 player::pause();
             }
         }

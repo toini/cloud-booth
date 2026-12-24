@@ -120,7 +120,8 @@ main > article[b-layout] {
     outline-offset: 1px;
 }
 
-.link-button[b-layout] {
+/* A button that reads as text, on any page: no [b-layout], which only the layout's own elements carry. */
+.link-button {
     background: none;
     border: none;
     padding: 0;
@@ -131,7 +132,7 @@ main > article[b-layout] {
     white-space: nowrap;
 }
 
-.link-button:hover[b-layout] {
+.link-button:hover {
     color: var(--cb-accent-hover);
 }
 
