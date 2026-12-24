@@ -414,6 +414,31 @@ test('play pressed while the remembered track still opens is not lost', async ({
   expect((await engine(page)).current!.position).toBeLessThan(30);
 });
 
+async function playedToItsEnd(page: Page) {
+  await mockDrive(page, { wavSeconds: 3 });
+  await seedToken(page);
+  await engineOn(page);
+  await page.goto(`/playlist/${PSYTECH}`);
+  await playButtons(page).first().click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0).toBeGreaterThan(0.3);
+  await expect(page.locator('.player-toggle')).not.toHaveClass(/playing/, { timeout: 10_000 });
+}
+
+test('play after a track has ended starts it again', async ({ page }) => {
+  await playedToItsEnd(page);
+  await page.locator('.player-toggle').click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0, { timeout: 8_000 }).toBeGreaterThan(0.3);
+  // And it ends again: a player that only says it plays never does.
+  await expect(page.locator('.player-toggle')).not.toHaveClass(/playing/, { timeout: 10_000 });
+});
+
+test('a seek after a track has ended is where play starts it', async ({ page }) => {
+  await playedToItsEnd(page);
+  await page.evaluate(async () => (await import('/player.js')).seek(2));
+  await page.locator('.player-toggle').click();
+  await expect.poll(async () => (await engine(page)).current?.position ?? 0, { timeout: 8_000, intervals: [50] }).toBeGreaterThan(2);
+});
+
 test('a seek while the track still opens is where it starts', async ({ page }) => {
   const release = await rememberedButNotOpen(page);
   await page.evaluate(async () => (await import('/player.js')).seek(40));
