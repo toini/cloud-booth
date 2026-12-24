@@ -293,7 +293,7 @@ box's index (`crates/core/src/search.rs`) through `mobile-ffi`'s `LibrarySearch`
   search waits for the refresh every start makes.
 - **Voice requests** are interpreted in core (`Index::spoken`), with a table test.
 
-On a car emulator with 6,000 made-up tracks the index took about 15 ms to build and a search 0.2 to 7 ms.
+On car emulators with 6,000 made-up tracks the first search after a restart was ready in 15 to 29 ms, and a search took at most 14 ms.
 
 Rejected: the extra fields in `library.json`. Every start would read them, a track is in it once per playlist entry, and the new version
 would make the first start after the update wait for Drive. Also rejected: indexing the media library as it was, which lacks the tracks
