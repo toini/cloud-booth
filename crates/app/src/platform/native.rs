@@ -480,6 +480,7 @@ pub async fn fetch(
 ) -> Result<(u16, String, Vec<u8>), String> {
     let client = client().ok_or_else(|| "no HTTP client".to_owned())?;
     let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
+    let sends_a_body = method != reqwest::Method::GET && method != reqwest::Method::HEAD;
     let mut request = client.request(method, resolve_url(url));
     if let Some(token) = token {
         request = request.bearer_auth(token);
@@ -488,6 +489,9 @@ pub async fn fetch(
         request = request
             .header(reqwest::header::CONTENT_TYPE, content_type)
             .body(text.to_owned());
+    } else if sends_a_body {
+        // Google's front end answers 411 without it.
+        request = request.header(reqwest::header::CONTENT_LENGTH, 0);
     }
     if let Some((name, value)) = header {
         request = request.header(name, value);
@@ -558,7 +562,45 @@ fn describe(e: reqwest::Error) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Read, Write};
+
     use super::*;
+
+    /// The head of the request [`fetch`] sends, in lower case.
+    fn sent(method: &str, body: Option<(&str, &str)>) -> std::io::Result<String> {
+        let server = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let url = format!("http://{}/x", server.local_addr()?);
+        let seen = std::thread::spawn(move || -> std::io::Result<String> {
+            let (mut socket, _) = server.accept()?;
+            let mut head = Vec::new();
+            let mut byte = [0];
+            while !head.ends_with(b"\r\n\r\n") && socket.read(&mut byte)? > 0 {
+                head.push(byte[0]);
+            }
+            socket.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")?;
+            Ok(String::from_utf8_lossy(&head).to_lowercase())
+        });
+        let answer = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(fetch(method, &url, None, body, None));
+        assert_eq!(answer.map(|a| a.0), Ok(204));
+        seen.join().unwrap_or_else(|_| Ok(String::new()))
+    }
+
+    /// Google's front end answers 411 to a POST over HTTP/1.1 that does not say how long it is; our own server does not mind.
+    #[test]
+    fn a_request_says_its_length() -> std::io::Result<()> {
+        for method in ["POST", "PATCH"] {
+            let head = sent(method, None)?;
+            assert_eq!(head.matches("content-length: 0\r\n").count(), 1, "{head}");
+        }
+        let head = sent("POST", Some(("text/plain", "four")))?;
+        assert_eq!(head.matches("content-length:").count(), 1, "{head}");
+        assert!(head.contains("content-length: 4\r\n"), "{head}");
+        assert!(!sent("GET", None)?.contains("content-length"));
+        Ok(())
+    }
 
     #[test]
     fn paths_are_absolute() {
