@@ -10,9 +10,6 @@
 //! reconnection forever, each attempt with a fresh ticket, because Cloud Run
 //! drops every socket at its request timeout by design.
 
-// Android has no hub connection yet (`open` fails there), so the connection machinery is web-only for now.
-#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::Duration;
@@ -98,26 +95,28 @@ impl SocketHandle {
     }
 }
 
-/// Android has no hub connection yet: [`open`] fails, so remote control stays "not connected" there.
+/// On Android the socket is tokio-tungstenite's: frames to send go through a channel to its writer task.
 #[cfg(not(target_arch = "wasm32"))]
 struct Socket {
     generation: u64,
+    tx: futures::channel::mpsc::UnboundedSender<String>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Socket {
-    #[allow(clippy::unused_self)]
-    fn send(&self, _text: &str) -> bool {
-        false
+    fn send(&self, text: &str) -> bool {
+        self.tx.unbounded_send(text.to_owned()).is_ok()
     }
 
-    #[allow(clippy::unused_self)]
-    fn close(&self) {}
+    /// Ends the channel: the writer closes the socket, and the reader stops calling back.
+    fn close(&self) {
+        self.tx.close_channel();
+    }
 
-    #[allow(clippy::unused_self)]
     fn handle(&self) -> Self {
         Self {
             generation: self.generation,
+            tx: self.tx.clone(),
         }
     }
 }
@@ -451,7 +450,9 @@ pub fn disconnect() {
 
 /// Opens a socket with a fresh ticket and joins the room.
 async fn start() -> Result<(), String> {
-    let ticket = fetch_ticket().await.ok_or_else(|| "no ticket".to_owned())?;
+    let ticket = fetch_ticket()
+        .await
+        .map_err(|e| format!("no ticket: {e}"))?;
     // Switched off (or idled out) while the ticket was on its way: stay off,
     // or a socket nobody wants would keep a Cloud Run instance billed (§2.1).
     stopped()?;
@@ -490,11 +491,85 @@ fn hub_url(ticket: &str) -> Option<String> {
     ))
 }
 
+/// Opens the hub socket on Android. A native client can set headers, so the ticket goes in `Authorization`
+/// (never the URL) and `Origin` names the server, as its same-origin check wants.
 #[cfg(not(target_arch = "wasm32"))]
-#[allow(clippy::unused_async)]
-async fn open(_ticket: &str) -> Result<(), String> {
+async fn open(ticket: &str) -> Result<(), String> {
+    use futures::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    use tokio_tungstenite::tungstenite::http::{HeaderValue, header};
+
+    use crate::platform::native as platform;
+
     close_socket();
-    Err("remote control is not on Android yet".to_owned())
+    let url = platform::server_socket_url(HUB_PATH).ok_or_else(|| "no server".to_owned())?;
+    let origin = platform::server_origin().ok_or_else(|| "no server".to_owned())?;
+    let mut request = url.into_client_request().map_err(|e| e.to_string())?;
+    let value = |v: String| HeaderValue::from_str(&v).map_err(|e| e.to_string());
+    request
+        .headers_mut()
+        .insert(header::AUTHORIZATION, value(format!("Bearer {ticket}"))?);
+    request.headers_mut().insert(header::ORIGIN, value(origin)?);
+    let generation = with(|s| {
+        s.generation += 1;
+        s.generation
+    });
+    // The error never carries the request, which holds the ticket.
+    let (stream, _) = tokio_tungstenite::connect_async(request)
+        .await
+        .map_err(|e| format!("the hub refused the connection ({})", short_error(&e)))?;
+    if with(|s| s.generation != generation) {
+        return Err("disconnected meanwhile".to_owned());
+    }
+    let (mut sink, mut source) = stream.split();
+    let (tx, mut rx) = futures::channel::mpsc::unbounded::<String>();
+    crate::platform::spawn(async move {
+        while let Some(text) = rx.next().await {
+            if sink.send(Message::text(text)).await.is_err() {
+                break;
+            }
+        }
+        let _ = sink.close().await;
+    });
+    crate::platform::spawn(async move {
+        while let Some(Ok(message)) = source.next().await {
+            let current = with(|s| {
+                s.last_heard = browser::epoch_ms();
+                s.socket
+                    .as_ref()
+                    .is_some_and(|x| x.generation == generation)
+            });
+            if !current {
+                return;
+            }
+            match message {
+                Message::Text(text) => on_frame(text.as_str()),
+                Message::Close(_) => break,
+                _ => {}
+            }
+        }
+        on_closed(generation);
+    });
+    with(|s| {
+        s.last_heard = browser::epoch_ms();
+        s.last_ping = browser::epoch_ms();
+        s.socket = Some(Socket { generation, tx });
+    });
+    crate::platform::spawn(keep_alive(generation));
+    Ok(())
+}
+
+/// A WebSocket error without anything from the request.
+#[cfg(not(target_arch = "wasm32"))]
+fn short_error(e: &tokio_tungstenite::tungstenite::Error) -> String {
+    use tokio_tungstenite::tungstenite::Error;
+    match e {
+        Error::Http(response) => format!("HTTP {}", response.status().as_u16()),
+        Error::Io(io) => io.kind().to_string(),
+        Error::Tls(_) => "TLS".to_owned(),
+        _ => "protocol".to_owned(),
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -882,17 +957,25 @@ fn tick() {
 
 /// Trades this tab's Google token for a one-minute ticket. The token goes in a
 /// header, never in a URL; the ticket is what the WebSocket URL carries.
-async fn fetch_ticket() -> Option<String> {
+async fn fetch_ticket() -> Result<String, String> {
     #[derive(Deserialize)]
     struct TicketResponse {
         ticket: String,
     }
-    let token = auth::current_token().await?;
-    let response = http::post(TICKET_PATH, &token).await.ok()?;
+    let token = auth::current_token().await.ok_or("not signed in")?;
+    // A browser names its origin by itself.
+    #[cfg(target_arch = "wasm32")]
+    let response = http::post(TICKET_PATH, &token).await?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let response = {
+        let origin = crate::platform::native::server_origin().ok_or("no server")?;
+        let header = Some(("Origin", origin.as_str()));
+        http::send_with("POST", TICKET_PATH, Some(&token), None, header).await?
+    };
     if !response.ok() {
-        return None;
+        return Err(format!("HTTP {}", response.status));
     }
     serde_json::from_slice::<TicketResponse>(&response.body)
-        .ok()
         .map(|t| t.ticket)
+        .map_err(|_| "an unreadable answer".to_owned())
 }

@@ -163,7 +163,6 @@ test('when the token runs out, the music goes on and the next track plays with a
 });
 
 test('with access revoked, the car asks to sign in again', async ({ car }) => {
-  test.fail(true, 'The car shows the exception instead of the sign-in button');
   test.setTimeout(300_000);
   await google.tokensLive(70);
   await pair(car);
@@ -177,6 +176,8 @@ test('with access revoked, the car asks to sign in again', async ({ car }) => {
   await car.press('skip_next');
   await expectSilent(car);
   await car.find('Sign in');
+  const shown = (await car.screen()).map((n) => n.text).join('\n');
+  expect(shown).not.toMatch(/Exception|dev\.tgd|detail=/);
 });
 
 test('a Drive that does not answer gives a readable message', async ({ car }) => {
@@ -184,4 +185,16 @@ test('a Drive that does not answer gives a readable message', async ({ car }) =>
   await car.openSignIn(SIGN_IN);
   await car.openMedia();
   await car.find('Cloud Booth isn’t working right now.');
+});
+
+// As on the web: only a preview set mixes, and the car has none.
+test('two tracks with a beatgrid follow each other without a mix', async ({ library: car }) => {
+  await car.tap('Playlists');
+  await car.tap('Beat Mix');
+  await car.tap('Mix One');
+  await expect.poll(() => title(car)).toBe('Mix One');
+  await expect.poll(() => title(car), { timeout: 80_000, intervals: [300] }).toBe('Mix Two');
+  // The whole of the first track, 40 seconds: a mix would begin at 32. Counted in sound played, not by the clock.
+  expect((await car.output())?.frames ?? 0, 'frames played').toBeGreaterThan(39 * 48_000);
+  await expectAudible(car);
 });

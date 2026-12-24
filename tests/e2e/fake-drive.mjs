@@ -27,7 +27,29 @@ const TOKENS = (process.env.FAKE_DRIVE_TOKEN ?? 'fixture-access-token').split(',
 const SECONDS = Number(process.env.FAKE_DRIVE_WAV_SECONDS ?? 180);
 const here = dirname(fileURLToPath(import.meta.url));
 const nmlFixture = (name) => readFileSync(join(here, 'fixtures', name));
-const NML = nmlFixture('collection.nml');
+/**
+ * Two tracks the DJ engine can mix, 40 seconds each at 120 and 126 BPM with the grid at 0:00, in a playlist of their own. A mix
+ * lasts 16 beats and ends on the last one, so it starts 32 seconds into the first. The second has a load cue on its 16th beat,
+ * 7.6 seconds in. Only here: the web specs count the tracks.
+ */
+const MIX = { 'mix-one': ['Mix One', 120], 'mix-two': ['Mix Two', 126, 7619.05] };
+const mixEntries = Object.entries(MIX).map(([file, [title, bpm, cue]]) => `
+    <ENTRY MODIFIED_DATE="2026/8/1" TITLE="${title}" ARTIST="Mix Artist">
+      <LOCATION DIR="/:Music/:Gig/:" FILE="${file}.wav" VOLUME="Macintosh HD"></LOCATION>
+      <INFO BITRATE="128000" PLAYTIME="40" PLAYTIME_FLOAT="40.0" FILESIZE="625"></INFO>
+      <TEMPO BPM="${bpm}.000000"></TEMPO>
+      <CUE_V2 NAME="AutoGrid" DISPL_ORDER="0" TYPE="4" START="0.0" LEN="0.0" REPEATS="-1" HOTCUE="-1"><GRID BPM="${bpm}.0"></GRID></CUE_V2>${cue ? `
+      <CUE_V2 NAME="n.n." DISPL_ORDER="0" TYPE="3" START="${cue}" LEN="0.0" REPEATS="-1" HOTCUE="0"></CUE_V2>` : ''}
+    </ENTRY>`).join('');
+const mixPlaylist = `<NODE TYPE="PLAYLIST" NAME="Beat Mix">
+          <PLAYLIST ENTRIES="2" TYPE="LIST" UUID="0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f70">${Object.keys(MIX).map((file) => `
+            <ENTRY><PRIMARYKEY TYPE="TRACK" KEY="Macintosh HD/:Music/:Gig/:${file}.wav"></PRIMARYKEY></ENTRY>`).join('')}
+          </PLAYLIST>
+        </NODE>
+        `;
+const NML = Buffer.from(nmlFixture('collection.nml').toString('utf8')
+  .replace('\n  </COLLECTION>', `${mixEntries}\n  </COLLECTION>`)
+  .replace('<NODE TYPE="PLAYLIST" NAME="Gig Prep">', (node) => mixPlaylist + node));
 
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const FOLDERS = {
@@ -66,6 +88,8 @@ const AUDIO = [
   ['drive-silent', 'silent.wav', 'audio/wav', 'folder-gig'],
   ['drive-cafe', 'Café Noir.wav', 'audio/wav', 'folder-gig'],
   ['drive-usb', 'usb-anthem.mp3', 'audio/mpeg', 'folder-gig'],
+  ['drive-mix-one', 'mix-one.wav', 'audio/wav', 'folder-gig'],
+  ['drive-mix-two', 'mix-two.wav', 'audio/wav', 'folder-gig'],
 ].map(([id, name, mimeType, parent]) => ({ id, name, mimeType, parents: [parent] }));
 
 /** 16-bit mono PCM, a slow two-tone pattern so a human can hear which file plays. */
@@ -95,8 +119,8 @@ function makeWav(seconds, hz, sampleRate = 8000) {
 const fixture = (name) => readFileSync(join(here, 'fixtures', 'audio', name));
 /** Ten seconds of constant-bitrate MP3 frames that stand alone, so copies end to end are one long file. */
 const makeMp3 = (seconds) => Buffer.concat(Array(Math.ceil(seconds / 10)).fill(fixture('tone.mp3')));
-/** The recorded set is two hours long, as in the collection. */
-const LONG = { 'drive-z11-3': 7200 };
+/** The recorded set is two hours long, as in the collection; the tracks to mix are short, to reach the mix soon. */
+const LONG = { 'drive-z11-3': 7200, 'drive-mix-one': 40, 'drive-mix-two': 40 };
 
 const bodies = new Map();
 /** A file's bytes, in the format its name says. */

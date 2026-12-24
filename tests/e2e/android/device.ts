@@ -13,6 +13,7 @@ export interface Session {
   state: string;
   positionMs: number;
   title: string;
+  artist: string;
 }
 
 /** What the mixer plays for the app: frames taken from its AudioTrack, and the output's recent power (dBFS, 50 ms each; none in silence). */
@@ -134,8 +135,8 @@ export class Device {
     // `PLAYING(3)`, or on Android 13 the number alone.
     const state = /state=PlaybackState \{state=(?:[A-Z_]+\()?(\d+)\)?, position=(-?\d+)/.exec(block);
     if (!state) return null;
-    const title = /description=(.*)/.exec(block)?.[1].split(', ')[0] ?? '';
-    return { state: STATES[Number(state[1])] ?? state[1], positionMs: Number(state[2]), title };
+    const [title = '', artist = ''] = /description=(.*)/.exec(block)?.[1].split(', ') ?? [];
+    return { state: STATES[Number(state[1])] ?? state[1], positionMs: Number(state[2]), title, artist };
   }
 
   /** The mixer's view of the app's active AudioTrack, or null when none is playing. */
@@ -148,8 +149,8 @@ export class Device {
     const thread = dump.split(/^(?=Output thread )/m).find((t) => track.test(t));
     if (!thread) return null;
     const row = track.exec(thread)![0];
-    // … Server FrmCnt FrmRdy F …: the frames the mixer has consumed, in hex.
-    const frames = /\s([0-9A-F]{8})\s+\d+\s+\d+\s+[A-Z]\s/.exec(row);
+    // … Server FrmCnt FrmRdy F …: the frames the mixer has consumed, in hex. F is `f` while the track's buffer first fills.
+    const frames = /\s([0-9A-F]{8})\s+\d+\s+\d+\s+[A-Za-z]\s/.exec(row);
     if (!frames) throw new Error(`cannot read the frame counter from: ${row}`);
     const history = thread.split(/Signal power history.*:\n/)[1] ?? '';
     const power: number[] = [];
@@ -157,9 +158,23 @@ export class Device {
       const values = /^\s*\d\d-\d\d \d\d:\d\d:\d\d\.\d+:(.*)$/.exec(line)?.[1];
       if (values === undefined) break;
       // Silence is written as -inf or left out; brackets and sums mark the signal's edges.
-      for (const v of values.matchAll(/-?\d+\.\d+/g)) power.push(Number(v[0]));
+      for (const v of values.replace(/sum\(.*/, '').matchAll(/-(?:inf|\d+\.\d+)/g)) power.push(v[0] === '-inf' ? -Infinity : Number(v[0]));
     }
     return { frames: parseInt(frames[1], 16), power };
+  }
+
+  /**
+   * Breaks in the sound of the last ten seconds, in the mixer's record of its level every 50 ms: the lines where the
+   * signal stopped (`]`), started (`[`) or was next to nothing.
+   */
+  // Android 14 keeps only this record, and doesn't name its resolution.
+  async breaks(): Promise<string[]> {
+    const pid = await this.pid(this.playbackProcess);
+    const dump = await this.shell('dumpsys media.audio_flinger');
+    const thread = dump.split(/^(?=Output thread )/m).find((t) => new RegExp(`^.*\\byes\\s+${pid}[/\\s].*$`, 'm').test(t));
+    const lines = /Signal power history(?: \(resolution: 50\.0 ms\))?:\n((?:\s*\d\d-\d\d .*\n)+)/.exec(thread ?? '')?.[1].trimEnd().split('\n');
+    if (!lines) throw new Error('no record of the sound: nothing plays, or the dump looks different');
+    return lines.filter((l) => /[[\]]/.test(l) || [...l.matchAll(/-(\d+\.\d+|inf)/g)].some((m) => m[1] === 'inf' || Number(m[1]) > 75));
   }
 
   /** Crashes of the app's processes since the last reset: a Java exception, a Rust panic's abort, a native signal. */

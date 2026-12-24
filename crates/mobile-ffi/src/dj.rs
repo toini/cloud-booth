@@ -40,7 +40,7 @@ pub struct DjItem {
     pub bpm: Option<f64>,
     /// Start of the beatgrid cue (`CUE_V2 TYPE="4"`), in ms.
     pub grid_ms: Option<f64>,
-    /// Crossfade into and out of this item. Off for recorded sets, which follow gaplessly.
+    /// Crossfade into this item, on the beat when both have a grid; else it follows gaplessly.
     pub mix: bool,
 }
 
@@ -79,7 +79,6 @@ struct Feeder {
 struct Shared {
     engine: Mutex<Engine>,
     feeders: Mutex<HashMap<TrackId, Arc<Feeder>>>,
-    mix: Mutex<HashMap<TrackId, bool>>,
     /// Each loaded item's length from its decoder, in seconds.
     durations: Mutex<HashMap<TrackId, f64>>,
     failures: Mutex<Vec<DjEvent>>,
@@ -119,7 +118,6 @@ impl DjPlayer {
             self.stop_feeder(id);
         }
         engine.play(plan);
-        lock(&self.shared.mix).insert(item.id, item.mix);
         drop(engine);
         self.spawn_feeder(item.id, decoder, None);
         Ok(())
@@ -133,12 +131,7 @@ impl DjPlayer {
         let current = engine
             .current()
             .ok_or_else(|| playback("nothing is playing"))?;
-        let mixes = item.mix
-            && lock(&self.shared.mix)
-                .get(&current)
-                .copied()
-                .unwrap_or(false);
-        engine.set_options(if mixes {
+        engine.set_options(if item.mix {
             TransitionOptions::default()
         } else {
             TransitionOptions::GAPLESS
@@ -152,7 +145,6 @@ impl DjPlayer {
         for id in replaced {
             self.stop_feeder(id);
         }
-        lock(&self.shared.mix).insert(item.id, item.mix);
         drop(engine);
         self.spawn_feeder(item.id, decoder, Some(t.in_start));
         Ok(kind(t.kind))
@@ -185,6 +177,26 @@ impl DjPlayer {
         }
         if let Some(t) = next {
             for (id, f) in feeders.iter() {
+                if *id != current {
+                    f.restart_at(t.in_start);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Moves the playing item's end, as when gig preview is turned on or off; `None` is the end of its file. A queued
+    /// item is planned again.
+    pub fn set_end(&self, end_ms: Option<u64>) -> Result<(), TgdError> {
+        let mut engine = lock(&self.shared.engine);
+        let current = engine
+            .current()
+            .ok_or_else(|| playback("nothing is playing"))?;
+        let end = end_ms
+            .map(|ms| ms as f64 / 1000.0)
+            .or_else(|| lock(&self.shared.durations).get(&current).copied());
+        if let Some(t) = engine.set_end(end).map_err(engine_error)? {
+            for (id, f) in lock(&self.shared.feeders).iter() {
                 if *id != current {
                     f.restart_at(t.in_start);
                 }
@@ -240,7 +252,6 @@ impl DjPlayer {
         for event in &events {
             if let DjEvent::Ended { id } | DjEvent::Failed { id, .. } = event {
                 self.stop_feeder(*id);
-                lock(&self.shared.mix).remove(id);
                 lock(&self.shared.durations).remove(id);
             }
         }
@@ -313,7 +324,6 @@ impl DjPlayer {
             shared: Arc::new(Shared {
                 engine: Mutex::new(engine),
                 feeders: Mutex::new(HashMap::new()),
-                mix: Mutex::new(HashMap::new()),
                 durations: Mutex::new(HashMap::new()),
                 failures: Mutex::new(Vec::new()),
                 scratch: Mutex::new(Vec::new()),
@@ -580,6 +590,39 @@ mod tests {
         // Without grids, the default crossfade is 0 s: gapless.
         p.play(item(3, true)).unwrap();
         assert_eq!(p.enqueue(item(4, true)).unwrap(), DjTransitionKind::Gapless);
+    }
+
+    #[test]
+    fn the_queued_item_decides_whether_it_is_mixed() {
+        let gridded = |id, mix| DjItem {
+            bpm: Some(120.0),
+            grid_ms: Some(0.0),
+            ..item(id, mix)
+        };
+        let p = player();
+        // Gig preview turned on while track 1 played: 1 was started without a mix.
+        p.play(gridded(1, false)).unwrap();
+        assert_eq!(
+            p.enqueue(gridded(2, true)).unwrap(),
+            DjTransitionKind::BeatMatched
+        );
+        assert_eq!(
+            p.enqueue(gridded(3, false)).unwrap(),
+            DjTransitionKind::Gapless
+        );
+    }
+
+    #[test]
+    fn an_end_set_while_playing_stops_the_item_there() {
+        let p = player();
+        p.play(item(1, false)).unwrap();
+        p.enqueue(item(2, false)).unwrap();
+        p.set_end(Some(500)).unwrap();
+        settle();
+        let (events, frames) = render_until(&p, 5.0, &DjEvent::Ended { id: 2 });
+        assert!(events.contains(&DjEvent::Started { id: 2 }), "{events:?}");
+        // Half of the first second, and the whole of the second one.
+        assert!((72_000..=72_000 + 480).contains(&frames), "{frames}");
     }
 
     #[test]
