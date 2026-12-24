@@ -1330,8 +1330,24 @@ pub fn seek(seconds: f64) {
 }
 
 async fn send_remote(kind: &'static str, seconds: Option<f64>) {
+    let assumed = match kind {
+        command_kind::PLAY => Some("Playing"),
+        command_kind::PAUSE => Some("Paused"),
+        _ => None,
+    };
+    let before = assumed.and_then(remote::assume_state);
+    if before.is_some() {
+        changed();
+    }
     let result = remote::send(kind, seconds).await;
     if !result.ok {
+        // It did not: show what it was doing, unless it has said something else since.
+        if let Some(before) = before
+            && remote::remote_snapshot().map(|s| s.state).as_deref() == assumed
+        {
+            remote::assume_state(&before);
+            changed();
+        }
         let name = remote_device_name().unwrap_or_else(|| "The other device".to_owned());
         errors::info(&format!("{name} did not take that"), result.reason);
     }
