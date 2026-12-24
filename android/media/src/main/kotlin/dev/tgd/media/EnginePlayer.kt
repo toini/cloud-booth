@@ -83,6 +83,8 @@ class EnginePlayer(
     /** The entry queued in the engine behind the playing one. */
     private var queuedId: Long? = null
     private var lastPositionMs = 0L
+    /** When Next was pressed with no item after this one, until that item comes. */
+    private var nextAskedAtMs: Long? = null
     /** Each entry's length from its file, once the engine has opened it; the metadata's PLAYTIME can be off. */
     private val durationsMs = HashMap<Long, Long>()
     /** Bumped by every load, so the result of an older one is ignored. */
@@ -171,9 +173,13 @@ class EnginePlayer(
     }
 
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
-        // Next at the end of the queue names no item: stay, rather than start the track again.
+        // Next at the end of the queue names no item: stay, rather than start the track again. The app queues one track ahead,
+        // so a second quick press can come before the track it asks for: [handleAddMediaItems] carries it out.
         val next = seekCommand == Player.COMMAND_SEEK_TO_NEXT || seekCommand == Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM
-        if (next && mediaItemIndex == C.INDEX_UNSET) return Futures.immediateVoidFuture()
+        if (next && mediaItemIndex == C.INDEX_UNSET) {
+            nextAskedAtMs = SystemClock.elapsedRealtime()
+            return Futures.immediateVoidFuture()
+        }
         val target = if (mediaItemIndex == C.INDEX_UNSET) index else mediaItemIndex
         val position = if (positionMs == C.TIME_UNSET) 0 else positionMs
         if (target !in entries.indices) return Futures.immediateVoidFuture()
@@ -213,6 +219,12 @@ class EnginePlayer(
     override fun handleAddMediaItems(index: Int, mediaItems: MutableList<MediaItem>): ListenableFuture<*> {
         entries = entries.toMutableList().apply { addAll(index, mediaItems.map { Entry(nextId++, it) }) }
         if (index <= this.index && entries.size > mediaItems.size) this.index += mediaItems.size
+        val asked = nextAskedAtMs
+        nextAskedAtMs = null
+        if (prepared && asked != null && SystemClock.elapsedRealtime() - asked < NEXT_WAITS_MS && this.index + 1 in entries.indices) {
+            if (ended) playWhenReady = true
+            return load(this.index + 1, 0)
+        }
         return syncQueued()
     }
 
@@ -254,6 +266,7 @@ class EnginePlayer(
     /** Plays entry [at] from [positionMs], then queues the one after it. */
     private fun load(at: Int, positionMs: Long): ListenableFuture<*> {
         val token = ++loadToken
+        nextAskedAtMs = null
         index = at
         loaded = false
         ended = false
@@ -560,6 +573,9 @@ class EnginePlayer(
 
     companion object {
         private const val TAG = "EnginePlayer"
+
+        /** How long a Next waits for its track. The app adds one within a second; later it is a new list, not an answer. */
+        private const val NEXT_WAITS_MS = 3_000L
 
         private val COMMANDS = Player.Commands.Builder()
             .addAll(
