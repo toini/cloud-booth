@@ -290,6 +290,8 @@ mod native {
         reached: bool,
         /// `current` was taken over from the service, and player.rs has not called `play` for it yet.
         adopted: bool,
+        /// `current` went to the service before its row was here, so without the tempo and beatgrid a mix needs.
+        without_grid: bool,
     }
 
     thread_local! {
@@ -531,8 +533,12 @@ mod native {
     }
 
     fn start_file(file_id: &str, url: &str, at: f64) {
-        with(|o| o.reached = false);
-        service::play_files(&[describe(file_id, url)], 0, millis(at), true);
+        let item = describe(file_id, url);
+        with(|o| {
+            o.reached = false;
+            o.without_grid = item.bpm.is_none();
+        });
+        service::play_files(&[item], 0, millis(at), true);
         send_next();
     }
 
@@ -571,6 +577,7 @@ mod native {
                 o.last_whole_second = -1;
             });
             if playing_file.as_deref() == Some(file_id) {
+                with(|o| o.without_grid = false);
                 // Already there: the service moved on to it by itself.
                 with(|o| o.reached = true);
                 if let Some(start) = start.filter(|s| !starts_there(state.position_ms, *s)) {
@@ -587,6 +594,15 @@ mod native {
         }
         if rebound {
             with(|o| o.end_at = stop);
+            // A restored track starts a preview set: load it again, now that its tempo is known.
+            if with(|o| o.without_grid) && describe(file_id, url).bpm.is_some() {
+                start_file(
+                    file_id,
+                    url,
+                    start.unwrap_or_else(|| seconds(state.position_ms)),
+                );
+                return;
+            }
             if let Some(start) = start
                 && !(followed && starts_there(state.position_ms, start))
             {
@@ -655,7 +671,9 @@ mod native {
             o.reached = false;
             o.last_whole_second = -1;
         });
-        service::play_files(&[describe(file_id, url)], 0, millis(position), false);
+        let item = describe(file_id, url);
+        with(|o| o.without_grid = item.bpm.is_none());
+        service::play_files(&[item], 0, millis(position), false);
     }
 
     pub fn pause() {
