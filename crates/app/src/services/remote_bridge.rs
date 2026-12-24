@@ -61,6 +61,7 @@ thread_local! {
 }
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    crate::platform::check_ui_thread("remote_bridge");
     STATE.with(|s| f(&mut s.borrow_mut()))
 }
 
@@ -77,7 +78,7 @@ pub async fn start() {
         s.player_idle_ms = player_ms;
         s.controller_idle_ms = controller_ms;
     });
-    wasm_bindgen_futures::spawn_local(async {
+    crate::platform::spawn(async {
         loop {
             browser::sleep(POLICY_INTERVAL).await;
             evaluate().await;
@@ -98,7 +99,7 @@ fn on_visibility_changed(visible: bool) {
             s.hidden_since = browser::epoch_ms();
         }
     });
-    wasm_bindgen_futures::spawn_local(evaluate());
+    crate::platform::spawn(evaluate());
 }
 
 /// Something is loaded in this tab (here or on its TV): a player, not a controller.
@@ -112,6 +113,11 @@ fn playing_here() -> bool {
             player::state(),
             PlaybackState::Playing | PlaybackState::Loading
         )
+}
+
+/// Whether the state here can lag behind the player: a play right after a pause would find it still playing.
+fn state_is_late() -> bool {
+    cfg!(not(target_arch = "wasm32")) && !player::is_casting()
 }
 
 /// §2.1: a player stays connected while it plays, while it is visible, and for
@@ -176,6 +182,7 @@ pub fn on_joined() {
     publish(true);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 /// Last press wins (§4.4): another tab started playing.
 pub fn on_superseded() {
     if playing_here() {
@@ -284,6 +291,7 @@ fn build() -> PlayerSnapshot {
     }
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 /// Carries out a controller's command on this tab's playback.
 pub async fn handle(command: RemoteCommand) -> CommandResult {
     let id = command.command_id.clone().unwrap_or_default();
@@ -292,14 +300,15 @@ pub async fn handle(command: RemoteCommand) -> CommandResult {
     }
     match command.kind.as_deref() {
         // Pause and play are absolute: on Cast both are one toggle, so guard on
-        // the state rather than flip it twice.
+        // the state rather than flip it twice. Android's player is a service
+        // whose state arrives late here, so there the command always goes on.
         Some(command_kind::PLAY) => {
-            if !playing_here() {
+            if state_is_late() || !playing_here() {
                 player::resume().await;
             }
         }
         Some(command_kind::PAUSE) => {
-            if playing_here() {
+            if state_is_late() || playing_here() {
                 player::pause();
             }
         }

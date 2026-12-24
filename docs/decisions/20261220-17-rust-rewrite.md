@@ -155,6 +155,9 @@ build taught us, beyond the spike:
   session commands, which only the app's own uid may send. A new sign-in flow on the phone/TV must go through
   those commands too, never write `CredentialStore` from the UI process. `onTaskRemoved` plays on while playing and
   stops the service when paused (`TaskRemovedTest`).
+- **A start could stay a white page** (2026-12-23). tao read its messages only when `ALooper` reported a wake, and `ALooper` reports
+  only the lifecycle event when both land in one poll. The page's "initialize" then waited for a wake that never came. We vendor
+  tao 0.34.8 with upstream's fix (`patches/tao`, see its `PATCHED.md`), because Dioxus 0.7 can't use the version that has it.
 - **Configuration changes stay in the activity.** Re-creating the activity would end the process (above). The
   manifest's `configChanges` lists every change Android can report, so rotation, density and font size during playback
   keep the UI and the playback. When the system drops the activity anyway ("Don't keep activities", or the process is
@@ -182,3 +185,116 @@ instead of always through `<audio>`. Cast, Discover store streams and browsers w
 Decision 7's sideloading of the phone, tablet and TV build is replaced by the Play internal testing track
 ([20261220-91](20261220-91-ota-updates.md)). Both packages are built, signed with the upload key and uploaded on every merge
 to `master`. `adb install` stays for debug builds.
+
+## Amendment 2026-12-20: the platform seam, so the web pages run on Android
+
+The implementation notes above left the Android app with a small UI of its own, because the web services call the browser.
+Toni asked for the full Cloud Booth UI on the phone, tablet and TV, so the services now reach the browser or the device through one seam,
+and the Android build renders the web's own pages (`crate::App`).
+
+- **`crates/app/src/platform/`** has one API with two implementations, chosen at compile time: `web.rs` (`target_arch = "wasm32"`, the
+  web build's own code moved there unchanged) and `native.rs` (every other target: Android, and the host where `cargo test` runs).
+  It covers spawning tasks, `localStorage`/`sessionStorage`, logging, the clock, timers, HTTP, history, the bytes cache, the clipboard,
+  focus and title. The call sites keep their names (`browser::local_get`, `http::get`, `router::navigate`).
+- **Compile-time, not run-time.** `web-sys`, `js-sys` and `wasm-bindgen` are now wasm32-only dependencies. A browser call that bypasses the
+  seam fails to build for Android, so it never reaches a device as a panic. We chose functions picked by `cfg` over trait objects:
+  there is one implementation per build, and the web build's code and behaviour stay byte for byte as they were.
+- **Native implementations.** Storage is a map loaded from `local-storage.json` in the app's files folder and written through on each
+  change. The WebView's own `localStorage` does not survive an app restart. HTTP is reqwest with rustls on the tokio runtime that
+  dioxus-desktop starts. Relative URLs resolve against the server the device signed in to, and Drive API URLs go to the development Drive
+  stand-in when the sign-in named one. History is a stack in memory: a script takes over the WebView's link clicks, and Android's Back pops
+  the stack (`MediaBridge.setBackEnabled`). The DOM is reached through `document::eval`. The access token comes from the media service's
+  credential store (`MediaBridge.accessToken`).
+- **Event handlers run on the UI thread.** On Android, dioxus-desktop calls event handlers on the WebView's request thread, under a
+  lock, while renders and tasks run on the event-loop thread. The services keep their state in `thread_local!`, so a handler that
+  touched it read and wrote a second, empty copy: the pause button saw a stopped player. Every handler that reaches a service is
+  therefore wrapped in `platform::on_ui`, which is the handler itself on the web and on Android hands a call from another thread to a
+  task on the UI thread. Each service's state accessor carries a tripwire (`platform::check_ui_thread`) that logs
+  `[thread] … touched off the UI thread` once on Android when a handler was missed. We chose the wrapper over moving the state into
+  `Sync` statics, which the `Rc` values in it and the ban on `unsafe` rule out, and over patching dioxus-desktop to send events to the
+  event-loop thread, because the WebView needs the answer (`preventDefault`) synchronously.
+- **The shared pages get the server and a token from the media service.** The service runs in its own `:playback` process and
+  keeps the only copy of the credentials. The pages ask it with two more custom session commands: `ENVIRONMENT` (server and Drive
+  base) and `ACCESS_TOKEN`. Only this app's own controllers (same uid) may send them, as with the sign-in commands. What the activity's
+  saved state keeps is now the page's route, not the place in the browse tree: `router::replace` brings it back on restart.
+- **The remote hub on Android** is a tokio-tungstenite WebSocket, with the same frames and reconnection as the browser's. A native
+  client can set headers, so the ticket goes in `Authorization` rather than the URL. The server's same-origin checks (ticket and hub)
+  are a browser's defence, and this app is the server's own client, so those two calls send `Origin: <server origin>`
+  (`platform::native::server_origin`). Its other calls don't: `/api/spotify/*` takes a caller with an `Origin` for a browser.
+- **The player's output is a seam of its own** (`services/audio.rs`). On the web it is `player.js`, unchanged. On Android it is the Media3
+  `PlaybackService`: `PlayerService` (queue, continuous play, gig preview) stays the same Rust, and the output queues Drive files as
+  `file|<fileId>` media ids (`MediaBridge.playFiles`), with the next one always queued in the service (`setNext`), so Next works from a
+  headset and the lock screen (since 2026-12-22). That way playback also goes on with the screen off. When neither continuous play nor
+  gig preview is on, the next one is marked `waits` and the service stops before it; only Next goes on to it. The bridge has no callbacks, so a poller reads the service
+  four times a second and raises the events `player.js` raised.
+- **One activity per process** (added 2026-12-22, after a crash on a Tab S11). tao aborts when Android creates a second activity in a
+  live process, and ends the process when the first is destroyed. Android does both: a relaunch that clears the task makes the new
+  activity before it destroys the old one, and a configuration change that no manifest can list (a system overlay) makes the activity
+  again. `OneActivityApp` (the application class, in `android/media`) catches both before the native side runs, and `RestartActivity`,
+  in a process of its own, starts the activity in a fresh process, on the same page when it was made again. Releasing
+  `ndk_context` ourselves was not enough, because the process still exits with the old activity.
+  Since 2026-12-23 the app ends its process itself, two seconds after tao's event loop: tao's `exit` runs the exit handlers, which took
+  the graphics driver down under threads that still drew, and that aborted. The two seconds let the media service of a paused app stop.
+- **A page that starts joins what the service plays** (`audio::adopt`). It used to load its remembered track, paused, over it, which
+  stopped the music after every restart of the UI.
+- **What stays web-only for now.** Cast: the Web Sender SDK does not run in a WebView, so the Cast button does not show and the system
+  output switcher covers it. SoundCloud previews in the crate page (`soundcloud-widget.js`).
+- **Waveforms on Android.** A WAV's peaks come from `tgd-core::peaks` over range reads, as `waveform.js` takes them over the network (80
+  windows of 32 KB, four at a time). Any other file (MP3, M4A, FLAC, AIFF) is decoded at the same 80 points by the DJ engine's decoder
+  (`services/sampled_peaks.rs`, since 2026-12-22): four worker threads ask the page's task for 64 KB blocks, because the token lives there,
+  and jump with `Decoder::seek_near`, which may land a little off. An exact seek reads a variable bit rate MP3 up to the target. For a
+  one-hour file this reads 2 to 6% of an MP3, 3 to 5% of an M4A and 8 to 14% of a FLAC. The picture is kept in the seam's cache.
+  A FLAC over 5 MB goes another way (same day, after a six-minute one took over 75 seconds): it has no index, so the decoder searched for
+  each point with several reads one after another. Now 15 reads spread over the file map time to bytes, and each point is one read of 64 KB
+  (more when the frames are long) decoded by itself behind a copy of the header, read again if it fell outside its bar.
+- **Bandcamp previews play in the media service** (added 2026-12-22). The page queues one as `file|<id>` with the server's preview route;
+  the service asks that route with its Bearer token, gets the CDN address, and the DJ engine reads it in ranges as it reads the cast
+  relay. The address is signed: it is never logged or kept. The server that knows Bearer on that route must be live before the app that
+  needs it.
+- **Sign-in on Android** is the `/login` page in `src/android/sign_in.rs`, styled as the web's login card: pairing from a signed-in
+  browser (ADR 20261220-52, amendment 2026-12-21) with its code and QR code, plus the development sign-in in debug builds.
+
+## Amendment 2026-12-22: the media library is loaded in parallel and kept on the device
+
+On a real Drive, `mobile-ffi`'s `load_library` took about a minute at every start (Tab S11, build 0.270.0). It listed the audio files,
+listed the folders, found the collection and downloaded it, one request after another, up to three times at once when the car asked for
+several lists, and kept nothing. The phone, tablet and TV pages no longer use it (they load like the web app, whose cached
+collection and file index live in the platform seam's file cache); the media service does, for the car and other media browsers.
+
+- **What does not depend on each other runs at once:** the audio files, the folders, and finding and downloading the collection.
+- **A listing is split by date** (`drive_query::split_by_date`, for the pages too). Its pages come in order, because each needs the token
+  of the one before; its parts, by `modifiedTime`, are read at the same time. When Drive answers with a rate limit, the request waits and
+  is tried again up to three times.
+- **A playlist does not wait for the file index** (the pages, web and Android). On a Tab S11's first start the index took 51 s for 6,054
+  audio files and 6,238 folders, and opening a playlist waited for it, 31 to 41 s. Now a playlist waits 0.6 s for the index, which is
+  enough when the device has it stored, and otherwise asks Drive for its own files by name while the index goes on being built.
+- **One load at a time** in `TgdRepository`.
+- **The device keeps the parsed library** (`LibraryStore`: `library.json` in the app's private files, out of backups, versioned). A start
+  shows it at once and reads Drive again in the background; browsers are told when it changed. An unreadable or older copy is a miss.
+- **A sign-out, or a sign-in as someone else, deletes it**, and a load still running then keeps nothing. The pages' file cache and
+  in-memory collection are cleared at sign-out too; before, they stayed.
+- **The log says how long each step took** (`TgdLibrary` in logcat): step names, milliseconds and counts, never a name or an id.
+
+Against a fake Drive with the same number of files and 7 s per listing page (what 51 s works out to), an Android emulator had a playlist
+playable 1.3 s after the tap and the index ready after 15 s. How Drive itself answers that many listings at once is not measured yet.
+
+Rejected: keeping only the Drive file index and asking Drive for changes, as the pages do. It saves the listing but still needs the
+collection before anything shows, and the car's tree is small enough to keep whole.
+
+## Amendment 2026-12-24: the car searches with the shared index
+
+The car's typed and voice search matched title, artist and album in Kotlin, over the playlists' tracks only. It now asks the search
+box's index (`crates/core/src/search.rs`) through `mobile-ffi`'s `LibrarySearch`.
+
+- **What a search looks at is a second file on the device** (`search.json`, next to `library.json`, with the same rules: private, out of
+  backups, versioned, deleted at sign-out). It holds every playable track with its label, comments, file name, stars and year, and which
+  playlists hold it.
+- **A start does not read it.** The first search does, and builds the index. An app updated from before it has no such file: its first
+  search waits for the refresh every start makes.
+- **Voice requests** are interpreted in core (`Index::spoken`), with a table test.
+
+On car emulators with 6,000 made-up tracks the first search after a restart was ready in 15 to 29 ms, and a search took at most 14 ms.
+
+Rejected: the extra fields in `library.json`. Every start would read them, a track is in it once per playlist entry, and the new version
+would make the first start after the update wait for Drive. Also rejected: indexing the media library as it was, which lacks the tracks
+in no playlist and most of the metadata.

@@ -1,7 +1,7 @@
 # Google Cloud Run Deployment
 
-> **Status: live on the Rust server** since 2026-12-20, revision `traktor-google-drive-00064-hub` (since 2026-12-22, the web DJ engine), image
-> `gcr.io/traktor-toni-2025/traktor-google-drive:rust-e044911` ([ADR 20261220-17](docs/decisions/20261220-17-rust-rewrite.md),
+> **Status: live on the Rust server** since 2026-12-20, revision `traktor-google-drive-00096-xef` (since 2026-12-24, the DJ engine on by default), image
+> `gcr.io/traktor-toni-2025/traktor-google-drive:rust-b7ad397` ([ADR 20261220-17](docs/decisions/20261220-17-rust-rewrite.md),
 > "Strangler"). The last .NET revision, `traktor-google-drive-00056-4h2`, still exists in Cloud Run as a rollback target; its code is in git
 > history (the .NET projects were deleted after the cutover).
 >
@@ -52,9 +52,12 @@ Smoke-test the tagged URL the command prints (`https://rust---traktor-google-dri
 its sign-in screen. Google sign-in only works on
 origins authorized for the OAuth client (GCP project `gdrive-toni-268419`), so test sign-in on the main URL after the move.
 
-Then move traffic, and keep the previous revision's name for rollback:
+Then move traffic, and keep the previous revision's name for rollback. The first command is the test gate: it waits for the
+suite's run of that commit on `master`, and traffic moves only if it passed. A rollback needs no gate. If GitHub started no run for the commit, start one with
+`gh workflow run rust.yml --ref master`, which tests the newest commit of `master`; an older one can't get a run any more.
 
 ```bash
+scripts/require-suite.sh $TAG && \
 gcloud run services update-traffic traktor-google-drive --project traktor-toni-2025 --region europe-north1 \
   --to-revisions=<new revision>=100
 # rollback
@@ -72,6 +75,8 @@ The server reads configuration the way ASP.NET did: an env var `Section__Key` is
 | `GoogleOAuth__ClientSecret` | secret `traktor-google-oauth-client-secret` | The web client's secret: the code flow and server auth codes from Android |
 | `AuthSession__CookieSecret` | secret `traktor-auth-cookie-secret` | Seals the `tgd_session` cookie and device sessions (32+ chars). Same key as .NET, so sessions carried over |
 | `RemoteAuth__TicketSecret` | secret `remote-ticket-secret` | Signs remote and cast tickets |
+| `Spotify__ClientId`, `Spotify__RedirectUri` | env | The Spotify developer app's client id, and `https://traktor-google-drive-194132977379.europe-north1.run.app/api/spotify/callback`, which must be on its list of redirect URIs ([ADR 20261222-46](docs/decisions/20261222-46-spotify-playlists.md)). Without all three `Spotify__*` values nothing of Spotify shows |
+| `Spotify__ClientSecret` | secret `spotify-client-secret` | That app's client secret |
 | `RemoteAuth__AllowedUsers` | env | Who may sign in (emails or Drive permission ids) |
 | `RemoteAuth__GoogleClientIds` | unset | Accepted token audiences, `;`-separated. Unset means the web client only; when set it replaces that, so list the web client too |
 

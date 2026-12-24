@@ -12,6 +12,8 @@ pub struct Revisions {
     pub errors: Signal<u64>,
     pub player: Signal<u64>,
     pub collection: Signal<u64>,
+    /// The collection must be loaded again: a retry, another file, a sign-out.
+    pub reload: Signal<u64>,
     pub cast: Signal<u64>,
     pub remote: Signal<u64>,
     pub route: Signal<String>,
@@ -19,6 +21,8 @@ pub struct Revisions {
     pub discover: Signal<u64>,
     /// `CrateService.Changed`: its own progress, plus every Discover change.
     pub crates: Signal<u64>,
+    /// The Spotify connection, its lists or a sign-in in progress changed.
+    pub spotify: Signal<u64>,
 }
 
 thread_local! {
@@ -27,11 +31,13 @@ thread_local! {
 
 /// Called once by the root component, before anything renders.
 pub fn install(revisions: Revisions) {
+    crate::platform::check_ui_thread("notify");
     REVISIONS.with(|r| *r.borrow_mut() = Some(revisions));
 }
 
 #[must_use]
 pub fn revisions() -> Option<Revisions> {
+    crate::platform::check_ui_thread("notify");
     REVISIONS.with(|r| *r.borrow())
 }
 
@@ -57,6 +63,29 @@ pub fn collection_changed() {
     bump(|r| r.collection);
 }
 
+/// Components that hold the collection load it again.
+pub fn collection_reload() {
+    bump(|r| r.reload);
+}
+
+/// Subscribes the caller to [`collection_reload`]; the count tells one load from the next.
+pub fn watch_reload() -> u64 {
+    revisions().map_or(0, |r| (r.reload)())
+}
+
+/// [`watch_reload`]'s count, without subscribing.
+pub fn reload_count() -> u64 {
+    revisions().map_or(0, |r| *r.reload.peek())
+}
+
+/// Subscribes the calling component to the collection's loading steps and its arrival.
+pub fn watch_collection() {
+    if let Some(r) = revisions() {
+        let _ = (r.collection)();
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub fn cast_changed() {
     bump(|r| r.cast);
 }
@@ -103,6 +132,17 @@ pub fn discover_changed() {
 /// A crate lookup's progress changed.
 pub fn crates_changed() {
     bump(|r| r.crates);
+}
+
+pub fn spotify_changed() {
+    bump(|r| r.spotify);
+}
+
+/// Subscribes the calling component (or memo) to Spotify.
+pub fn watch_spotify() {
+    if let Some(r) = revisions() {
+        let _ = (r.spotify)();
+    }
 }
 
 /// Subscribes the calling component (or memo) to Discover.

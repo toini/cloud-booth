@@ -17,14 +17,16 @@ let node = null;
 let worker = null;
 
 let nextId = 1;
-const tracks = new Map();   // engine id -> { fileId, rate, duration, info }
+const tracks = new Map();   // engine id -> { fileId, rate, duration, info, mix }
 const opening = new Map();  // engine id -> { resolve, reject }
-let currentId = null;       // engine id of the track loaded with load()
+let currentId = null;       // engine id of the track that plays: loaded with load(), or handed over to
+let fadingOut = null;       // engine id of a fade's outgoing track, until it ends
 let queued = null;          // { id, info } waiting for the engine to take it (enqueue refused while fading)
 let ops = Promise.resolve();
 
 let listener = () => {};
-const last = { clock: 0, current: null, positions: new Map() };
+const last = { clock: 0, current: null, tempo: 1, positions: new Map() };
+let mixer = null;           // the last setMixer(), for an engine that starts after it
 const stats = { opens: [], transitions: [] };
 
 /** Starts the engine once. Resolves true when it can play, false when the page should use <audio>. */
@@ -59,6 +61,8 @@ async function boot() {
     await ready;
     node.port.onmessage = (e) => fromWorklet(e.data);
     node.connect(ctx.destination);
+    if (mixer) send({ type: 'mixer', ...mixer });
+    ctx.onstatechange = () => listener({ type: 'context', state: ctx.state });
 
     worker = new Worker(BASE + 'decode-worker.js', { type: 'module' });
     worker.onmessage = (e) => fromWorker(e.data);
@@ -67,9 +71,19 @@ async function boot() {
     node.port.postMessage({ type: 'port', port: channel.port2 }, [channel.port2]);
 }
 
-/** Called with every change: { type: 'tick' | 'started' | 'handover' | 'ended' | 'failed' | 'net', ... } */
+/** Called with every change: { type: 'tick' | 'started' | 'handover' | 'ended' | 'failed' | 'net' | 'context', ... } */
 export function subscribe(fn) {
     listener = fn;
+}
+
+/** Whether the audio output runs. A platform may suspend it: mobile Safari does in the background. */
+export const running = () => ctx?.state === 'running';
+
+/** Asks for the output to run again; resolves with whether it does within `ms`. */
+export async function wake(ms = 1_000) {
+    if (!ctx) return false;
+    if (!running()) await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, ms))]);
+    return running();
 }
 
 const send = (m) => node?.port.postMessage(m);
@@ -103,23 +117,23 @@ const planOf = (id, t, start) => ({
 });
 
 /**
- * Loads `fileId` and plays it from `info.start` (or holds it there when `play`
- * is false). `info`: { url, blob, start, end, bpm, gridMs }. Resolves with the
+ * Loads `fileId` and plays it from `info.start`, or holds it there when
+ * `playing()`, asked once the file is open, says no. `info`: { url, blob, start, end, bpm, gridMs }. Resolves with the
  * engine id; rejects with { status } when the file cannot be opened.
  */
-export function load(fileId, info, play) {
+export function load(fileId, info, playing) {
     // Resumed inside the click that started it, before anything awaits.
-    if (play && ctx.state !== 'running') ctx.resume().catch(() => {});
+    if (playing() && ctx.state !== 'running') ctx.resume().catch(() => {});
     return serial(async () => {
         const old = [...tracks.keys()];
         queued = null;
         const t = await open(fileId, info);
         for (const id of old) forget(id);
+        fadingOut = null;
         currentId = t.id;
         const track = tracks.get(t.id);
         send({ type: 'play', ...planOf(t.id, track, Math.max(0, info.start ?? 0)) });
-        if (!play) send({ type: 'pause' });
-        else send({ type: 'resume' });
+        send({ type: playing() ? 'resume' : 'pause' });
         return t.id;
     });
 }
@@ -131,11 +145,16 @@ export function load(fileId, info, play) {
 export function queue(fileId, info, mix) {
     return serial(async () => {
         if (currentId == null) return;
-        const same = [...tracks.entries()].find(([id, t]) => id !== currentId && t.fileId === fileId
-            && t.info.start === info.start && t.info.end === info.end);
+        const waiting = () => [...tracks.keys()].filter((id) => id !== currentId && id !== fadingOut);
+        const same = waiting().map((id) => tracks.get(id)).find((t) => t.fileId === fileId
+            && t.info.start === info.start && t.info.end === info.end && t.mix === mix);
         if (same) return;
         const t = await open(fileId, info);
         if (currentId == null) { forget(t.id); return; }
+        // The one it replaces goes, or asking for that one again would find it still here.
+        for (const id of waiting()) if (id !== t.id) forget(id);
+        const track = tracks.get(t.id);
+        if (track) track.mix = mix;
         queued = { id: t.id, mix };
         sendQueued();
     });
@@ -153,17 +172,22 @@ export function clearQueue() {
     return serial(async () => {
         queued = null;
         send({ type: 'clearNext' });
-        for (const id of [...tracks.keys()]) if (id !== currentId && !isPlaying(id)) forget(id);
+        for (const id of [...tracks.keys()]) if (id !== currentId && id !== fadingOut) forget(id);
     });
 }
-
-const isPlaying = (id) => last.current === id;
 
 export function pause() { send({ type: 'pause' }); }
 
 export function resume() {
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
     send({ type: 'resume' });
+}
+
+/** The player's tempo, key lock and EQ, for every track: { tempo, keyLock, low, mid, high }, the bands in dB. */
+export function setMixer(m) {
+    mixer = m;
+    last.tempo = m.tempo; // no tick says so while paused; during a fade the next one corrects it
+    send({ type: 'mixer', ...m });
 }
 
 export function seek(seconds) { send({ type: 'seek', seconds: Math.max(0, seconds) }); }
@@ -179,8 +203,18 @@ export function stop() {
     if (node) send({ type: 'stop' });
     if (worker) for (const id of [...tracks.keys()]) forget(id);
     currentId = null;
+    fadingOut = null;
     last.current = null;
     last.positions.clear();
+}
+
+/** `fileId` has been downloaded whole: whatever is loaded of it reads from `blob` from now on. */
+export function useBlob(fileId, blob) {
+    for (const [id, t] of tracks) {
+        if (t.fileId !== fileId || t.info.blob) continue;
+        t.info = { ...t.info, blob };
+        worker?.postMessage({ type: 'blob', id, blob });
+    }
 }
 
 /** Renews a stalled track's reads after a sign-in. */
@@ -192,7 +226,7 @@ export function retry() {
 export function now() {
     const id = last.current;
     const t = id != null ? tracks.get(id) : null;
-    return t ? { fileId: t.fileId, position: last.positions.get(id) ?? 0, duration: t.duration ?? 0, id } : null;
+    return t ? { fileId: t.fileId, position: last.positions.get(id) ?? 0, duration: t.duration ?? 0, tempo: last.tempo, id } : null;
 }
 
 export function fileOf(id) {
@@ -204,6 +238,7 @@ export function debug() {
     return {
         running: ctx?.state ?? null,
         sampleRate: ctx?.sampleRate ?? null,
+        clock: last.clock,
         current: now(),
         loaded: [...tracks.entries()].map(([id, t]) => ({ id, fileId: t.fileId, rate: t.rate })),
         opens: stats.opens.slice(),
@@ -261,6 +296,7 @@ function onTick(m) {
     const rate = ctx.sampleRate;
     last.clock = m.clock;
     last.current = m.current;
+    last.tempo = m.tempo;
     last.positions = new Map(m.positions);
     // Engine order: a gapless hand-over is Ended(old) then Started(new) on the
     // same frame; a fade is FadeStarted then Started(new), and Ended(old) when
@@ -269,8 +305,10 @@ function onTick(m) {
     for (const [code, id, to, kind, frame] of m.events) {
         if (code === 1) {
             if (id !== currentId && currentId != null && tracks.has(id)) {
-                const gap = ended.has(currentId) ? frame - ended.get(currentId) : 0;
-                handover(currentId, id, 'gapless', frame, rate, gap);
+                const from = currentId;
+                const gap = ended.has(from) ? frame - ended.get(from) : 0;
+                handover(from, id, 'gapless', frame, rate, gap);
+                if (ended.has(from)) forget(from);
             }
             listener({ type: 'started', fileId: fileOf(id) });
         } else if (code === 2) {
@@ -281,10 +319,14 @@ function onTick(m) {
                 currentId = null;
                 listener({ type: 'ended', fileId });
             }
+            if (id === fadingOut) fadingOut = null;
             if (id !== currentId) forget(id);
             if (queued) sendQueued();
         } else if (code === 3) {
-            if (to !== currentId) handover(id, to, KINDS[kind], frame, rate, 0);
+            if (to !== currentId) {
+                fadingOut = id;
+                handover(id, to, KINDS[kind], frame, rate, 0);
+            }
         } else if (code === 4) {
             listener({ type: 'starved', fileId: fileOf(id) });
         }

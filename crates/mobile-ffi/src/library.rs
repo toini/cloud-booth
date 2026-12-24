@@ -1,13 +1,14 @@
 //! What the media browse tree shows, built from the parsed collection and the Drive index: the
 //! recorded sets, the playlist folders, and every playlist's entries with their Drive files.
 
+use serde::{Deserialize, Serialize};
 use tgd_core::models::EntryKind;
 use tgd_core::nml::{Collection, CuePointType, Playlist as NmlPlaylist, Track};
 
 use crate::drive::DriveIndex;
 
 /// A playable track: a collection track with a Drive file.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct MediaTrack {
     pub file_id: String,
     pub title: String,
@@ -22,7 +23,7 @@ pub struct MediaTrack {
     pub musical_key: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 pub enum MediaEntryKind {
     /// A collection track with a Drive file: `track` is set.
     Playable,
@@ -37,7 +38,7 @@ pub enum MediaEntryKind {
 }
 
 /// One row of a playlist, numbered as Traktor numbers it.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct MediaEntry {
     pub position: i32,
     pub title: String,
@@ -45,20 +46,20 @@ pub struct MediaEntry {
     pub track: Option<MediaTrack>,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct MediaPlaylist {
     pub uuid: String,
     pub name: String,
     pub entries: Vec<MediaEntry>,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct MediaFolder {
     pub name: String,
     pub playlists: Vec<MediaPlaylist>,
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, uniffi::Record)]
 pub struct MediaLibrary {
     /// The Drive file the collection was read from.
     pub collection_file_id: String,
@@ -70,6 +71,40 @@ pub struct MediaLibrary {
     pub root_playlists: Vec<MediaPlaylist>,
     /// How many collection tracks have a Drive file.
     pub playable_track_count: u32,
+}
+
+/// Bump when the stored shape, or what [`build`] derives, changes: an older file is then a miss.
+const STORED_VERSION: u32 = 1;
+
+#[derive(Deserialize)]
+struct Stored {
+    v: u32,
+    library: MediaLibrary,
+}
+
+#[derive(Serialize)]
+struct StoredRef<'a> {
+    v: u32,
+    library: &'a MediaLibrary,
+}
+
+/// The library as bytes, for the device's own copy (ADR 20261220-17, amendment 2026-12-22).
+#[must_use]
+pub fn encode(library: &MediaLibrary) -> Option<Vec<u8>> {
+    serde_json::to_vec(&StoredRef {
+        v: STORED_VERSION,
+        library,
+    })
+    .ok()
+}
+
+/// What [`encode`] wrote; `None` for anything unreadable or of another version.
+#[must_use]
+pub fn decode(bytes: &[u8]) -> Option<MediaLibrary> {
+    serde_json::from_slice::<Stored>(bytes)
+        .ok()
+        .filter(|s| s.v == STORED_VERSION)
+        .map(|s| s.library)
 }
 
 /// The web app's `IsRecording` (Playlist.razor): where Traktor and Toni keep set recordings.
@@ -94,7 +129,11 @@ fn non_empty(s: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn media_track(collection: &Collection, track: &Track, index: &DriveIndex) -> Option<MediaTrack> {
+pub(crate) fn media_track(
+    collection: &Collection,
+    track: &Track,
+    index: &DriveIndex,
+) -> Option<MediaTrack> {
     let file = index.resolve(&track.path)?;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let duration_ms = track

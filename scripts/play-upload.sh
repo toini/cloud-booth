@@ -6,7 +6,7 @@
 #
 # PLAY_ACCESS_TOKEN is an OAuth access token with the androidpublisher scope for an account that has release
 # rights in Play Console (in CI: the tgd-android-release service account through Workload Identity Federation).
-# <track> is the API name, e.g. "internal" or "automotive:internal". A never-published app accepts only draft
+# <track> is the API name, e.g. "internal" or "automotive:qa" (the car's internal testing). A never-published app accepts only draft
 # releases, so a "completed" release that Play refuses as such is sent again as a draft (then roll it out once in
 # Play Console). Prints the versionCode it uploaded; never prints the token.
 set -eu

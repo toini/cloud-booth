@@ -12,7 +12,6 @@ use serde::{Deserialize, Serialize};
 use tgd_core::models::playable_item::is_discover_id;
 
 use crate::browser;
-use crate::js;
 use crate::services::{auth, drive, player, remote};
 
 /// The TV's position never reaches the local element, so it is saved from here.
@@ -29,6 +28,9 @@ pub struct Snapshot {
     #[serde(rename = "fileId")]
     pub file_id: String,
     pub title: Option<String>,
+    /// Not in records from before 2026-12-24.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artist: Option<String>,
     #[serde(rename = "isWav")]
     pub is_wav: bool,
     pub duration: f64,
@@ -40,6 +42,8 @@ pub struct Snapshot {
 #[derive(Default)]
 struct State {
     remembered_id: Option<String>,
+    /// The title last saved with it.
+    remembered_title: Option<String>,
     restore_done: bool,
     last_cast_save: f64,
 }
@@ -49,6 +53,7 @@ thread_local! {
 }
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    crate::platform::check_ui_thread("memory");
     STATE.with(|s| f(&mut s.borrow_mut()))
 }
 
@@ -71,7 +76,7 @@ pub fn on_player_changed() {
         // A Cast session without media also reads as none, and must not wipe
         // the local track's record.
         if !player::is_casting() && with(|s| s.remembered_id.take()).is_some() {
-            let _ = js::remember_forget_playback();
+            store::forget();
         }
         return;
     };
@@ -83,6 +88,7 @@ pub fn on_player_changed() {
             v: VERSION,
             file_id: id,
             title: player::current_title(),
+            artist: player::current_artist(),
             is_wav: player::current_is_wav(),
             duration: player::duration(),
             position: 0.0,
@@ -92,17 +98,29 @@ pub fn on_player_changed() {
         return;
     }
 
-    if player::is_casting() {
+    // Android's player is a service the page cannot watch, so its position is saved from here too.
+    if player::is_casting() || cfg!(not(target_arch = "wasm32")) {
         let now = browser::epoch_ms();
+        // Paused, there may be no later change to save the position at.
+        let paused = player::state() == player::PlaybackState::Paused;
+        // After Next outside the app the title comes a moment later than the file.
+        let title = player::current_title();
         let due = with(|s| {
-            let due = now - s.last_cast_save >= CAST_SAVE_INTERVAL_MS;
+            let renamed = s.remembered_title != title;
+            let due = paused || renamed || now - s.last_cast_save >= CAST_SAVE_INTERVAL_MS;
             if due {
                 s.last_cast_save = now;
+                s.remembered_title.clone_from(&title);
             }
             due
         });
         if due {
-            let _ = js::remember_save_position(player::current_time());
+            store::save_progress(
+                title,
+                player::current_artist(),
+                player::duration(),
+                player::current_time(),
+            );
         }
     }
 }
@@ -111,10 +129,9 @@ fn remember(snapshot: &Snapshot, restored: bool) {
     let Ok(json) = serde_json::to_string(snapshot) else {
         return;
     };
-    let element = player::media_element();
-    if let Err(e) = js::remember_playback(&json, &element, restored) {
+    if let Err(e) = store::remember(&json, restored) {
         // Remembering is a convenience; it must never break playback.
-        browser::log(&format!("[PlaybackMemory] {}", browser::js_error_text(&e)));
+        browser::log(&format!("[PlaybackMemory] {e}"));
     }
 }
 
@@ -125,20 +142,19 @@ pub async fn restore() {
         return;
     }
 
-    let raw = match js::remember_read_playback() {
-        Ok(v) => v.as_string(),
+    let raw = match store::read() {
+        Ok(v) => v,
         Err(e) => {
             with(|s| s.restore_done = true);
             browser::log(&format!(
-                "[PlaybackMemory] storage unavailable, not restoring: {}",
-                browser::js_error_text(&e)
+                "[PlaybackMemory] storage unavailable, not restoring: {e}"
             ));
             return;
         }
     };
     let Some(snapshot) = parse(raw.as_deref()) else {
         with(|s| s.restore_done = true);
-        let _ = js::remember_forget_playback();
+        store::forget();
         return;
     };
 
@@ -158,7 +174,7 @@ pub async fn restore() {
                 "[PlaybackMemory] {} is gone from Drive; forgetting it",
                 snapshot.file_id
             ));
-            let _ = js::remember_forget_playback();
+            store::forget();
             return;
         }
         // Token rejected: the page's own load handles sign-in. Keep the record.
@@ -187,11 +203,110 @@ pub async fn restore() {
     player::cue(
         &snapshot.file_id,
         snapshot.title.clone(),
+        snapshot.artist.clone(),
         snapshot.is_wav,
         snapshot.duration,
         snapshot.position,
     )
     .await;
+}
+
+/// The record's storage: `remember.js` on the web, the same key in Rust on Android.
+#[cfg(target_arch = "wasm32")]
+mod store {
+    use crate::browser;
+    use crate::js;
+    use crate::services::player;
+
+    pub fn read() -> Result<Option<String>, String> {
+        js::remember_read_playback()
+            .map(|v| v.as_string())
+            .map_err(|e| browser::js_error_text(&e))
+    }
+
+    pub fn forget() {
+        let _ = js::remember_forget_playback();
+    }
+
+    pub fn remember(json: &str, restored: bool) -> Result<(), String> {
+        let element = player::media_element();
+        js::remember_playback(json, &element, restored).map_err(|e| browser::js_error_text(&e))
+    }
+
+    /// The TV's position. The page starts a track with its title and length, so the record has those.
+    pub fn save_progress(
+        _title: Option<String>,
+        _artist: Option<String>,
+        _duration: f64,
+        seconds: f64,
+    ) {
+        let _ = js::remember_save_position(seconds);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod store {
+    use std::cell::RefCell;
+
+    use super::{Snapshot, VERSION, parse};
+    use crate::browser;
+
+    const PLAYBACK_KEY: &str = "playback:v1";
+
+    thread_local! {
+        /// The file whose record this app keeps current, as `remember.js`'s `fileId`.
+        static FILE_ID: RefCell<Option<String>> = const { RefCell::new(None) };
+    }
+
+    pub fn read() -> Result<Option<String>, String> {
+        Ok(browser::local_get(PLAYBACK_KEY))
+    }
+
+    pub fn forget() {
+        crate::platform::check_ui_thread("memory");
+        FILE_ID.with(|f| *f.borrow_mut() = None);
+        browser::local_remove(PLAYBACK_KEY);
+    }
+
+    pub fn remember(json: &str, restored: bool) -> Result<(), String> {
+        let record: Snapshot = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        crate::platform::check_ui_thread("memory");
+        FILE_ID.with(|f| *f.borrow_mut() = Some(record.file_id));
+        if !restored {
+            browser::local_set(PLAYBACK_KEY, json);
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::cast_possible_truncation)]
+    pub fn save_progress(
+        title: Option<String>,
+        artist: Option<String>,
+        duration: f64,
+        seconds: f64,
+    ) {
+        if !seconds.is_finite() {
+            return;
+        }
+        crate::platform::check_ui_thread("memory");
+        let current = FILE_ID.with(|f| f.borrow().clone());
+        let Some(mut record) = parse(browser::local_get(PLAYBACK_KEY).as_deref()) else {
+            return;
+        };
+        if record.v != VERSION || current.as_deref() != Some(record.file_id.as_str()) {
+            return;
+        }
+        record.title = title.or(record.title);
+        record.artist = artist.or(record.artist);
+        if duration.is_finite() && duration > 0.0 {
+            record.duration = duration;
+        }
+        record.position = seconds;
+        record.saved_at = browser::epoch_ms() as i64;
+        if let Ok(json) = serde_json::to_string(&record) {
+            browser::local_set(PLAYBACK_KEY, &json);
+        }
+    }
 }
 
 /// A stored record, if it is this version's and names a file. A finished
@@ -228,6 +343,18 @@ mod tests {
             s.map(|s| (s.file_id, s.position)),
             Some(("f".to_owned(), 0.0))
         );
+    }
+
+    #[test]
+    fn keeps_the_artist_and_reads_a_record_without_one() {
+        let with = r#"{"v":1,"fileId":"f","title":"T","artist":"A","isWav":true,"duration":10.0,"position":2.0,"savedAt":1}"#;
+        let without = with.replace(r#""artist":"A","#, "");
+        for (record, artist) in [(with, Some("A")), (without.as_str(), None)] {
+            let s = parse(Some(record));
+            assert_eq!(s.as_ref().and_then(|s| s.artist.as_deref()), artist);
+            let json = s.and_then(|s| serde_json::to_string(&s).ok());
+            assert_eq!(json.as_deref(), Some(record));
+        }
     }
 
     #[test]

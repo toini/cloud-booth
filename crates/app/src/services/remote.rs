@@ -21,12 +21,15 @@ use tgd_core::remote::{
     CommandResult, DeviceHello, ErrorData, Frame, PlayerSnapshot, RemoteCommand, RoomState,
     SnapshotData, frame_type,
 };
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::JsCast;
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
 
 use crate::browser;
 use crate::http;
-use crate::js::{self, DotNetRef};
+#[cfg(target_arch = "wasm32")]
+use crate::js::DotNetRef;
 use crate::notify;
 use crate::services::{auth, player, remote_bridge};
 
@@ -53,12 +56,69 @@ enum Conn {
 }
 
 /// The socket and the closures that keep its handlers alive.
+#[cfg(target_arch = "wasm32")]
 struct Socket {
     ws: web_sys::WebSocket,
     generation: u64,
     _on_open: Closure<dyn FnMut(web_sys::Event)>,
     _on_message: Closure<dyn FnMut(web_sys::MessageEvent)>,
     _on_close: Closure<dyn FnMut(web_sys::CloseEvent)>,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Socket {
+    fn send(&self, text: &str) -> bool {
+        self.ws.send_with_str(text).is_ok()
+    }
+
+    /// Detaches the handlers, so the browser does not call them afterwards, and closes.
+    fn close(&self) {
+        self.handle().close();
+    }
+
+    /// The socket without its handlers' closures, to close after they are gone.
+    fn handle(&self) -> SocketHandle {
+        SocketHandle(self.ws.clone())
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+struct SocketHandle(web_sys::WebSocket);
+
+#[cfg(target_arch = "wasm32")]
+impl SocketHandle {
+    fn close(&self) {
+        self.0.set_onopen(None);
+        self.0.set_onmessage(None);
+        self.0.set_onclose(None);
+        let _ = self.0.close();
+    }
+}
+
+/// On Android the socket is tokio-tungstenite's: frames to send go through a channel to its writer task.
+#[cfg(not(target_arch = "wasm32"))]
+struct Socket {
+    generation: u64,
+    tx: futures::channel::mpsc::UnboundedSender<String>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Socket {
+    fn send(&self, text: &str) -> bool {
+        self.tx.unbounded_send(text.to_owned()).is_ok()
+    }
+
+    /// Ends the channel: the writer closes the socket, and the reader stops calling back.
+    fn close(&self) {
+        self.tx.close_channel();
+    }
+
+    fn handle(&self) -> Self {
+        Self {
+            generation: self.generation,
+            tx: self.tx.clone(),
+        }
+    }
 }
 
 struct State {
@@ -108,10 +168,12 @@ impl Default for State {
 
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
+    #[cfg(target_arch = "wasm32")]
     static VISIBILITY: RefCell<Option<DotNetRef>> = const { RefCell::new(None) };
 }
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    crate::platform::check_ui_thread("remote");
     STATE.with(|s| f(&mut s.borrow_mut()))
 }
 
@@ -185,6 +247,19 @@ pub fn remote_position() -> f64 {
     })
 }
 
+/// Shows the remote player in `state` before it has answered, so that a second press on the button means the opposite.
+/// Its next snapshot decides. Returns the state it was in.
+pub fn assume_state(state: &str) -> Option<String> {
+    let position = remote_position();
+    with(|s| {
+        remote_snapshot_of(s)?;
+        let snapshot = s.room.as_mut()?.snapshot.as_mut()?;
+        snapshot.position = position;
+        s.snapshot_received_at = browser::epoch_ms();
+        Some(std::mem::replace(&mut snapshot.state, state.to_owned()))
+    })
+}
+
 /* ---------- remote.js ---------- */
 
 #[derive(Deserialize)]
@@ -198,10 +273,8 @@ pub fn initialize() {
     if with(|s| s.initialized) {
         return;
     }
-    let enabled = js::remote_is_enabled().unwrap_or(false);
-    let me = js::remote_identity()
-        .ok()
-        .and_then(|v| js::from_js::<DeviceHello>(&v));
+    let enabled = helpers::is_enabled();
+    let me = helpers::identity();
     with(|s| {
         s.enabled = enabled;
         s.me = me;
@@ -212,7 +285,7 @@ pub fn initialize() {
 
 pub async fn set_enabled(on: bool) {
     initialize();
-    let _ = js::remote_set_enabled(on);
+    helpers::set_enabled(on);
     with(|s| s.enabled = on);
     if !on {
         disconnect();
@@ -222,25 +295,112 @@ pub async fn set_enabled(on: bool) {
 
 /// Reports visibility changes to `on_change`; returns the current visibility.
 pub fn watch_visibility(on_change: impl Fn(bool) + 'static) -> bool {
-    let callbacks = DotNetRef::new(move |name, args| {
-        if name == "OnVisibilityChanged" {
-            on_change(js::arg_bool(args, 0));
-        }
-    });
-    let visible = js::remote_watch_visibility(callbacks.value()).unwrap_or(true);
-    VISIBILITY.with(|v| *v.borrow_mut() = Some(callbacks));
-    visible
+    helpers::watch_visibility(on_change)
 }
 
 /// (player, controller) idle thresholds in ms; the e2e suite shortens them.
 #[must_use]
 pub fn idle_timeouts() -> (f64, f64) {
-    js::remote_idle_timeouts()
+    helpers::idle_timeouts().map_or((15.0 * 60_000.0, 60_000.0), |t| {
+        (t.player_ms, t.controller_ms)
+    })
+}
+
+/// `remote.js` on the web; the same keys in Rust on Android.
+#[cfg(target_arch = "wasm32")]
+mod helpers {
+    use tgd_core::remote::DeviceHello;
+
+    use super::{IdleTimeouts, VISIBILITY};
+    use crate::js::{self, DotNetRef};
+
+    pub fn is_enabled() -> bool {
+        js::remote_is_enabled().unwrap_or(false)
+    }
+
+    pub fn set_enabled(on: bool) {
+        let _ = js::remote_set_enabled(on);
+    }
+
+    pub fn identity() -> Option<DeviceHello> {
+        js::remote_identity()
+            .ok()
+            .and_then(|v| js::from_js::<DeviceHello>(&v))
+    }
+
+    pub fn watch_visibility(on_change: impl Fn(bool) + 'static) -> bool {
+        let callbacks = DotNetRef::new(move |name, args| {
+            if name == "OnVisibilityChanged" {
+                on_change(js::arg_bool(args, 0));
+            }
+        });
+        let visible = js::remote_watch_visibility(callbacks.value()).unwrap_or(true);
+        crate::platform::check_ui_thread("remote");
+        VISIBILITY.with(|v| *v.borrow_mut() = Some(callbacks));
+        visible
+    }
+
+    pub fn idle_timeouts() -> Option<IdleTimeouts> {
+        js::remote_idle_timeouts()
+            .ok()
+            .and_then(|v| js::from_js::<IdleTimeouts>(&v))
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod helpers {
+    use tgd_core::remote::DeviceHello;
+
+    use super::IdleTimeouts;
+    use crate::browser;
+
+    const ENABLED_KEY: &str = "remote:enabled";
+    const DEVICE_KEY: &str = "remote:device-id";
+    const NAME_KEY: &str = "remote:device-name";
+    const TAB_KEY: &str = "remote:tab-id";
+
+    pub fn is_enabled() -> bool {
+        browser::local_get(ENABLED_KEY).as_deref() == Some("1")
+    }
+
+    pub fn set_enabled(on: bool) {
+        browser::local_set(ENABLED_KEY, if on { "1" } else { "0" });
+    }
+
+    fn uuid() -> String {
+        super::command_id()
+    }
+
+    pub fn identity() -> Option<DeviceHello> {
+        let device_id = browser::local_get(DEVICE_KEY).unwrap_or_else(|| {
+            let id = uuid();
+            browser::local_set(DEVICE_KEY, &id);
+            id
+        });
+        let tab_id = browser::session_get(TAB_KEY).unwrap_or_else(|| {
+            let id = uuid();
+            crate::platform::native::session_set(TAB_KEY, &id);
+            id
+        });
+        let name = browser::local_get(NAME_KEY)
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| "Android · Cloud Booth".to_owned());
+        serde_json::from_value(serde_json::json!({
+            "deviceId": device_id,
+            "tabId": tab_id,
+            "name": name,
+        }))
         .ok()
-        .and_then(|v| js::from_js::<IdleTimeouts>(&v))
-        .map_or((15.0 * 60_000.0, 60_000.0), |t| {
-            (t.player_ms, t.controller_ms)
-        })
+    }
+
+    /// The app is the page: it is visible whenever it runs.
+    pub fn watch_visibility(_on_change: impl Fn(bool) + 'static) -> bool {
+        true
+    }
+
+    pub fn idle_timeouts() -> Option<IdleTimeouts> {
+        None
+    }
 }
 
 /// Waits for the room's first roster, so a page can tell whether another device
@@ -303,7 +463,9 @@ pub fn disconnect() {
 
 /// Opens a socket with a fresh ticket and joins the room.
 async fn start() -> Result<(), String> {
-    let ticket = fetch_ticket().await.ok_or_else(|| "no ticket".to_owned())?;
+    let ticket = fetch_ticket()
+        .await
+        .map_err(|e| format!("no ticket: {e}"))?;
     // Switched off (or idled out) while the ticket was on its way: stay off,
     // or a socket nobody wants would keep a Cloud Run instance billed (§2.1).
     stopped()?;
@@ -327,6 +489,7 @@ fn stopped() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_arch = "wasm32")]
 fn hub_url(ticket: &str) -> Option<String> {
     let location = browser::window()?.location();
     let scheme = if location.protocol().ok()?.eq_ignore_ascii_case("https:") {
@@ -341,6 +504,88 @@ fn hub_url(ticket: &str) -> Option<String> {
     ))
 }
 
+/// Opens the hub socket on Android. A native client can set headers, so the ticket goes in `Authorization`
+/// (never the URL) and `Origin` names the server, as its same-origin check wants.
+#[cfg(not(target_arch = "wasm32"))]
+async fn open(ticket: &str) -> Result<(), String> {
+    use futures::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    use tokio_tungstenite::tungstenite::http::{HeaderValue, header};
+
+    use crate::platform::native as platform;
+
+    close_socket();
+    let url = platform::server_socket_url(HUB_PATH).ok_or_else(|| "no server".to_owned())?;
+    let origin = platform::server_origin().ok_or_else(|| "no server".to_owned())?;
+    let mut request = url.into_client_request().map_err(|e| e.to_string())?;
+    let value = |v: String| HeaderValue::from_str(&v).map_err(|e| e.to_string());
+    request
+        .headers_mut()
+        .insert(header::AUTHORIZATION, value(format!("Bearer {ticket}"))?);
+    request.headers_mut().insert(header::ORIGIN, value(origin)?);
+    let generation = with(|s| {
+        s.generation += 1;
+        s.generation
+    });
+    // The error never carries the request, which holds the ticket.
+    let (stream, _) = tokio_tungstenite::connect_async(request)
+        .await
+        .map_err(|e| format!("the hub refused the connection ({})", short_error(&e)))?;
+    if with(|s| s.generation != generation) {
+        return Err("disconnected meanwhile".to_owned());
+    }
+    let (mut sink, mut source) = stream.split();
+    let (tx, mut rx) = futures::channel::mpsc::unbounded::<String>();
+    crate::platform::spawn(async move {
+        while let Some(text) = rx.next().await {
+            if sink.send(Message::text(text)).await.is_err() {
+                break;
+            }
+        }
+        let _ = sink.close().await;
+    });
+    crate::platform::spawn(async move {
+        while let Some(Ok(message)) = source.next().await {
+            let current = with(|s| {
+                s.last_heard = browser::epoch_ms();
+                s.socket
+                    .as_ref()
+                    .is_some_and(|x| x.generation == generation)
+            });
+            if !current {
+                return;
+            }
+            match message {
+                Message::Text(text) => on_frame(text.as_str()),
+                Message::Close(_) => break,
+                _ => {}
+            }
+        }
+        on_closed(generation);
+    });
+    with(|s| {
+        s.last_heard = browser::epoch_ms();
+        s.last_ping = browser::epoch_ms();
+        s.socket = Some(Socket { generation, tx });
+    });
+    crate::platform::spawn(keep_alive(generation));
+    Ok(())
+}
+
+/// A WebSocket error without anything from the request.
+#[cfg(not(target_arch = "wasm32"))]
+fn short_error(e: &tokio_tungstenite::tungstenite::Error) -> String {
+    use tokio_tungstenite::tungstenite::Error;
+    match e {
+        Error::Http(response) => format!("HTTP {}", response.status().as_u16()),
+        Error::Io(io) => io.kind().to_string(),
+        Error::Tls(_) => "TLS".to_owned(),
+        _ => "protocol".to_owned(),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
 async fn open(ticket: &str) -> Result<(), String> {
     close_socket();
     let url = hub_url(ticket).ok_or_else(|| "no location".to_owned())?;
@@ -393,7 +638,7 @@ async fn open(ticket: &str) -> Result<(), String> {
     });
     match rx.await {
         Ok(true) => {
-            wasm_bindgen_futures::spawn_local(keep_alive(generation));
+            crate::platform::spawn(keep_alive(generation));
             Ok(())
         }
         _ => Err("the hub refused the connection".to_owned()),
@@ -421,15 +666,12 @@ async fn keep_alive(generation: u64) {
         }
         if silent {
             browser::log("[Remote] the hub went silent; reconnecting");
-            let ws = with(|s| s.socket.as_ref().map(|x| x.ws.clone()));
             // The handlers go with the socket in on_closed; the browser must not
             // call them afterwards.
+            let handle = with(|s| s.socket.as_ref().map(Socket::handle));
             on_closed(generation);
-            if let Some(ws) = ws {
-                ws.set_onopen(None);
-                ws.set_onmessage(None);
-                ws.set_onclose(None);
-                let _ = ws.close();
+            if let Some(handle) = handle {
+                handle.close();
             }
             return;
         }
@@ -454,10 +696,7 @@ fn close_socket() {
         s.socket.take()
     });
     if let Some(socket) = socket {
-        socket.ws.set_onopen(None);
-        socket.ws.set_onmessage(None);
-        socket.ws.set_onclose(None);
-        let _ = socket.ws.close();
+        socket.close();
     }
 }
 
@@ -488,7 +727,7 @@ fn on_closed(generation: u64) {
     });
     if reconnect {
         changed();
-        wasm_bindgen_futures::spawn_local(reconnect_forever());
+        crate::platform::spawn(reconnect_forever());
     }
 }
 
@@ -537,8 +776,7 @@ fn send_frame(frame: &Frame) -> bool {
     let Ok(text) = serde_json::to_string(frame) else {
         return false;
     };
-    let ws = with(|s| s.socket.as_ref().map(|x| x.ws.clone()));
-    ws.is_some_and(|ws| ws.send_with_str(&text).is_ok())
+    with(|s| s.socket.as_ref().is_some_and(|x| x.send(&text)))
 }
 
 /// Sends `frame` with a fresh id and waits for the frame that answers it.
@@ -632,7 +870,7 @@ pub async fn send(kind: &str, seconds: Option<f64>) -> CommandResult {
 /// `Guid.NewGuid().ToString("N")`: 32 hex digits.
 fn command_id() -> String {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let part = || (js_sys::Math::random() * f64::from(u32::MAX)) as u32;
+    let part = || (crate::platform::random() * f64::from(u32::MAX)) as u32;
     format!("{:08x}{:08x}{:08x}{:08x}", part(), part(), part(), part())
 }
 
@@ -680,7 +918,7 @@ fn on_frame(text: &str) {
         frame_type::COMMAND => {
             let Some(id) = frame.id else { return };
             let command = serde_json::from_value::<RemoteCommand>(frame.data).unwrap_or_default();
-            wasm_bindgen_futures::spawn_local(async move {
+            crate::platform::spawn(async move {
                 let result = remote_bridge::handle(command).await;
                 if let Ok(data) = serde_json::to_value(&result) {
                     send_frame(&Frame {
@@ -718,7 +956,7 @@ fn tick() {
     if with(|s| std::mem::replace(&mut s.ticking, true)) {
         return;
     }
-    wasm_bindgen_futures::spawn_local(async {
+    crate::platform::spawn(async {
         loop {
             browser::sleep(Duration::from_secs(1)).await;
             if !with(|s| s.ticking) || !remote_snapshot().is_some_and(|s| s.state == "Playing") {
@@ -732,17 +970,25 @@ fn tick() {
 
 /// Trades this tab's Google token for a one-minute ticket. The token goes in a
 /// header, never in a URL; the ticket is what the WebSocket URL carries.
-async fn fetch_ticket() -> Option<String> {
+async fn fetch_ticket() -> Result<String, String> {
     #[derive(Deserialize)]
     struct TicketResponse {
         ticket: String,
     }
-    let token = auth::current_token().await?;
-    let response = http::post(TICKET_PATH, &token).await.ok()?;
+    let token = auth::current_token().await.ok_or("not signed in")?;
+    // A browser names its origin by itself.
+    #[cfg(target_arch = "wasm32")]
+    let response = http::post(TICKET_PATH, &token).await?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let response = {
+        let origin = crate::platform::native::server_origin().ok_or("no server")?;
+        let header = Some(("Origin", origin.as_str()));
+        http::send_with("POST", TICKET_PATH, Some(&token), None, header).await?
+    };
     if !response.ok() {
-        return None;
+        return Err(format!("HTTP {}", response.status));
     }
     serde_json::from_slice::<TicketResponse>(&response.body)
-        .ok()
         .map(|t| t.ticket)
+        .map_err(|_| "an unreadable answer".to_owned())
 }

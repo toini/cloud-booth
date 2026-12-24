@@ -4,6 +4,7 @@
 //! them off the main thread.
 
 use std::collections::HashMap;
+use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -18,7 +19,7 @@ use tgd_dj_engine::{
 
 use crate::TgdError;
 use crate::http::{Http, ReqwestHttp};
-use crate::stream::TicketStream;
+use crate::stream::{TicketStream, unreachable};
 
 /// Kotlin's side: stream URLs minted with the signed-in person's token (`TgdRepository.streamUrl`).
 #[uniffi::export(with_foreign)]
@@ -40,7 +41,7 @@ pub struct DjItem {
     pub bpm: Option<f64>,
     /// Start of the beatgrid cue (`CUE_V2 TYPE="4"`), in ms.
     pub grid_ms: Option<f64>,
-    /// Crossfade into and out of this item. Off for recorded sets, which follow gaplessly.
+    /// Crossfade into this item, on the beat when both have a grid; else it follows gaplessly.
     pub mix: bool,
 }
 
@@ -70,7 +71,7 @@ pub enum DjEvent {
 
 /// What a feeder thread is told from outside.
 struct Feeder {
-    /// Bumped by every seek, so frames decoded before it are dropped.
+    /// Bumped by every seek, so frames decoded before it are dropped. Changes only under `seek_to`'s lock.
     generation: AtomicU64,
     seek_to: Mutex<Option<f64>>,
     stop: AtomicBool,
@@ -79,7 +80,6 @@ struct Feeder {
 struct Shared {
     engine: Mutex<Engine>,
     feeders: Mutex<HashMap<TrackId, Arc<Feeder>>>,
-    mix: Mutex<HashMap<TrackId, bool>>,
     /// Each loaded item's length from its decoder, in seconds.
     durations: Mutex<HashMap<TrackId, f64>>,
     failures: Mutex<Vec<DjEvent>>,
@@ -119,7 +119,6 @@ impl DjPlayer {
             self.stop_feeder(id);
         }
         engine.play(plan);
-        lock(&self.shared.mix).insert(item.id, item.mix);
         drop(engine);
         self.spawn_feeder(item.id, decoder, None);
         Ok(())
@@ -133,12 +132,7 @@ impl DjPlayer {
         let current = engine
             .current()
             .ok_or_else(|| playback("nothing is playing"))?;
-        let mixes = item.mix
-            && lock(&self.shared.mix)
-                .get(&current)
-                .copied()
-                .unwrap_or(false);
-        engine.set_options(if mixes {
+        engine.set_options(if item.mix {
             TransitionOptions::default()
         } else {
             TransitionOptions::GAPLESS
@@ -152,7 +146,6 @@ impl DjPlayer {
         for id in replaced {
             self.stop_feeder(id);
         }
-        lock(&self.shared.mix).insert(item.id, item.mix);
         drop(engine);
         self.spawn_feeder(item.id, decoder, Some(t.in_start));
         Ok(kind(t.kind))
@@ -185,6 +178,26 @@ impl DjPlayer {
         }
         if let Some(t) = next {
             for (id, f) in feeders.iter() {
+                if *id != current {
+                    f.restart_at(t.in_start);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Moves the playing item's end, as when gig preview is turned on or off; `None` is the end of its file. A queued
+    /// item is planned again.
+    pub fn set_end(&self, end_ms: Option<u64>) -> Result<(), TgdError> {
+        let mut engine = lock(&self.shared.engine);
+        let current = engine
+            .current()
+            .ok_or_else(|| playback("nothing is playing"))?;
+        let end = end_ms
+            .map(|ms| ms as f64 / 1000.0)
+            .or_else(|| lock(&self.shared.durations).get(&current).copied());
+        if let Some(t) = engine.set_end(end).map_err(engine_error)? {
+            for (id, f) in lock(&self.shared.feeders).iter() {
                 if *id != current {
                     f.restart_at(t.in_start);
                 }
@@ -240,7 +253,6 @@ impl DjPlayer {
         for event in &events {
             if let DjEvent::Ended { id } | DjEvent::Failed { id, .. } = event {
                 self.stop_feeder(*id);
-                lock(&self.shared.mix).remove(id);
                 lock(&self.shared.durations).remove(id);
             }
         }
@@ -296,8 +308,16 @@ impl Drop for DjPlayer {
 
 impl Feeder {
     fn restart_at(&self, seconds: f64) {
-        *lock(&self.seek_to) = Some(seconds);
+        let mut seek_to = lock(&self.seek_to);
+        *seek_to = Some(seconds);
         self.generation.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// The generation and the seek that began it, if it is still to be done. Read apart, a seek that lands in between
+    /// is done under the old generation, and its first frames are dropped.
+    fn take_seek(&self) -> (u64, Option<f64>) {
+        let mut seek_to = lock(&self.seek_to);
+        (self.generation.load(Ordering::SeqCst), seek_to.take())
     }
 }
 
@@ -313,7 +333,6 @@ impl DjPlayer {
             shared: Arc::new(Shared {
                 engine: Mutex::new(engine),
                 feeders: Mutex::new(HashMap::new()),
-                mix: Mutex::new(HashMap::new()),
                 durations: Mutex::new(HashMap::new()),
                 failures: Mutex::new(Vec::new()),
                 scratch: Mutex::new(Vec::new()),
@@ -328,10 +347,17 @@ impl DjPlayer {
         let file_id = item.file_id.clone();
         let mint = Box::new(move |fresh: bool| {
             urls.stream_url(file_id.clone(), fresh)
-                .map_err(|e| e.to_string())
+                .map_err(|e| match e {
+                    TgdError::Network { detail } => unreachable(detail),
+                    e => io::Error::other(e.to_string()),
+                })
         });
-        let stream =
-            TicketStream::open(self.http.clone(), mint).map_err(|e| playback(&e.to_string()))?;
+        let stream = TicketStream::open(self.http.clone(), mint).map_err(|e| match e.kind() {
+            io::ErrorKind::NotConnected => TgdError::Network {
+                detail: e.to_string(),
+            },
+            _ => playback(&e.to_string()),
+        })?;
         let len = stream.len();
         let mut decoder = Decoder::open(
             Box::new(SeekableSource::new(stream, len)),
@@ -397,8 +423,8 @@ fn feed(shared: &Shared, id: TrackId, feeder: &Feeder, mut decoder: Decoder) {
     let mut ended = false;
     let fail = |detail: String| lock(&shared.failures).push(DjEvent::Failed { id, detail });
     while !feeder.stop.load(Ordering::SeqCst) {
-        let generation = feeder.generation.load(Ordering::SeqCst);
-        if let Some(seconds) = lock(&feeder.seek_to).take() {
+        let (generation, seek_to) = feeder.take_seek();
+        if let Some(seconds) = seek_to {
             if let Err(e) = decoder.seek(seconds) {
                 fail(e.to_string());
                 return;
@@ -485,8 +511,9 @@ mod tests {
     use crate::stream::tests::relay_over;
 
     const OUT_RATE: u32 = 48_000;
-    /// One second of clicks at 44.1 kHz (crates/dj-engine/tests/fixtures).
-    const CLICKS: &[u8] = include_bytes!("../../dj-engine/tests/fixtures/clicks.flac");
+    /// One second of clicks at 44.1 kHz (crates/dj-engine/tests/fixtures). Not the FLAC: symphonia 0.6.1 loses the
+    /// start of one under about 16 KB when it seeks back there.
+    const CLICKS: &[u8] = include_bytes!("../../dj-engine/tests/fixtures/clicks.aiff");
 
     struct Urls;
 
@@ -500,7 +527,7 @@ mod tests {
         DjItem {
             id,
             file_id: format!("file-{id}"),
-            mime_type: "audio/flac".into(),
+            mime_type: "audio/aiff".into(),
             start_ms: 0,
             end_ms: None,
             bpm: None,
@@ -583,6 +610,59 @@ mod tests {
     }
 
     #[test]
+    fn the_queued_item_decides_whether_it_is_mixed() {
+        let gridded = |id, mix| DjItem {
+            bpm: Some(120.0),
+            grid_ms: Some(0.0),
+            ..item(id, mix)
+        };
+        let p = player();
+        // Gig preview turned on while track 1 played: 1 was started without a mix.
+        p.play(gridded(1, false)).unwrap();
+        assert_eq!(
+            p.enqueue(gridded(2, true)).unwrap(),
+            DjTransitionKind::BeatMatched
+        );
+        assert_eq!(
+            p.enqueue(gridded(3, false)).unwrap(),
+            DjTransitionKind::Gapless
+        );
+    }
+
+    #[test]
+    fn an_end_set_while_playing_stops_the_item_there() {
+        let p = player();
+        p.play(item(1, false)).unwrap();
+        p.enqueue(item(2, false)).unwrap();
+        p.set_end(Some(500)).unwrap();
+        settle();
+        let (events, frames) = render_until(&p, 5.0, &DjEvent::Ended { id: 2 });
+        assert!(events.contains(&DjEvent::Started { id: 2 }), "{events:?}");
+        // Half of the first second, and the whole of the second one.
+        assert!((72_000..=72_000 + 480).contains(&frames), "{frames}");
+    }
+
+    #[test]
+    fn a_seek_is_taken_with_its_own_generation() {
+        const SEEKS: u64 = 200_000;
+        let feeder = Feeder {
+            generation: AtomicU64::new(0),
+            seek_to: Mutex::new(None),
+            stop: AtomicBool::new(false),
+        };
+        thread::scope(|s| {
+            // Each seek goes to the second that its generation has as a number.
+            s.spawn(|| (1..=SEEKS).for_each(|n| feeder.restart_at(n as f64)));
+            let mut generation = 0;
+            while generation < SEEKS {
+                let (now, seek_to) = feeder.take_seek();
+                assert!(seek_to.is_none_or(|s| s == now as f64), "{seek_to:?}");
+                generation = now;
+            }
+        });
+    }
+
+    #[test]
     fn a_seek_restarts_the_feed_where_it_lands() {
         let p = player();
         p.play(item(1, false)).unwrap();
@@ -616,6 +696,37 @@ mod tests {
             Err(TgdError::Playback { .. })
         ));
         assert_eq!(p.current(), None);
+    }
+
+    #[test]
+    fn a_stream_without_a_connection_is_a_network_error() {
+        struct NoConnection;
+        impl Http for NoConnection {
+            fn send(
+                &self,
+                _: crate::http::HttpRequest,
+            ) -> Result<crate::http::HttpResponse, String> {
+                Err("error sending request".to_owned())
+            }
+        }
+        impl StreamUrls for NoConnection {
+            fn stream_url(&self, _: String, _: bool) -> Result<String, TgdError> {
+                Err(TgdError::Network {
+                    detail: "dns error".to_owned(),
+                })
+            }
+        }
+        // With a ticket from before the connection went, and without one.
+        for urls in [
+            Arc::new(Urls) as Arc<dyn StreamUrls>,
+            Arc::new(NoConnection),
+        ] {
+            let p = DjPlayer::with_http(OUT_RATE, urls, Arc::new(NoConnection));
+            assert!(matches!(
+                p.play(item(1, false)),
+                Err(TgdError::Network { .. })
+            ));
+        }
     }
 
     /// A mono 8 kHz WAV of `seconds` alternating tones, as tests/e2e/fake-drive.mjs serves.

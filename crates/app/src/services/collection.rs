@@ -31,6 +31,8 @@ type Load = Shared<LocalBoxFuture<'static, Result<Rc<Collection>, DriveError>>>;
 struct State {
     collection: Option<Rc<Collection>>,
     in_flight: Option<Load>,
+    /// What the load is doing, for the page that waits for it.
+    step: &'static str,
     resolved_file_id: Option<String>,
     last_synced_at: Option<DateTimeOffset>,
     last_added: Option<tgd_core::nml::Track>,
@@ -46,7 +48,28 @@ thread_local! {
 }
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    crate::platform::check_ui_thread("collection");
     STATE.with(|s| f(&mut s.borrow_mut()))
+}
+
+/// What the load in progress is doing.
+#[must_use]
+pub fn loading_step() -> &'static str {
+    match with(|s| s.step) {
+        "" => "Loading your collection…",
+        step => step,
+    }
+}
+
+fn set_step(step: &'static str) {
+    with(|s| s.step = step);
+    notify::collection_changed();
+}
+
+/// Drops the collection and has every component that shows it load it again.
+pub fn reload() {
+    invalidate();
+    notify::collection_reload();
 }
 
 /// The Drive file id actually used for the last successful load.
@@ -100,6 +123,7 @@ async fn load_inner() -> Result<Rc<Collection>, DriveError> {
         .await
         .ok_or_else(|| DriveError::Auth("No access token — sign in again.".to_owned()))?;
 
+    set_step("Reading your Drive…");
     // The file index does not depend on the collection: load it alongside.
     drive::start_index(&token);
 
@@ -145,7 +169,7 @@ async fn load_inner() -> Result<Rc<Collection>, DriveError> {
         // every load after this one too.
         if let Some((file_id, modified)) = with(|s| s.to_cache.take()) {
             let snapshot = CollectionSnapshot::capture(&file_id, modified, &c);
-            wasm_bindgen_futures::spawn_local(write_cache(snapshot));
+            crate::platform::spawn(write_cache(snapshot));
         }
         c
     };
@@ -220,6 +244,7 @@ async fn fetch_collection_text(token: &str) -> Result<String, DriveError> {
         {
             return Ok(String::new());
         }
+        set_step("Downloading your collection…");
         let content = drive::download_text(&chosen.id, token).await?;
         if let Some(m) = chosen.modified_time {
             with(|s| s.to_cache = Some((chosen.id.clone(), m)));
@@ -247,6 +272,7 @@ async fn try_fetch(
     token: &str,
     modified: Option<DateTimeOffset>,
 ) -> Result<Option<String>, DriveError> {
+    set_step("Downloading your collection…");
     match drive::download_text(file_id, token).await {
         Ok(content) => {
             with(|s| {
@@ -334,5 +360,6 @@ pub fn invalidate() {
     with(|s| {
         s.collection = None;
         s.in_flight = None;
+        s.step = "";
     });
 }

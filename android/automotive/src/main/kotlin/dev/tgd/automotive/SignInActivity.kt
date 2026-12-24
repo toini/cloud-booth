@@ -1,8 +1,11 @@
 package dev.tgd.automotive
 
 import android.app.Activity
+import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.browse.MediaBrowser
+import android.media.session.MediaController
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -16,6 +19,7 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import dev.tgd.media.Failures
 import dev.tgd.media.PlaybackService
 import dev.tgd.media.TgdRepository
 import java.util.concurrent.Executors
@@ -26,11 +30,14 @@ import java.util.concurrent.Executors
  * - **Sign in**: pairing from a signed-in browser (ADR 20261220-52, amendment 2026-12-21). The screen shows a code
  *   and a QR code of the approve page; once someone signed in on the website approves it there, the car has its own
  *   device session. The car cannot get Drive access from Google itself while the OAuth project is unverified.
+ * - **Sign out**: what the screen offers while signed in; the car's settings button for this app opens it.
  * - **Development sign-in** (debug builds only): a server URL and an access token, for a Development server with
  *   `RemoteAuth__FakeUsers` (the token is one of its keys), plus an optional Drive API base for the fake Drive
  *   (`tests/e2e/fake-drive.mjs`). The same values can come as intent extras `server`, `token` and `drive`, so
  *   an emulator run is scriptable:
  *   `adb shell am start --user current -n io.github.toini.cloudbooth.car/dev.tgd.automotive.SignInActivity --es server … --es token … --es drive …`
+ * - **A voice request** (debug builds only): `--es say "play my warm-up playlist"` sends it to the media service as an
+ *   assistant does, with the other extras along; the emulator has no assistant.
  */
 class SignInActivity : Activity() {
     private val io = Executors.newSingleThreadExecutor()
@@ -53,15 +60,25 @@ class SignInActivity : Activity() {
             text = value
             textSize = size
         }
-        root.addView(text(getString(R.string.sign_in_title), 28f))
-        status = text(if (repo.credentials.isSignedIn) "Signed in." else "Not signed in.", 18f)
+        val signedIn = repo.credentials.isSignedIn
+        root.addView(text(getString(if (signedIn) R.string.app_name else R.string.sign_in_title), 28f))
+        status = text(if (signedIn) "Signed in." else "Not signed in.", 18f)
         root.addView(status)
 
         root.addView(Button(this).apply {
-            text = "Sign in"
+            text = if (signedIn) "Sign out" else "Sign in"
             setOnClickListener {
-                startPairing(intent.getStringExtra("server").orEmpty(), intent.getStringExtra("drive").orEmpty())
+                if (signedIn) {
+                    isEnabled = false
+                    signOut()
+                } else {
+                    startPairing(intent.getStringExtra("server").orEmpty(), intent.getStringExtra("drive").orEmpty())
+                }
             }
+        })
+        root.addView(Button(this).apply {
+            text = "Close"
+            setOnClickListener { finish() }
         })
         code = text("", 34f)
         root.addView(code)
@@ -77,6 +94,7 @@ class SignInActivity : Activity() {
                 text = "Development sign-in"
                 setOnClickListener { signInForDevelopment(server.value(), token.value(), drive.value()) }
             })
+            intent.getStringExtra("say")?.let(::say)
             if (intent.hasExtra("server") && intent.hasExtra("token")) {
                 signInForDevelopment(server.value(), token.value(), drive.value())
             } else if (intent.getBooleanExtra("pair", false)) {
@@ -85,19 +103,35 @@ class SignInActivity : Activity() {
             }
         }
 
-        if (repo.credentials.isSignedIn) {
-            root.addView(Button(this).apply {
-                text = "Sign out"
-                setOnClickListener {
-                    io.execute {
-                        repo.signOut()
-                        PlaybackService.signInChanged()
-                        runOnUiThread { status.text = "Signed out." }
-                    }
-                }
-            })
-        }
         setContentView(root)
+    }
+
+    private fun say(phrase: String) {
+        lateinit var browser: MediaBrowser
+        browser = MediaBrowser(this, ComponentName(this, PlaybackService::class.java), object : MediaBrowser.ConnectionCallback() {
+            override fun onConnected() {
+                MediaController(this@SignInActivity, browser.sessionToken).transportControls.playFromSearch(phrase, intent.extras)
+                main.postDelayed({
+                    browser.disconnect()
+                    finish()
+                }, 1000)
+            }
+        }, null)
+        browser.connect()
+    }
+
+    /** Stops the music, forgets the sign-in and shows this screen signed out. */
+    private fun signOut() {
+        status.text = "Signing out…"
+        io.execute {
+            PlaybackService.stopPlayback()
+            TgdRepository.get(this).signOut()
+            PlaybackService.signInChanged()
+            runOnUiThread {
+                intent.replaceExtras(null as Bundle?) // A debug run's extras would sign in again.
+                recreate()
+            }
+        }
     }
 
     /** Pairing: show the code and QR code, poll until the browser approves or the code expires. */
@@ -124,7 +158,8 @@ class SignInActivity : Activity() {
                 }
                 poll(interval)
             } catch (e: Exception) {
-                runOnUiThread { status.text = "Could not get a code: ${e.javaClass.simpleName} ${e.message ?: ""}" }
+                val why = Failures.readable(this, "getting a code", e)
+                runOnUiThread { status.text = why }
             }
         }
     }
@@ -138,10 +173,10 @@ class SignInActivity : Activity() {
                     when (repo.pollPairing()) {
                         TgdRepository.PairingResult.PENDING -> null
                         TgdRepository.PairingResult.EXPIRED -> "The code expired. Press Sign in for a new one."
+                        // Not after the collection has loaded: the car's media screen loads it, and shows that it does.
                         TgdRepository.PairingResult.SIGNED_IN -> {
-                            val library = repo.loadLibrary(force = true)
                             PlaybackService.signInChanged()
-                            "Signed in: ${library.sets.size} sets, ${library.playableTrackCount} playable tracks."
+                            "Signed in. Your collection is loading."
                         }
                     }
                 } catch (e: Exception) {
@@ -206,8 +241,7 @@ class SignInActivity : Activity() {
                 PlaybackService.signInChanged()
                 "Signed in: ${library.sets.size} sets, ${library.playableTrackCount} playable tracks."
             } catch (e: Exception) {
-                // The message names the failure, never the token.
-                "Sign-in failed: ${e.javaClass.simpleName} ${e.message ?: ""}"
+                Failures.readable(this, "signing in", e)
             }
             runOnUiThread {
                 status.text = message

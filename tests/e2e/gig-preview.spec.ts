@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { useAudioElement } from './heard';
 import { mockDrive, seedToken } from './drive-mock';
 import { mockCastSdk, castLoads } from './cast-mock';
 
@@ -53,6 +54,29 @@ async function open(page: Page) {
   await page.goto(`/playlist/${GIG}`);
   await expect(row(page, 'Gig One')).toBeVisible();
   return calls;
+}
+
+/**
+ * Notes what the player bar says in gig preview at every change: Gig Four plays for half a second,
+ * which can pass between two looks at the page. Returns the last note for a track.
+ */
+async function notePreviews(page: Page) {
+  await page.evaluate(() => {
+    const notes: object[] = ((window as any).__previews = []);
+    new MutationObserver(() => {
+      const range = document.querySelector<HTMLElement>('.player-title [data-preview-range]');
+      if (!range) return;
+      notes.push({
+        title: document.querySelector('.player-title')!.textContent,
+        chip: document.querySelector('[data-preview-chip]')?.textContent,
+        start: range.dataset.start,
+        end: range.dataset.end,
+        range: range.textContent,
+      });
+    }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+  });
+  return (track: string) =>
+    page.evaluate((t) => (window as any).__previews.findLast((n: any) => n.title.includes(t)), track);
 }
 
 test.describe('waveform for compressed files', () => {
@@ -144,6 +168,7 @@ test.describe('continuous play', () => {
 test.describe('gig preview', () => {
   test('plays each track from its load cue to its last exit loop, then advances', async ({ page }) => {
     await open(page);
+    const previewOf = await notePreviews(page);
     await page.locator('[data-preview-set]').click();
 
     const chip = page.locator('[data-preview-chip]');
@@ -172,10 +197,13 @@ test.describe('gig preview', () => {
     await expect(range).toHaveAttribute('data-end', '');
     await expect(range).toContainText('no loop');
 
-    // 4. Gig Four's only loop ends before its load cue: ignored, to the end.
-    await expect(title(page)).toContainText('Gig Four', { timeout: 10_000 });
-    await expect(range).toHaveAttribute('data-start', '1.5');
-    await expect(range).toContainText('loop ends before load');
+    // 4. Gig Four's only loop ends before its load cue: ignored, to the end. That is half a second.
+    await expect.poll(() => previewOf('Gig Four'), { timeout: 10_000 }).toMatchObject({
+      chip: expect.stringContaining('4/6'),
+      start: '1.5',
+      end: '',
+      range: expect.stringContaining('loop ends before load'),
+    });
 
     // 5. Gig Exit: the entrance loop right after the load cue is skipped, and the
     // preview ends at the loop 30.7 s after it.
@@ -319,6 +347,7 @@ test.describe('gig preview from where you are', () => {
   const PLAYBACK_KEY = 'playback:v1';
 
   async function slowMotion(page: Page) {
+    await useAudioElement(page); // the engine has no such speed
     await page.addInitScript(() => {
       const w = window as unknown as { __rate: number };
       w.__rate = 0.1;
@@ -667,6 +696,7 @@ test.describe('gig preview while browsing', () => {
     }, path);
 
   async function slowMotion(page: Page) {
+    await useAudioElement(page); // the engine has no such speed
     await page.addInitScript(() => {
       const play = HTMLMediaElement.prototype.play;
       HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {

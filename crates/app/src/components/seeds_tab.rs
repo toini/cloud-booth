@@ -45,6 +45,13 @@ fn read_note(seed: &Seed, p: &SeedProgress) -> String {
     }
 }
 
+/// A seed's text fields.
+#[derive(Clone, Copy, PartialEq)]
+enum Field {
+    Url,
+    Watermark,
+}
+
 #[component]
 pub fn SeedsTab(genre: String) -> Element {
     notify::watch_discover();
@@ -56,6 +63,13 @@ pub fn SeedsTab(genre: String) -> Element {
     let mut manual_url = use_signal(String::new);
     let mut manual_error = use_signal(|| None::<String>);
     let mut bad_watermark = use_signal(HashSet::<String>::new);
+    // What is being typed into a seed's field, and which: a redraw writes the fields again, and must not drop it.
+    // Read with `peek`: a key press need not draw the table.
+    let mut draft = use_signal(|| None::<(Field, String, String)>);
+    let shown = move |field: Field, key: &str, saved: Option<&String>| match &*draft.peek() {
+        Some((f, k, text)) if *f == field && k == key => text.clone(),
+        _ => saved.cloned().unwrap_or_default(),
+    };
 
     let seeds = service::seeds_of(&genre);
     let searching = service::searching();
@@ -121,6 +135,7 @@ pub fn SeedsTab(genre: String) -> Element {
                                     let labels = service::watched_labels_of(seed.kind, &seed.name, &seed.genre);
                                     let via = if labels.is_empty() { String::new() } else { format!(" Its releases appear via {}.", labels.join(", ")) };
                                     let (k1, k2, k3, k4, k5, k6, k7, k8) = (key.clone(), key.clone(), key.clone(), key.clone(), key.clone(), key.clone(), key.clone(), key.clone());
+                                    let (k9, k10) = (key.clone(), key.clone());
                                     let force = !p.refs.is_empty();
                                     let release_count = service::release_count(&seed.key);
                                     let bad = bad_watermark.read().contains(&seed.key);
@@ -143,23 +158,27 @@ pub fn SeedsTab(genre: String) -> Element {
                                             td {
                                                 if seed.not_on_bandcamp {
                                                     span { class: "discover-hint", "data-not-on-bandcamp": "", "Not on Bandcamp: Refresh skips it.{via}" }
-                                                    button { class: "discover-button subtle", "data-set-url": "", onclick: move |_| service::set_seed_url(&k1, None), "Set a URL" }
+                                                    button { class: "discover-button subtle", "data-set-url": "", onclick: crate::platform::on_ui(move |_| service::set_seed_url(&k1, None)), "Set a URL" }
                                                 } else {
                                                     input {
                                                         class: "discover-input",
                                                         "data-seed-url": "",
                                                         placeholder: "https://….bandcamp.com",
-                                                        value: seed.bandcamp_url.clone().unwrap_or_default(),
-                                                        onchange: move |e| service::set_seed_url(&k2, Some(&e.value())),
+                                                        value: shown(Field::Url, &key, seed.bandcamp_url.as_ref()),
+                                                        oninput: move |e| draft.set(Some((Field::Url, k9.clone(), e.value()))),
+                                                        onchange: crate::platform::on_ui(move |e: Event<FormData>| {
+                                                            draft.set(None);
+                                                            service::set_seed_url(&k2, Some(&e.value()));
+                                                        }),
                                                     }
                                                     if no_url {
                                                         span { class: "discover-warn", "data-no-url": "", "No Bandcamp page yet, so this seed finds nothing. Paste one, or:" }
                                                         button { class: "discover-button", "data-guess": "", disabled: searching, title: "Checks the page; kept only if it exists",
-                                                            onclick: move |_| service::guess_seed_url(&k3),
+                                                            onclick: crate::platform::on_ui(move |_| service::guess_seed_url(&k3)),
                                                             "Try {guess_host}"
                                                         }
                                                         button { class: "discover-button subtle", "data-mark-not-on-bandcamp": "", title: "Refresh skips it and says why",
-                                                            onclick: move |_| service::mark_not_on_bandcamp(&k4),
+                                                            onclick: crate::platform::on_ui(move |_| service::mark_not_on_bandcamp(&k4)),
                                                             "Not on Bandcamp"
                                                         }
                                                     }
@@ -170,18 +189,20 @@ pub fn SeedsTab(genre: String) -> Element {
                                                 input {
                                                     class: "discover-input month",
                                                     "data-watermark": "",
-                                                    value: seed.watermark.clone().unwrap_or_default(),
+                                                    value: shown(Field::Watermark, &key, seed.watermark.as_ref()),
+                                                    oninput: move |e| draft.set(Some((Field::Watermark, k10.clone(), e.value()))),
                                                     placeholder: "YYYY-MM-DD",
                                                     title: "Heard everything up to this month or day",
-                                                    onchange: move |e| {
+                                                    onchange: crate::platform::on_ui(move |e: Event<FormData>| {
                                                         let v = e.value().trim().to_owned();
                                                         bad_watermark.write().remove(&k5);
                                                         if !v.is_empty() && !is_watermark(Some(&v)) {
                                                             bad_watermark.write().insert(k5.clone());
                                                             return;
                                                         }
+                                                        draft.set(None);
                                                         service::set_watermark(&k5, (!v.is_empty()).then_some(v));
-                                                    },
+                                                    }),
                                                 }
                                                 if bad {
                                                     span { class: "discover-warn", "data-bad-watermark": "", "Use YYYY-MM or YYYY-MM-DD" }
@@ -191,7 +212,7 @@ pub fn SeedsTab(genre: String) -> Element {
                                                         let o = offer.clone();
                                                         rsx! {
                                                             button { class: "discover-button", "data-heard-through": "{offer}",
-                                                                onclick: move |_| service::raise_watermark(&k6, &o),
+                                                                onclick: crate::platform::on_ui(move |_| service::raise_watermark(&k6, &o)),
                                                                 "Heard through {offer}"
                                                             }
                                                         }
@@ -221,7 +242,7 @@ pub fn SeedsTab(genre: String) -> Element {
                                             td { class: "discover-row-actions",
                                                 button { class: "discover-button", "data-refresh": "", disabled: searching || no_url,
                                                     title: "Look for new releases now",
-                                                    onclick: move |_| service::refresh_one(&k7, force),
+                                                    onclick: crate::platform::on_ui(move |_| service::refresh_one(&k7, force)),
                                                     "Refresh"
                                                 }
                                                 if service::has_more(&seed.key) {
@@ -229,14 +250,14 @@ pub fn SeedsTab(genre: String) -> Element {
                                                         let k = seed.key.clone();
                                                         rsx! {
                                                             button { class: "discover-button", "data-load-older": "", disabled: searching,
-                                                                onclick: move |_| service::refresh_one(&k, false),
+                                                                onclick: crate::platform::on_ui(move |_| service::refresh_one(&k, false)),
                                                                 "Load older"
                                                             }
                                                         }
                                                     }
                                                 }
                                                 button { class: "discover-button subtle", "data-remove-seed": "", title: "Stop watching",
-                                                    onclick: move |_| service::remove_seed(&k8),
+                                                    onclick: crate::platform::on_ui(move |_| service::remove_seed(&k8)),
                                                     "✕"
                                                 }
                                             }
@@ -324,7 +345,7 @@ pub fn SeedsTab(genre: String) -> Element {
                     select {
                         class: "discover-input",
                         "data-manual-kind": "",
-                        onchange: move |e| manual_kind.set(if e.value() == "Artist" { SeedKind::Artist } else { SeedKind::Label }),
+                        onchange: crate::platform::on_ui(move |e: Event<FormData>| manual_kind.set(if e.value() == "Artist" { SeedKind::Artist } else { SeedKind::Label })),
                         option { value: "Label", selected: manual_kind() == SeedKind::Label, "Label" }
                         option { value: "Artist", selected: manual_kind() == SeedKind::Artist, "Artist" }
                     }
@@ -335,7 +356,7 @@ pub fn SeedsTab(genre: String) -> Element {
                         onchange: move |e| manual_url.set(e.value()),
                     }
                     button { class: "discover-button", "data-manual-add": "", disabled: searching || manual_name().trim().is_empty(),
-                        onclick: add_manual,
+                        onclick: crate::platform::on_ui(add_manual),
                         "Add & search"
                     }
                 }

@@ -43,6 +43,7 @@ fn add(summary: &str, detail: Option<String>, severity: Severity) {
         Some(d) => format!("[{level}] {summary} :: {d}"),
         None => format!("[{level}] {summary}"),
     });
+    crate::platform::check_ui_thread("errors");
     ENTRIES.with(|e| {
         let mut e = e.borrow_mut();
         e.insert(
@@ -70,6 +71,7 @@ pub fn info(summary: &str, detail: Option<String>) {
 }
 
 pub fn clear() {
+    crate::platform::check_ui_thread("errors");
     let had = ENTRIES.with(|e| {
         let mut e = e.borrow_mut();
         let had = !e.is_empty();
@@ -83,5 +85,6 @@ pub fn clear() {
 
 #[must_use]
 pub fn entries() -> Vec<AppError> {
+    crate::platform::check_ui_thread("errors");
     ENTRIES.with(|e| e.borrow().clone())
 }

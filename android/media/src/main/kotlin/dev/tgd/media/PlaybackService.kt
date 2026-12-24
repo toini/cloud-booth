@@ -4,7 +4,9 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.os.Bundle
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaConstants
@@ -19,6 +21,10 @@ import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import dev.tgd.ffi.MediaLibrary
+import dev.tgd.ffi.MediaTrack
+import dev.tgd.ffi.SpokenAnswer
+import dev.tgd.ffi.SpokenSearch
 import java.util.concurrent.Executors
 
 /**
@@ -33,7 +39,9 @@ import java.util.concurrent.Executors
  * system), and playback must outlive it. So the credentials and the Rust client live only here: that app's
  * [MediaBridge] signs in and out through the custom commands below ([COMMAND_SIGN_IN_FOR_DEVELOPMENT],
  * [COMMAND_SIGN_OUT], [COMMAND_STATUS]), which only this app's own controllers (same uid) may send, and browses
- * through the library session.
+ * through the library session. The shared pages (the web UI on Android) also ask it where the server is
+ * ([COMMAND_ENVIRONMENT]) and for a current access token ([COMMAND_ACCESS_TOKEN]): only this app's own
+ * controllers get them, and the token never goes to a log.
  */
 @UnstableApi
 class PlaybackService : MediaLibraryService() {
@@ -46,15 +54,21 @@ class PlaybackService : MediaLibraryService() {
         super.onCreate()
         repo = TgdRepository.get(this)
         // The Rust DJ engine plays (ADR 20261220-83 §5); it reads the same cast-relay URLs ExoPlayer did.
-        val player = EnginePlayer(this) { fileId, fresh -> repo.streamUrl(fileId, fresh) }
+        val player = EnginePlayer(this, { fileId, fresh -> repo.streamUrl(fileId, fresh) }, ::playbackError)
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val fileId = mediaItem?.let(BrowseTree::fileIdOf) ?: return
                 val library = repo.library ?: return
                 val track = library.sets.firstOrNull { it.fileId == fileId }
                     ?: BrowseTree.allPlayable(library).firstOrNull { it.fileId == fileId }
+                    ?: repo.foundTrack(fileId)
                     ?: return
                 io.execute { repo.recent.add(track) }
+            }
+
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                // Posted: Media3 publishes the empty queue after this listener has run.
+                if (timeline.isEmpty) mainExecutor.execute { session?.takeIf { player.mediaItemCount == 0 }?.let(EmptyQueue::withdrawMetadata) }
             }
         })
         val builder = MediaLibrarySession.Builder(this, player, Callback())
@@ -62,6 +76,7 @@ class PlaybackService : MediaLibraryService() {
         (signInIntent() ?: launchIntent())?.let(builder::setSessionActivity)
         session = builder.build()
         running = this
+        repo.onLibraryChanged = ::signInChanged
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
@@ -101,20 +116,32 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /** The error that makes the car show a "Sign in" button that opens [ACTION_SIGN_IN]. */
-    private fun <V : Any> signInRequired(): LibraryResult<V> {
-        val extras = Bundle()
+    private fun <V : Any> signInRequired(): LibraryResult<V> = LibraryResult.ofError<V>(
+        SessionError(SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED, getString(R.string.tgd_sign_in_needed), signInExtras()),
+    )
+
+    private fun signInExtras() = Bundle().apply {
         signInIntent()?.let {
-            extras.putParcelable(MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_ACTION_INTENT_COMPAT, it)
-            extras.putString(MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_ACTION_LABEL_COMPAT, getString(R.string.tgd_sign_in))
+            putParcelable(MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_ACTION_INTENT_COMPAT, it)
+            putString(MediaConstants.EXTRAS_KEY_ERROR_RESOLUTION_ACTION_LABEL_COMPAT, getString(R.string.tgd_sign_in))
         }
-        return LibraryResult.ofError<V>(
-            SessionError(SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED, getString(R.string.tgd_sign_in_needed), extras),
+    }
+
+    /**
+     * A track that failed, as the player shows it. The engine asks for stream addresses through Rust, which keeps only the text of a
+     * [SignedOutException], so the credentials say whether the sign-in is gone.
+     */
+    private fun playbackError(e: Throwable): PlaybackException {
+        val text = Failures.readable(this, "playing a track", e)
+        if (repo.credentials.isSignedIn) return PlaybackException(text, e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+        return PlaybackException(
+            getString(R.string.tgd_sign_in_needed), e, PlaybackException.ERROR_CODE_AUTHENTICATION_EXPIRED, signInExtras(),
         )
     }
 
     private fun <V : Any> failure(e: Throwable): LibraryResult<V> = when (e) {
         is SignedOutException -> signInRequired<V>()
-        else -> LibraryResult.ofError<V>(SessionError(SessionError.ERROR_IO, e.message ?: "error"))
+        else -> LibraryResult.ofError<V>(SessionError(SessionError.ERROR_IO, Failures.readable(this, "browsing", e)))
     }
 
     private fun <T> page(items: List<T>, page: Int, pageSize: Int): List<T> {
@@ -185,7 +212,7 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<LibraryResult<MediaItem>> = io.submit<LibraryResult<MediaItem>> {
             try {
                 if (mediaId == BrowseTree.ROOT) return@submit LibraryResult.ofItem(BrowseTree.root(), null)
-                val item = BrowseTree.item(mediaId, repo.loadLibrary(), repo.recent.all())
+                val item = BrowseTree.item(mediaId, repo.loadLibrary(), repo.recent.all(), repo::findTrack)
                     ?: return@submit LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
                 LibraryResult.ofItem(item, null)
             } catch (e: Exception) {
@@ -200,8 +227,7 @@ class PlaybackService : MediaLibraryService() {
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<Void>> = io.submit<LibraryResult<Void>> {
             try {
-                repo.loadLibrary()
-                session.notifySearchResultChanged(browser, query, repo.search(query).size, params)
+                session.notifySearchResultChanged(browser, query, search(query).size, params)
                 LibraryResult.ofVoid()
             } catch (e: Exception) {
                 failure(e)
@@ -217,12 +243,34 @@ class PlaybackService : MediaLibraryService() {
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = io.submit<LibraryResult<ImmutableList<MediaItem>>> {
             try {
-                repo.loadLibrary()
-                val results = repo.search(query).map { BrowseTree.playable("track|${it.fileId}", it) }
-                LibraryResult.ofItemList(page(results, page, pageSize), params)
+                LibraryResult.ofItemList(page(search(query), page, pageSize), params)
             } catch (e: Exception) {
                 failure(e)
             }
+        }
+
+        private fun search(query: String): List<MediaItem> =
+            BrowseTree.found(
+                repo.timedSearch({ it.tracks.size + it.playlists.size }) { it.find(query, BrowseTree.MOST_FOUND) },
+                repo.loadLibrary(),
+            )
+
+        /** The phrase of a voice request. "Play music" can come with none: such an item names nothing at all. */
+        private fun spokenQuery(item: MediaItem): String? = item.requestMetadata.searchQuery
+            ?: "".takeIf { item.mediaId == MediaItem.DEFAULT_MEDIA_ID && item.requestMetadata.mediaUri == null }
+
+        /**
+         * What a voice request plays. "Play some music" plays the last tracks again, or the recorded sets. Nothing found
+         * is a failure: Media3 then leaves alone what is playing, where an empty queue would stop it.
+         */
+        private fun spoken(request: SpokenSearch, library: MediaLibrary, recent: List<MediaTrack>): List<MediaItem> {
+            val answer = repo.timedSearch({ (it as? SpokenAnswer.Tracks)?.tracks?.size ?: 1 }) { it.spoken(request, BrowseTree.MOST_FOUND) }
+            val items = when (answer) {
+                is SpokenAnswer.Anything -> recent.ifEmpty { library.sets }.map { BrowseTree.playable("track|${it.fileId}", it) }
+                is SpokenAnswer.Playlist -> BrowseTree.children("playlist|${answer.uuid}", library, recent).orEmpty()
+                is SpokenAnswer.Tracks -> answer.tracks.map { BrowseTree.playable("track|${it.fileId}", it) }
+            }
+            return items.ifEmpty { throw NoSuchElementException("nothing found") }
         }
 
         /** Controllers send bare media ids (or a voice search); give each its playable form. */
@@ -230,17 +278,29 @@ class PlaybackService : MediaLibraryService() {
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>,
-        ): ListenableFuture<MutableList<MediaItem>> = io.submit<MutableList<MediaItem>> {
-            val library = repo.loadLibrary()
-            val recent = repo.recent.all()
-            mediaItems.flatMap { item ->
-                val query = item.requestMetadata.searchQuery
-                when {
-                    query != null -> repo.search(query).map { BrowseTree.playable("track|${it.fileId}", it) }
-                    else -> listOfNotNull(BrowseTree.item(item.mediaId, library, recent)?.takeIf { it.localConfiguration != null })
-                }
-            }.toMutableList()
+        ): ListenableFuture<MutableList<MediaItem>> {
+            pageItems(mediaItems)?.let { return Futures.immediateFuture(it) }
+            return io.submit<MutableList<MediaItem>> {
+                val library = repo.loadLibrary()
+                val recent = repo.recent.all()
+                mediaItems.flatMap { item ->
+                    val query = spokenQuery(item)
+                    when {
+                        query != null -> spoken(SpokenRequest.of(query, item.requestMetadata.extras), library, recent)
+                        item.mediaId.startsWith(BrowseTree.FILE_PREFIX) -> listOfNotNull(BrowseTree.fileItem(item))
+                        else -> listOfNotNull(BrowseTree.item(item.mediaId, library, recent, repo::findTrack)?.takeIf { it.localConfiguration != null })
+                    }
+                }.toMutableList()
+            }
         }
+
+        /**
+         * The app's pages send their own queue (`file|` items): no library lookup, no network. Media3 runs a
+         * controller's commands in order, so a collection download here would hold up play and seek behind it.
+         */
+        private fun pageItems(items: List<MediaItem>): MutableList<MediaItem>? = items
+            .takeIf { it.isNotEmpty() && it.all { item -> item.mediaId.startsWith(BrowseTree.FILE_PREFIX) } }
+            ?.mapNotNull(BrowseTree::fileItem)?.toMutableList()
 
         /** Playing one entry queues its playlist from there; a voice search queues its matches. */
         override fun onSetMediaItems(
@@ -251,7 +311,10 @@ class PlaybackService : MediaLibraryService() {
             startPositionMs: Long,
         ): ListenableFuture<MediaItemsWithStartPosition> {
             val single = mediaItems.singleOrNull()
-            if (single == null || single.requestMetadata.searchQuery != null) {
+            pageItems(mediaItems)?.let {
+                return Futures.immediateFuture(MediaItemsWithStartPosition(it, startIndex, startPositionMs))
+            }
+            if (single == null || spokenQuery(single) != null) {
                 return Futures.transform(
                     onAddMediaItems(mediaSession, controller, mediaItems),
                     { items -> MediaItemsWithStartPosition(items, if (single != null) 0 else startIndex, startPositionMs) },
@@ -259,7 +322,7 @@ class PlaybackService : MediaLibraryService() {
                 )
             }
             return io.submit<MediaItemsWithStartPosition> {
-                val (items, start) = BrowseTree.queue(single.mediaId, repo.loadLibrary(), repo.recent.all())
+                val (items, start) = BrowseTree.queue(single.mediaId, repo.loadLibrary(), repo.recent.all(), repo::findTrack)
                     ?: (emptyList<MediaItem>() to 0)
                 MediaItemsWithStartPosition(items, start, startPositionMs)
             }
@@ -272,12 +335,21 @@ class PlaybackService : MediaLibraryService() {
             Futures.immediateFailedFuture(UnsupportedOperationException("no playback resumption"))
     }
 
-    /** Runs one of [APP_COMMANDS] on the io pool. Answers `ok` and `message`; never throws, never echoes a token. */
+    /**
+     * Runs one of [APP_COMMANDS] on the io pool. Answers `ok` and `message`; never throws. Only
+     * [COMMAND_ACCESS_TOKEN] answers with a token, to this app's own process; no message carries one.
+     */
     private fun appCommand(action: String, args: Bundle): Bundle {
         val reply = Bundle()
         try {
             when (action) {
                 COMMAND_STATUS -> reply.putBoolean(KEY_SIGNED_IN, repo.credentials.isSignedIn)
+                COMMAND_ENVIRONMENT -> {
+                    reply.putString(KEY_SERVER, repo.credentials.serverUrl.orEmpty())
+                    reply.putString(KEY_DRIVE, repo.credentials.driveApiBase.orEmpty())
+                }
+                COMMAND_ACCESS_TOKEN ->
+                    reply.putString(KEY_TOKEN, repo.accessToken(forceRefresh = args.getBoolean(KEY_FORCE)))
                 COMMAND_SIGN_IN_FOR_DEVELOPMENT -> {
                     val server = args.getString(KEY_SERVER).orEmpty().trim()
                     val token = args.getString(KEY_TOKEN).orEmpty().trim()
@@ -286,9 +358,8 @@ class PlaybackService : MediaLibraryService() {
                     if (server.isEmpty() || token.isEmpty()) return reply.fail("Server URL and token are both needed.")
                     repo.credentials.signInForDevelopment(server, token, drive.ifEmpty { null })
                     repo.reset()
-                    val library = repo.loadLibrary(force = true)
                     signInChanged()
-                    reply.putString(KEY_MESSAGE, "Signed in: ${library.sets.size} sets, ${library.playableTrackCount} playable tracks.")
+                    reply.putString(KEY_MESSAGE, "Signed in.")
                 }
                 COMMAND_PAIR_START -> {
                     val server = args.getString(KEY_SERVER).orEmpty().trim().ifEmpty { TgdRepository.PROD_SERVER }
@@ -306,19 +377,12 @@ class PlaybackService : MediaLibraryService() {
                 COMMAND_PAIR_POLL -> {
                     val result = repo.pollPairing()
                     reply.putString(KEY_STATUS, result.name.lowercase())
-                    if (result == TgdRepository.PairingResult.SIGNED_IN) {
-                        val library = repo.loadLibrary(force = true)
-                        signInChanged()
-                        reply.putString(KEY_MESSAGE, "Signed in: ${library.sets.size} sets, ${library.playableTrackCount} playable tracks.")
-                    }
+                    // Answers before the collection is downloaded (up to a minute): the pages show their own loading
+                    // state, and the browse tree loads it when a client asks.
+                    if (result == TgdRepository.PairingResult.SIGNED_IN) signInChanged()
                 }
                 COMMAND_SIGN_OUT -> {
-                    mainExecutor.execute {
-                        session?.player?.run {
-                            stop()
-                            clearMediaItems()
-                        }
-                    }
+                    stopPlayback()
                     repo.signOut()
                     signInChanged()
                 }
@@ -327,8 +391,7 @@ class PlaybackService : MediaLibraryService() {
         } catch (e: SignedOutException) {
             reply.fail("Not signed in.")
         } catch (e: Exception) {
-            // The message names the failure, never a token.
-            reply.fail("${e.javaClass.simpleName}: ${e.message ?: ""}")
+            reply.fail(Failures.readable(this, action, e))
         }
         return reply
     }
@@ -356,9 +419,18 @@ class PlaybackService : MediaLibraryService() {
         const val COMMAND_SIGN_OUT = "dev.tgd.media.SIGN_OUT"
         const val COMMAND_PAIR_START = "dev.tgd.media.PAIR_START"
         const val COMMAND_PAIR_POLL = "dev.tgd.media.PAIR_POLL"
+        const val COMMAND_ENVIRONMENT = "dev.tgd.media.ENVIRONMENT"
+        const val COMMAND_ACCESS_TOKEN = "dev.tgd.media.ACCESS_TOKEN"
         val APP_COMMANDS = setOf(
-            COMMAND_STATUS, COMMAND_SIGN_IN_FOR_DEVELOPMENT, COMMAND_SIGN_OUT, COMMAND_PAIR_START, COMMAND_PAIR_POLL,
+            COMMAND_STATUS,
+            COMMAND_SIGN_IN_FOR_DEVELOPMENT,
+            COMMAND_SIGN_OUT,
+            COMMAND_PAIR_START,
+            COMMAND_PAIR_POLL,
+            COMMAND_ENVIRONMENT,
+            COMMAND_ACCESS_TOKEN,
         )
+        const val KEY_FORCE = "force"
         const val KEY_OK = "ok"
         const val KEY_MESSAGE = "message"
         const val KEY_SIGNED_IN = "signedIn"
@@ -384,7 +456,18 @@ class PlaybackService : MediaLibraryService() {
 
         @Volatile private var running: PlaybackService? = null
 
-        /** After a sign-in or sign-out: browsers showing the tree (the car) load it again. */
+        /** For a sign-out: stops the music and empties the queue. */
+        fun stopPlayback() {
+            val service = running ?: return
+            service.mainExecutor.execute {
+                service.session?.player?.run {
+                    stop()
+                    clearMediaItems()
+                }
+            }
+        }
+
+        /** After a sign-in, a sign-out or a changed library: browsers showing the tree (the car) load it again. */
         fun signInChanged() {
             val service = running ?: return
             service.mainExecutor.execute {

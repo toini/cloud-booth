@@ -3,20 +3,23 @@
 //!
 //! Every audio file and folder in Drive, by name, is held in memory and kept in
 //! IndexedDB between visits, so switching playlists makes no Drive call at all.
-//! It is built once with a paged files.list; afterwards each load asks Drive's
+//! It is built once with a paged files.list, in parts by date; afterwards each load asks Drive's
 //! change feed what happened since the stored page token. The stored index is
 //! rebuilt when it belongs to another account, is older than a week, or its
-//! format changes. Without the index, names are looked up 40 per files.list.
+//! format changes. While it is being built, or without it, names are looked up
+//! 40 per files.list.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::LazyLock;
+use std::time::Duration;
 
-use futures::FutureExt;
-use futures::future::{LocalBoxFuture, Shared};
+use futures::future::{Either, LocalBoxFuture, Shared};
+use futures::{FutureExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tgd_core::drive_query::{is_rate_limit, split_by_date};
 use tgd_core::models::FileEntry;
 use tgd_core::nml::Track;
 use tgd_core::time::DateTimeOffset;
@@ -27,6 +30,17 @@ use crate::http;
 use crate::services::cache;
 
 const NAMES_PER_QUERY: usize = 40;
+/// Name queries, folder lookups or parts of a listing in flight together.
+const AT_ONCE: usize = 6;
+/// How long opening a playlist waits for the index before it asks Drive for that playlist's files. A stored index is
+/// there within this; building one takes up to a minute on a large Drive.
+const INDEX_GRACE: Duration = Duration::from_millis(600);
+/// Pauses before asking again when Drive asks for a slower pace.
+const RATE_LIMIT_PAUSES: [Duration; 3] = [
+    Duration::from_millis(500),
+    Duration::from_secs(1),
+    Duration::from_secs(3),
+];
 const INDEX_KEY: &str = "drive-index:v1";
 const FOLDER_MIME: &str = "application/vnd.google-apps.folder";
 const INDEX_MAX_AGE_SECONDS: i64 = 7 * 24 * 3600;
@@ -168,6 +182,7 @@ thread_local! {
 }
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    crate::platform::check_ui_thread("drive");
     STATE.with(|s| f(&mut s.borrow_mut()))
 }
 
@@ -183,7 +198,8 @@ fn failure(response: &http::Response, what: &str) -> DriveError {
         message.push_str(" — ");
         message.push_str(&body);
     }
-    if matches!(response.status, 401 | 403) {
+    // A rate limit says nothing about the sign-in.
+    if matches!(response.status, 401 | 403) && !is_rate_limit(response.status, &response.text()) {
         DriveError::Auth(message)
     } else {
         DriveError::Request(message)
@@ -191,7 +207,14 @@ fn failure(response: &http::Response, what: &str) -> DriveError {
 }
 
 async fn send(url: &str, token: &str) -> Result<Value, DriveError> {
-    let response = http::get(url, token).await.map_err(DriveError::Network)?;
+    let mut response = http::get(url, token).await.map_err(DriveError::Network)?;
+    for pause in RATE_LIMIT_PAUSES {
+        if response.ok() || !is_rate_limit(response.status, &response.text()) {
+            break;
+        }
+        browser::sleep(pause).await;
+        response = http::get(url, token).await.map_err(DriveError::Network)?;
+    }
     if !response.ok() {
         return Err(failure(&response, "Drive query failed"));
     }
@@ -240,8 +263,7 @@ async fn find_by_names(names: Vec<String>, token: &str) -> Result<Vec<DriveFile>
             distinct.push(n);
         }
     }
-    let mut found = Vec::new();
-    for batch in distinct.chunks(NAMES_PER_QUERY) {
+    let queries = distinct.chunks(NAMES_PER_QUERY).map(|batch| async move {
         let conditions = batch
             .iter()
             .map(|n| format!("name = '{}'", n.replace('\'', "\\'")))
@@ -253,11 +275,23 @@ async fn find_by_names(names: Vec<String>, token: &str) -> Result<Vec<DriveFile>
             browser::escape_data(&query)
         );
         let json = send(&url, token).await?;
-        if let Some(files) = json.get("files").and_then(Value::as_array) {
-            found.extend(files.iter().map(read_file));
-        }
+        let files = json.get("files").and_then(Value::as_array);
+        Ok(files.map_or_else(Vec::new, |f| f.iter().map(read_file).collect()))
+    });
+    together(queries).await
+}
+
+/// Runs the requests [`AT_ONCE`] at a time and joins their files; the first failure ends it.
+async fn together<F>(requests: impl IntoIterator<Item = F>) -> Result<Vec<DriveFile>, DriveError>
+where
+    F: Future<Output = Result<Vec<DriveFile>, DriveError>>,
+{
+    let mut answers = futures::stream::iter(requests).buffer_unordered(AT_ONCE);
+    let mut all = Vec::new();
+    while let Some(files) = answers.next().await {
+        all.extend(files?);
     }
-    Ok(found)
+    Ok(all)
 }
 
 /// When Drive last received a new version of this file. `Ok(None)` when the
@@ -379,7 +413,7 @@ async fn folder_name(folder_id: &str, token: &str) -> Result<Option<String>, Dri
 /// tracks can share a filename, and aliasing them destroys one's metadata.
 pub async fn resolve_tracks(tracks: &[Track], token: &str) -> Result<Vec<FileEntry>, DriveError> {
     let watch = Stopwatch::start();
-    let by_name: Rc<HashMap<String, Vec<DriveFile>>> = if ensure_index(token).await? {
+    let by_name: Rc<HashMap<String, Vec<DriveFile>>> = if index_soon(token).await? {
         perf(
             "resolve.lookup",
             watch,
@@ -400,6 +434,18 @@ pub async fn resolve_tracks(tracks: &[Track], token: &str) -> Result<Vec<FileEnt
         for f in files {
             map.entry(name_key(&f.name)).or_default().push(f);
         }
+        // Without the index, telling apart the files that share a name takes their folders' names: all at once.
+        let folders: HashSet<&String> = map
+            .values()
+            .filter(|same| same.len() > 1)
+            .flatten()
+            .flat_map(|f| &f.parents)
+            .collect();
+        let lookups = folders.into_iter().map(|id| async move {
+            folder_name(id, token).await?;
+            Ok(Vec::new())
+        });
+        together(lookups).await?;
         perf(
             "resolve.lookup",
             watch,
@@ -464,9 +510,20 @@ async fn disambiguate(
 /// Starts loading the index without waiting for it, alongside the collection.
 pub fn start_index(token: &str) {
     let token = token.to_owned();
-    wasm_bindgen_futures::spawn_local(async move {
+    crate::platform::spawn(async move {
         let _ = ensure_index(&token).await;
     });
+}
+
+/// [`ensure_index`], but false when it is not ready within [`INDEX_GRACE`]; it goes on being built.
+async fn index_soon(token: &str) -> Result<bool, DriveError> {
+    start_index(token);
+    let index = std::pin::pin!(ensure_index(token));
+    let grace = std::pin::pin!(browser::sleep(INDEX_GRACE));
+    match futures::future::select(index, grace).await {
+        Either::Left((ready, _)) => ready,
+        Either::Right(_) => Ok(false),
+    }
 }
 
 /// True when every name lookup can be answered from memory.
@@ -520,7 +577,7 @@ async fn build_or_refresh_index(token: String) -> Result<bool, DriveError> {
                 .boxed_local()
                 .shared();
             let changes_running = changes.clone();
-            wasm_bindgen_futures::spawn_local(async move {
+            crate::platform::spawn(async move {
                 let _ = changes_running.await;
             });
             let me = about.clone().await?;
@@ -622,10 +679,16 @@ async fn build_index(
 }
 
 fn iso_now() -> String {
-    String::from(js_sys::Date::new_0().to_iso_string())
+    crate::platform::iso_now()
 }
 
 async fn list_all(query: &str, fields: &str, token: &str) -> Result<Vec<DriveFile>, DriveError> {
+    let parts = split_by_date(query);
+    together(parts.iter().map(|part| list_part(part, fields, token))).await
+}
+
+/// One listing, page by page.
+async fn list_part(query: &str, fields: &str, token: &str) -> Result<Vec<DriveFile>, DriveError> {
     let mut all = Vec::new();
     let mut next: Option<String> = None;
     loop {
@@ -816,7 +879,7 @@ fn save_learned_folder_names() {
         }
     });
     if due {
-        wasm_bindgen_futures::spawn_local(save_index());
+        crate::platform::spawn(save_index());
     }
 }
 

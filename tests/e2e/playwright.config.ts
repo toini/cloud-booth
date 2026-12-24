@@ -15,9 +15,10 @@ const server = {
 
 export default defineConfig({
   testDir: '.',
-  // Remote control and the code flow need server settings of their own:
-  // playwright.remote.config.ts and playwright.auth.config.ts.
-  testIgnore: /(remote.*|auth-session)\.spec\.ts/,
+  // Remote control, the code flow and Spotify need server settings of their own:
+  // playwright.remote.config.ts, playwright.auth.config.ts and playwright.spotify.config.ts. android/ needs an emulator:
+  // playwright.android.config.ts.
+  testIgnore: ['android/**', /(remote.*|auth-session|spotify)\.spec\.ts/],
   // A cold WASM boot takes seconds; the default 5s expect timeout is too tight.
   timeout: 90_000,
   expect: { timeout: 20_000 },
@@ -29,7 +30,21 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    // The same promises on `<audio>`, which Safari, iPhones and iPads play through and the engine falls back to.
+    {
+      name: 'audio-element',
+      testMatch: /(player|gig-preview|prefetch|remember|token-expiry)\.spec\.ts/,
+      use: {
+        ...devices['Desktop Chrome'],
+        storageState: {
+          cookies: [],
+          origins: [{ origin: `http://localhost:${PORT}`, localStorage: [{ name: 'player:engine', value: 'off' }] }],
+        },
+      },
+    },
+  ],
   webServer: {
     command: server.command,
     url: `http://localhost:${PORT}`,

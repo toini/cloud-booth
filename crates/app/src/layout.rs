@@ -19,10 +19,12 @@ use crate::browser;
 use crate::components::error_banner::ErrorBanner;
 use crate::components::folder_tree::FolderTree;
 use crate::components::player_bar::PlayerBar;
+use crate::components::search_link::SearchLink;
 use crate::components::shell::{CastBar, CastButton, CrateNav, RemoteToggle};
+use crate::components::spotify_nav::SpotifyNav;
 use crate::notify;
 use crate::router::{self, NavLink};
-use crate::services::{auth, layout};
+use crate::services::{auth, layout, spotify};
 
 const COLLAPSED_KEY: &str = "sidebar-collapsed:v1";
 
@@ -62,6 +64,8 @@ pub fn MainLayout(children: Element) -> Element {
         }
     });
 
+    #[cfg(not(target_arch = "wasm32"))]
+    use_effect(move || crate::platform::native::drawer_opened(drawer_open()));
     use_effect(move || {
         if focus_sidebar() {
             focus_sidebar.set(false);
@@ -110,7 +114,8 @@ pub fn MainLayout(children: Element) -> Element {
     };
 
     let sign_out = move |_| {
-        wasm_bindgen_futures::spawn_local(async {
+        crate::platform::spawn(async {
+            spotify::sign_out().await;
             auth::log_out().await;
             router::force_load("/login");
         });
@@ -142,7 +147,7 @@ pub fn MainLayout(children: Element) -> Element {
                 "b-layout": "",
                 div { class: "sidebar-head", "b-layout": "",
                     a { class: "traktor-logo", href: "/music", "b-layout": "",
-                        h4 { "b-layout": "", "TRAKTOR" }
+                        h4 { "b-layout": "", "CLOUD BOOTH" }
                         small { "b-layout": "", "Google Drive" }
                     }
                     button {
@@ -154,7 +159,7 @@ pub fn MainLayout(children: Element) -> Element {
                         aria_label: "Hide sidebar",
                         title: "Hide sidebar",
                         "b-layout": "",
-                        onclick: hide_sidebar,
+                        onclick: crate::platform::on_ui(hide_sidebar),
                         span { aria_hidden: "true", "b-layout": "", "«" }
                     }
                 }
@@ -175,6 +180,8 @@ pub fn MainLayout(children: Element) -> Element {
                 }
                 CrateNav {}
                 FolderTree {}
+                // A section of its own, after the collection (ADR 20261222-46 §5).
+                SpotifyNav {}
             }
 
             if drawer_open() {
@@ -182,7 +189,7 @@ pub fn MainLayout(children: Element) -> Element {
                     class: "sidebar-backdrop",
                     "data-sidebar-backdrop": "",
                     "b-layout": "",
-                    onclick: close_drawer,
+                    onclick: crate::platform::on_ui(close_drawer),
                 }
             }
 
@@ -197,17 +204,18 @@ pub fn MainLayout(children: Element) -> Element {
                         aria_label: visible_label,
                         title: visible_label,
                         "b-layout": "",
-                        onclick: toggle,
+                        onclick: crate::platform::on_ui(toggle),
                         span { aria_hidden: "true", "b-layout": "", "☰" }
                     }
                     div { class: "top-row-brand", "b-layout": "",
                         // Only shown while the sidebar (and its wordmark) is out of view.
-                        a { class: "top-brand-logo", href: "/music", "b-layout": "", "TRAKTOR" }
+                        a { class: "top-brand-logo", href: "/music", "b-layout": "", "CLOUD BOOTH" }
                         span { class: "brand-text", "b-layout": "", "Music Collection" }
                     }
+                    SearchLink {}
                     RemoteToggle {}
                     CastButton {}
-                    button { class: "link-button", "b-layout": "", onclick: sign_out, "Sign out" }
+                    button { class: "link-button", "b-layout": "", onclick: crate::platform::on_ui(sign_out), "Sign out" }
                 }
 
                 CastBar {}

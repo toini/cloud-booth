@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { heard } from './heard';
 import { mockDrive, noPrefetch, seedToken, FAKE_TOKEN, type DriveCall, type MockOptions } from './drive-mock';
 
 /**
@@ -65,11 +66,7 @@ const playButton = (page: Page, id: string) => page.locator(`.play-button[data-d
 const signIn = (page: Page) => page.locator('[data-player-signin-button]');
 const title = (page: Page) => page.locator('.player-title');
 
-const audio = (page: Page) =>
-  page.evaluate(async () => {
-    const a = (await import('/player.js')).element();
-    return { current: a?.currentTime ?? -1, paused: a?.paused ?? true };
-  });
+const audio = heard;
 
 const seek = (page: Page, seconds: number) =>
   page.evaluate(async (s) => (await import('/player.js')).seek(s), seconds);

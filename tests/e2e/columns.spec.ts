@@ -3,6 +3,8 @@ import { mockDrive, seedToken } from './drive-mock';
 
 const PSYTECH_UUID = '0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a'; // 4 tracks
 const OLD_SETS_UUID = '0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5c'; // 1 track
+const RECORDED_UUID = '0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f62'; // recorded sets, which expand
+const GIG_NIGHT_UUID = '0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f67'; // has a separator, no recordings
 
 const headerIds = (page: Page) =>
   page.locator('#playlist-table thead th').evaluateAll((ths) => ths.map((th) => (th as HTMLElement).dataset.col));
@@ -35,7 +37,7 @@ test.describe('playlist column picker', () => {
     await openPlaylist(page, PSYTECH_UUID, 4);
 
     await expect(headerIds(page)).resolves.toEqual([
-      'expand', 'play', 'index', 'title', 'artist', 'label', 'comment2', 'comment', 'rating', 'bpm', 'length', 'added',
+      'play', 'index', 'title', 'artist', 'label', 'comment2', 'comment', 'rating', 'bpm', 'length', 'added',
     ]);
     await expect(page.locator('#playlist-table .cell-folder')).toHaveCount(0);
 
@@ -130,7 +132,7 @@ test.describe('playlist column picker', () => {
     await openPlaylist(page, PSYTECH_UUID, 4);
 
     await expect(headerIds(page)).resolves.toEqual([
-      'expand', 'play', 'index', 'title', 'artist', 'folder', 'comment2', 'comment', 'rating', 'bpm', 'length', 'added',
+      'play', 'index', 'title', 'artist', 'folder', 'comment2', 'comment', 'rating', 'bpm', 'length', 'added',
     ]);
   });
 
@@ -254,4 +256,97 @@ test.describe('column widths', () => {
     await expect.poll(() => page.evaluate(() => localStorage.getItem('table-widths-playlist-table'))).toBeNull();
     expect(await page.evaluate(() => localStorage.getItem('table-widths:v2:playlist-table'))).toBeNull();
   });
+});
+
+test.describe('the expand column', () => {
+  test.beforeEach(async ({ page }) => {
+    await mockDrive(page);
+    await seedToken(page);
+  });
+
+  // Every body row must span exactly the header's columns.
+  const spans = (page: Page) => page.locator('#playlist-table tr').evaluateAll((rows) =>
+    [...new Set(rows.map((r) => [...(r as HTMLTableRowElement).cells].reduce((n, c) => n + c.colSpan, 0)))]);
+  const openInPage = (page: Page, uuid: string) => page.locator(`a[href$="${uuid}"]`).first().click();
+
+  test('is there only when a row can expand', async ({ page }) => {
+    await page.goto(`/playlist/${GIG_NIGHT_UUID}`);
+    await expect(page.locator('#playlist-table .separator-row')).toHaveCount(1);
+    await expect(page.locator('#playlist-table .col-expand')).toHaveCount(0);
+    expect(await spans(page)).toHaveLength(1);
+
+    await page.goto(`/playlist/${RECORDED_UUID}`);
+    await expect(header(page, 'expand')).toHaveCount(1);
+    await page.locator('.expander').first().click();
+    await expect(page.locator('.set-detail')).toBeVisible();
+    expect(await spans(page)).toHaveLength(1);
+  });
+
+  test('keeps every saved width when it goes and comes back', async ({ page }) => {
+    const saved = { expand: 60, title: 260, label: 222 };
+    await page.addInitScript((w) => {
+      localStorage.setItem('table-widths:v2:playlist-table', JSON.stringify(w));
+    }, saved);
+    await page.goto(`/playlist/${RECORDED_UUID}`);
+    await expect.poll(() => widthOf(page, 'expand')).toBe(60);
+
+    await openInPage(page, PSYTECH_UUID);
+    await expect(header(page, 'expand')).toHaveCount(0);
+    await expect.poll(() => widthOf(page, 'label')).toBe(222);
+    expect(await widthOf(page, 'title')).toBe(260);
+
+    await openInPage(page, RECORDED_UUID);
+    await expect.poll(() => widthOf(page, 'expand')).toBe(60);
+    await expect(header(page, 'expand').locator('.column-resizer')).toHaveCount(1);
+    expect(await widthOf(page, 'label')).toBe(222);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('table-widths:v2:playlist-table')!))).toEqual(saved);
+  });
+});
+
+test.describe('the title column', () => {
+  test.beforeEach(async ({ page }) => {
+    await mockDrive(page);
+    await seedToken(page);
+  });
+
+  test('is the widest text column, and hiding columns lets a narrow table fit', async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 1224 }); // the tablet upright
+    await openPlaylist(page, PSYTECH_UUID, 4);
+    expect(await widthOf(page, 'title')).toBeGreaterThanOrEqual(200);
+    expect(await widthOf(page, 'title')).toBeGreaterThan(2 * await widthOf(page, 'artist'));
+
+    const overflow = () => page.locator('.table-responsive').evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(await overflow()).toBeGreaterThan(0);
+    for (const label of ['Label', 'Comment 2', 'Comment']) await setColumn(page, label, false);
+    await expect.poll(overflow).toBe(0);
+  });
+
+  test('keeps a width the user dragged', async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('table-widths:v2:playlist-table', JSON.stringify({ title: 150 }));
+    });
+    await openPlaylist(page, PSYTECH_UUID, 4);
+    await expect.poll(() => widthOf(page, 'title')).toBe(150);
+  });
+});
+
+// The Android app's TV styles (shared.css), on the same page: its round buttons are 48px, the web's 30px.
+test('on the TV the play button and its focus ring fit their cell', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 540 });
+  await mockDrive(page);
+  await seedToken(page);
+  await openPlaylist(page, PSYTECH_UUID, 4);
+  await page.addStyleTag({ path: '../../crates/app/src/android/shared.css' });
+  await page.evaluate(() => document.body.classList.add('cb-shared', 'tv'));
+
+  const button = page.locator('#playlist-table .play-button').first();
+  await button.focus();
+  // Room on each side between the scaled button and what the cell clips to; the ring is 3px.
+  const room = () => button.evaluate((el) => {
+    const [b, cell] = [el.getBoundingClientRect(), el.closest('td')!];
+    const c = cell.getBoundingClientRect();
+    return Math.min(b.left - c.left, c.left + cell.clientLeft + cell.clientWidth - b.right);
+  });
+  expect((await button.boundingBox())!.width).toBeGreaterThanOrEqual(48);
+  await expect.poll(room).toBeGreaterThanOrEqual(3);
 });

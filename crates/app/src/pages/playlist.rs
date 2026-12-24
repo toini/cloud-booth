@@ -15,6 +15,7 @@ use crate::browser::{self, Stopwatch, perf};
 use crate::components::audio_track::AudioTrack;
 use crate::components::column_picker::{Choice, ColumnPicker};
 use crate::components::set_detail::SetDetail;
+#[cfg(target_arch = "wasm32")]
 use crate::js;
 use crate::notify;
 use crate::services::drive::{self, DriveError};
@@ -118,7 +119,7 @@ struct DataColumn {
     render: Render,
 }
 
-const FIXED_COLUMN_COUNT: usize = 3; // expand, play, #
+const FIXED_COLUMN_COUNT: usize = 2; // play, # (and expand, when shown)
 
 fn track_str(f: &FileEntry, pick: fn(&tgd_core::nml::Track) -> Option<&String>) -> String {
     f.track.as_ref().and_then(pick).cloned().unwrap_or_default()
@@ -308,6 +309,38 @@ fn is_recording(f: &FileEntry) -> bool {
     path.contains("/setit/") || path.contains("/gig preparation/") || path.contains("/recordings/")
 }
 
+/// The table's inline style: the narrowest it gets before it scrolls sideways,
+/// and the title's share of its width. The title gets about 2.5 times what
+/// each other text column does; those split what is left (playlist.css).
+fn table_style(columns: &[&'static str], show_expand: bool) -> String {
+    let fixed = 108 + if show_expand { 30 } else { 0 }; // play, #, expand
+    let (mut width, mut others) = (fixed, 0_u32);
+    for id in columns {
+        width += match *id {
+            "title" => 180,
+            "rating" | "added" => 96,
+            "bpm" => 72,
+            "length" => 84,
+            _ => {
+                others += 1;
+                90
+            }
+        };
+    }
+    // 55% is roughly what the fixed columns leave to the text columns.
+    let share = if others == 0 {
+        "auto".to_owned()
+    } else {
+        format!("{}%", 55 * 5 / (5 + 2 * others))
+    };
+    format!("min-width: {width}px; --title-width: {share}")
+}
+
+/// Whether the row gets an expander. Separator rows never do.
+fn is_expandable(f: &FileEntry) -> bool {
+    f.kind != EntryKind::Separator && is_recording(f)
+}
+
 /// The track's BPM; `None` when Traktor has none (no TEMPO, or 0).
 fn bpm_of(f: &FileEntry) -> Option<f32> {
     f.track.as_ref().and_then(|t| t.bpm).filter(|&b| b > 0.0)
@@ -315,7 +348,7 @@ fn bpm_of(f: &FileEntry) -> Option<f32> {
 
 /// One decimal place, without a trailing ".0": 128.000061 is "128" and 127.53
 /// is "127.5". Blank when there is no BPM.
-fn format_bpm(bpm: Option<f32>) -> String {
+pub(crate) fn format_bpm(bpm: Option<f32>) -> String {
     let Some(bpm) = bpm else {
         return String::new();
     };
@@ -329,7 +362,7 @@ fn format_bpm(bpm: Option<f32>) -> String {
 
 /// RANKING to whole stars. Traktor writes multiples of 51; anything else
 /// rounds to the nearest star. 0 (or under half a star) is unrated.
-fn stars_of(ranking: Option<i32>) -> usize {
+pub(crate) fn stars_of(ranking: Option<i32>) -> usize {
     ranking.map_or(0, |r| {
         let stars = (f64::from(r) / 51.0).round().clamp(0.0, 5.0);
         // In 0..=5 by the clamp.
@@ -642,7 +675,7 @@ pub fn Playlist(uuid: String) -> Element {
                 loaded.with_mut(|l| l.error = Some("Playlist not found.".to_owned()));
                 return;
             };
-            browser::set_title(&format!("{} · Traktor", playlist.name));
+            browser::set_title(&format!("{} · Cloud Booth", playlist.name));
             loaded.with_mut(|l| l.name = Some(playlist.name.clone()));
 
             let Some(token) = auth::get_token().await.filter(|t| !t.is_empty()) else {
@@ -706,11 +739,15 @@ pub fn Playlist(uuid: String) -> Element {
             if let Some(w) = rw.take() {
                 perf("switch.render", w, Some(&format!("{count} rows")));
             }
+            #[cfg(target_arch = "wasm32")]
             let _ = js::call_window(
                 "initResizableTable",
                 &[wasm_bindgen::JsValue::from_str("playlist-table")],
             )
             .await;
+            // table-resize.js is put in the page at start (android/mod.rs).
+            #[cfg(not(target_arch = "wasm32"))]
+            crate::platform::native::run_script("window.initResizableTable?.('playlist-table');");
         });
     });
 
@@ -741,7 +778,7 @@ pub fn Playlist(uuid: String) -> Element {
 
     let l = loaded.read().clone();
     if l.name.is_none() {
-        browser::set_title("Playlist · Traktor");
+        browser::set_title("Playlist · Cloud Booth");
     }
     let s = sort();
     let vis = visible.read().clone();
@@ -940,7 +977,7 @@ pub fn Playlist(uuid: String) -> Element {
                             "data-preview-from": from.as_ref().map(|f| f.playlist_index.to_string()),
                             title: "{preview_title}",
                             aria_label: "Preview set",
-                            onclick: start_preview,
+                            onclick: crate::platform::on_ui(start_preview),
                             span { aria_hidden: "true", "▶" }
                             span { class: "button-label", " Preview set" }
                         }
@@ -975,6 +1012,9 @@ pub fn Playlist(uuid: String) -> Element {
             .cloned()
             .collect();
         let visible_count = visible_columns.len();
+        // Only a playlist with recordings has anything in this column.
+        let show_expand = files.iter().any(|f| is_expandable(f));
+        let column_ids: Vec<&'static str> = visible_columns.iter().map(|c| c.id).collect();
         rsx! {
             div { class: "table-responsive",
                 // data-legacy-cols: the column order of the old position-keyed
@@ -982,11 +1022,14 @@ pub fn Playlist(uuid: String) -> Element {
                 table {
                     id: "playlist-table",
                     class: "table table-hover playlist-table",
+                    style: table_style(&column_ids, show_expand),
                     "data-legacy-cols": "expand,play,index,title,artist,folder,label,comment2,comment,length,added",
                     thead {
                         tr {
-                            th { scope: "col", class: "col-expand", "data-col": "expand",
-                                span { class: "visually-hidden", "Set" }
+                            if show_expand {
+                                th { scope: "col", class: "col-expand", "data-col": "expand",
+                                    span { class: "visually-hidden", "Set" }
+                                }
                             }
                             th { scope: "col", class: "col-play", "data-col": "play",
                                 span { class: "visually-hidden", "Play" }
@@ -1036,7 +1079,9 @@ pub fn Playlist(uuid: String) -> Element {
                                     class: "separator-row",
                                     "data-entry-kind": "separator",
                                     title: "{file.entry_key}",
-                                    td { class: "col-expand" }
+                                    if show_expand {
+                                        td { class: "col-expand" }
+                                    }
                                     td { class: "col-play" }
                                     td { class: "col-index", "{file.playlist_index}" }
                                     td { colspan: "{visible_count}", class: "separator-cell",
@@ -1050,7 +1095,8 @@ pub fn Playlist(uuid: String) -> Element {
                                     key: "{i}-{file.playlist_index}",
                                     file: RowRef(Rc::clone(file)),
                                     token: token.clone(),
-                                    columns: visible_columns.iter().map(|c| c.id).collect::<Vec<_>>(),
+                                    columns: column_ids.clone(),
+                                    show_expand,
                                     open: exp.contains(&file.drive_file_id),
                                     current: player::is_current_row(file),
                                     on_toggle_set: move |id: String| {
@@ -1117,13 +1163,14 @@ fn TrackRow(
     file: RowRef,
     token: Option<String>,
     columns: Vec<&'static str>,
+    show_expand: bool,
     open: bool,
     current: bool,
     on_toggle_set: EventHandler<String>,
 ) -> Element {
     let f = Rc::clone(&file.0);
     let missing = !f.is_playable();
-    let recording = is_recording(&f);
+    let expandable = is_expandable(&f);
     let color = collection::loaded().and_then(|c| c.color_of(f.track.as_ref()));
     let color_name = color
         .and_then(|c| usize::try_from(c).ok())
@@ -1144,14 +1191,16 @@ fn TrackRow(
             class: if current { "currently-playing" } else { "" },
             title: "{title}",
             "data-entry-kind": kind_attribute(&f),
-            td { class: "col-expand",
-                if recording {
-                    button {
-                        class: if open { "expander open" } else { "expander " },
-                        title: if open { "Hide the playlist for this set" } else { "Show the playlist for this set" },
-                        aria_expanded: if open { "true" } else { "false" },
-                        onclick: move |_| on_toggle_set.call(id.clone()),
-                        "▸"
+            if show_expand {
+                td { class: "col-expand",
+                    if expandable {
+                        button {
+                            class: if open { "expander open" } else { "expander " },
+                            title: if open { "Hide the playlist for this set" } else { "Show the playlist for this set" },
+                            aria_expanded: if open { "true" } else { "false" },
+                            onclick: crate::platform::on_ui(move |_| on_toggle_set.call(id.clone())),
+                            "▸"
+                        }
                     }
                 }
             }
@@ -1221,9 +1270,9 @@ fn TrackRow(
                 }
             }
         }
-        if recording && open {
+        if expandable && open {
             tr { class: "set-detail-row",
-                td { colspan: "{FIXED_COLUMN_COUNT + column_count}",
+                td { colspan: "{FIXED_COLUMN_COUNT + usize::from(show_expand) + column_count}",
                     SetDetail { recording: file.clone(), token: token.clone() }
                 }
             }
@@ -1244,6 +1293,29 @@ mod tests {
         assert_eq!(stars_of(Some(60)), 1);
         assert_eq!(stars_of(Some(255)), 5);
         assert_eq!(stars_of(Some(20)), 0);
+    }
+
+    #[test]
+    fn table_style_follows_the_columns_shown() {
+        let default = [
+            "title", "artist", "label", "comment2", "comment", "rating", "bpm", "length", "added",
+        ];
+        assert_eq!(
+            table_style(&default, false),
+            "min-width: 996px; --title-width: 21%"
+        );
+        assert_eq!(
+            table_style(&default, true),
+            "min-width: 1026px; --title-width: 21%"
+        );
+        assert_eq!(
+            table_style(&["title", "artist", "length"], false),
+            "min-width: 462px; --title-width: 39%"
+        );
+        assert_eq!(
+            table_style(&["title"], false),
+            "min-width: 288px; --title-width: auto"
+        );
     }
 
     #[test]

@@ -59,7 +59,7 @@ pub fn DiscoverStars(value: Option<i32>, on_rate: EventHandler<i32>) -> Element 
                     aria_checked: if value == Some(n) { "true" } else { "false" },
                     aria_label: format!("{n} star{}", if n == 1 { "" } else { "s" }),
                     "data-star": "{n}",
-                    onclick: move |_| on_rate.call(if value == Some(n) { 0 } else { n }),
+                    onclick: crate::platform::on_ui(move |_| on_rate.call(if value == Some(n) { 0 } else { n })),
                     "★"
                 }
             }
@@ -228,13 +228,13 @@ pub fn CandidateList(
                         class: "discover-button",
                         "data-add-all": "",
                         disabled: searching,
-                        onclick: move |_| {
+                        onclick: crate::platform::on_ui(move |_| {
                             cost.set(Some(fresh.clone()));
                             spawn(async move {
                                 let u = service::usage().await;
                                 set_safe(usage, u);
                             });
-                        },
+                        }),
                         "Add all {fresh.len()}"
                     }
                 }
@@ -280,12 +280,12 @@ pub fn CandidateList(
                             button {
                                 class: "discover-button buy",
                                 "data-confirm-add-all": "",
-                                onclick: move |_| {
+                                onclick: crate::platform::on_ui(move |_| {
                                     cost.set(None);
                                     if let Some(first) = confirm_list.first() {
                                         service::add_all_and_search(&first.genre, confirm_list.clone());
                                     }
-                                },
+                                }),
                                 "Add {n} and search"
                             }
                             button {
@@ -363,7 +363,7 @@ pub fn CandidateList(
                                             "data-guess-url": "",
                                             disabled: searching,
                                             title: "Checks the page before adding",
-                                            onclick: move |_| try_add(c1.clone(), Some(guess.clone())),
+                                            onclick: crate::platform::on_ui(move |_| try_add(c1.clone(), Some(guess.clone()))),
                                             "Try {service::host_of(&service::guess_url(&c.name))}"
                                         }
                                         input {
@@ -377,7 +377,7 @@ pub fn CandidateList(
                                             class: "discover-button",
                                             "data-add-url": "",
                                             disabled: searching || ask_url().trim().is_empty(),
-                                            onclick: move |_| try_add(c2.clone(), Some(ask_url())),
+                                            onclick: crate::platform::on_ui(move |_| try_add(c2.clone(), Some(ask_url()))),
                                             "Add & search"
                                         }
                                         button {
@@ -396,7 +396,7 @@ pub fn CandidateList(
                                         "data-add": "",
                                         disabled: searching,
                                         title: "Add to the watch list and look for its releases now",
-                                        onclick: move |_| {
+                                        onclick: crate::platform::on_ui(move |_| {
                                             let c = c3.clone();
                                             errors.write().remove(&c.key());
                                             if service::known_url_for(c.kind, &c.name).is_none() {
@@ -406,14 +406,14 @@ pub fn CandidateList(
                                                 return;
                                             }
                                             try_add(c, None);
-                                        },
+                                        }),
                                         "Add & search"
                                     }
                                     button {
                                         class: "discover-button subtle",
                                         "data-never": "",
                                         title: "Never suggest this name",
-                                        onclick: move |_| service::never_suggest(&c4.name),
+                                        onclick: crate::platform::on_ui(move |_| service::never_suggest(&c4.name)),
                                         "✕"
                                     }
                                 }
@@ -486,19 +486,19 @@ pub fn CrateChips(genre: String, #[props(default)] active: Option<String>) -> El
                         placeholder: "List name, e.g. a friend's set",
                         value: "{new_name}",
                         oninput: move |e| new_name.set(e.value()),
-                        onkeydown: move |e: KeyboardEvent| {
+                        onkeydown: crate::platform::on_ui(move |e: KeyboardEvent| {
                             if e.key() == Key::Enter {
                                 create_on_enter();
                             } else if e.key() == Key::Escape {
                                 creating.set(false);
                             }
-                        },
+                        }),
                     }
                     button {
                         class: "discover-button",
                         "data-create-crate": "",
                         disabled: new_name().trim().is_empty(),
-                        onclick: move |_| create(),
+                        onclick: crate::platform::on_ui(move |_| create()),
                         "Create"
                     }
                     button {
@@ -527,13 +527,13 @@ pub fn SaveStatusBlock() -> Element {
     let grant = move |_| {
         // Inside the click, so the consent popup is allowed. A token with the
         // new scope replaces the old one; then the queued events are saved.
-        wasm_bindgen_futures::spawn_local(async {
+        crate::platform::spawn(async {
             if auth::sign_in().await.is_some() {
                 discover_store::retry().await;
             }
         });
     };
-    let retry = move |_| wasm_bindgen_futures::spawn_local(discover_store::retry());
+    let retry = move |_| crate::platform::spawn(discover_store::retry());
     rsx! {
         div { class: "discover-save", "data-save-status": status.name(),
             match status {
@@ -543,11 +543,11 @@ pub fn SaveStatusBlock() -> Element {
                 SaveStatus::Loading => rsx! { span { "Loading…" } },
                 SaveStatus::NeedsConsent => rsx! {
                     span { class: "discover-warn", "Saved on this device only." }
-                    button { class: "discover-button", "data-grant-appdata": "", onclick: grant, "Allow saving to Drive" }
+                    button { class: "discover-button", "data-grant-appdata": "", onclick: crate::platform::on_ui(grant), "Allow saving to Drive" }
                 },
                 SaveStatus::Failed => rsx! {
                     span { class: "discover-warn", title: discover_store::status_detail(), "Could not save to Drive." }
-                    button { class: "discover-button", onclick: retry, "Retry" }
+                    button { class: "discover-button", onclick: crate::platform::on_ui(retry), "Retry" }
                 },
             }
         }

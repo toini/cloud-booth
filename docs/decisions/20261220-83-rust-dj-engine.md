@@ -209,3 +209,124 @@ Toni picked the full set (gapless, crossfade, EQ, tempo with key lock, beat-matc
 
   These come before the engine path becomes the default.
 
+
+## Amendment 2026-12-22: the incoming track is the current one from a fade's first frame
+
+A beat-matched preview of real tracks in prod cut its crossfade off after about a second. The engine still called the outgoing track
+current during a fade, so the app, which had moved on, did not recognise the deck that already played and loaded the file again.
+
+- **`Engine::current()` is the incoming track from the first frame of a fade,** as `Started` already said. `position`, `seek` and
+  `set_end` follow it: a seek during a fade ends the outgoing track at once and moves the incoming one. This holds on Android too.
+- **Turning Continuous off, or leaving gig preview, plans the queue again,** so the engine does not hand over by itself to a track the
+  app no longer moves on to.
+
+## Amendment 2026-12-22: a playing track moves to its downloaded copy
+
+A track that starts streaming no longer streams to its end. When its prefetch completes, the page hands the Blob to the decode worker,
+whose reader answers every later read from it (`StreamThenBlob` in `crates/dj-web`). The decoder stays as it is and nothing is
+re-probed, so there is nothing to hear. A track that is reconnecting reads on from the copy at once.
+
+A track opened while there is no network, or while the server fails, goes to `<audio>` for that load only. A file the engine cannot decode
+stays there.
+
+## Amendment 2026-12-22: a hidden page hands over to `<audio>`
+
+- **A silent carrier.** While the engine plays, the page's `<audio>` element loops ten seconds of silence. It holds the media keys and the
+  lock screen, keeps the element allowed to play later without a click, and tells when the browser refuses to play without one.
+- **Parked.** When the page is hidden and the browser suspends the `AudioContext`, `<audio>` takes the track over at the engine's
+  position. Tracks then follow each other as on the `<audio>` path, without mixing. When the page shows again the engine takes over.
+  A browser that keeps the context running, as desktop Chrome does, never parks.
+- **`element()` is `null` whenever the engine is on,** parked or not: the element may hold the carrier. The waveform follows
+  `player:time`, and the remembered position (`playback:v1`) follows the new `player:position` event. Until now the position was not
+  saved on the engine path.
+- **What is asked while a track opens is kept.** Play, pause, a seek or a new preview range that comes before the engine has the file is
+  applied when it opens, also when the open waits for a sign-in or falls back to `<audio>`. An expired session is renewed silently once
+  per failure: a renewed token that is refused too asks for a sign-in, and a later expiry in the same track is renewed again.
+- **Play after the end starts the track again,** as `<audio>` does. The engine lets go of a track that has ended, so `player.js` opens it
+  again, from the top or from where a seek has put it since.
+- **Checked in desktop WebKit** (Playwright's, all the engine specs), which also settles the open question of passing the compiled WASM
+  module to a worklet there. **Not checked on an iPhone:** when iOS suspends the context, and whether it lets the element start from a
+  hidden page, need a real device before the engine becomes the default.
+
+## Amendment 2026-12-22: Media Session
+
+Media keys, headset buttons and the lock screen show and control what this tab plays, on the engine path and the `<audio>` path alike.
+It is a web-only Rust module (`crates/app/src/services/media_session.rs`) that calls the player service, so gig preview and the queue
+behave as from the player bar. `web-sys` has the API only behind `web_sys_unstable_apis`, so the module declares the few bindings it
+uses. While casting or controlling another device the tab gives the media keys up. There are no skip-by-seconds buttons: iOS shows
+those in place of Previous and Next. On Android the Media3 service has its own session (§5).
+
+## Amendment 2026-12-22: seeking in an MP3
+
+An MP3 has no index, so symphonia's exact seek reads every frame on the way: 72 MB to the middle of an hour at 320 kbit/s.
+`Decoder::seek` stays exact, for cue points and beat-matched fades, and finds the place in one of two ways:
+
+- **Constant bit rate:** a frame's byte is worked out from the bit rate and checked by looking for the frame there
+  (`crates/dj-engine/src/mp3.rs`). A seek reads some 100 KB, wherever it goes.
+- **Variable bit rate,** or frames that are not where they should be: read up to there, as before. Nothing in such a file says exactly
+  where a time is. In Toni's collection no MP3 over 20 minutes
+  shows a variable rate.
+
+Both now give, sample for sample, what playing up to there gives. Before, an MP3 seek was wrong for the first frame, and 25 ms late at
+the very start of a file.
+
+## Amendment 2026-12-22: tempo, key lock and EQ in the web player
+
+"EQ · Tempo" in the player bar opens three bands (-24 dB, which silences the band, to +6 dB), the tempo (±8%) and key lock.
+
+- **The settings are the player's, not a track's:** `Engine::set_player_tempo` and `set_player_eq` hold for the track that plays and
+  those after it. They are not remembered: a reload starts flat.
+- **Beat-matching works on top of the player's tempo.** The incoming track glides back to it, not to its own. A tempo change during a
+  fade waits until the fade ends, so the beats stay together.
+- **Only where the engine plays.** With the engine off, on Cast, or when another device plays, the button is not there. `<audio>` standing
+  in for the engine on a hidden page keeps the tempo and key lock, but has no EQ.
+- **Android has no controls yet.** The engine there has the same calls; the app does not reach them.
+
+## Amendment 2026-12-23: sample-rate conversion by a windowed sinc
+
+`resample` was a 4-point cubic Hermite curve. Measured with pure tones from a 44.1 kHz file on a 48 kHz output, it lost 1.7 dB at 15 kHz
+and added false tones only 14 dB below the music there (26 dB at 10 kHz). It is now a sinc under a Kaiser window, 24 zero crossings on each
+side: level within 0.1 dB up to 18 kHz, and false tones more than 90 dB down. Chromium's own conversion of the same file is at 74 dB, with
+0.7 dB lost at 18 kHz.
+
+- **Same rate in and out is still bit-exact.** When the output rate is lower, or varispeed plays faster, the kernel widens with the step,
+  so what does not fit is filtered out instead of folding back.
+- **A track's edges are mirrored, not padded with silence.** Interpolating towards silence made one low frame where two tracks meet, a
+  tick in a continuous mix split into tracks.
+- **Cost:** about half as much CPU again: 0.3% of one core on an M-series Mac for a whole mix, 0.6% in a beat-matched fade with key lock on
+  both decks (`examples/bench.rs`). The weights are stored in the order they are read, for the small caches of TV chips.
+- **No cheaper filter for slow devices,** because of that headroom: a TV core 20 times slower than the Mac's would spend an estimated 12% on
+  the worst fade. Not measured on the 32-bit Bravia. If the bench there says otherwise, `LOBES` is the number to lower: the cost follows it.
+- `cargo run --release -p tgd-dj-engine --example render` writes the engine's output to a file, to compare with another player's.
+
+## Amendment 2026-12-23: one mixing rule on every device
+
+The web mixed only in gig preview. The phone, tablet and TV never mixed, because the app handed the player no tempo or beatgrid, and the
+car mixed any two tracks with a tempo, in ordinary playlists too. The same playlist now sounds the same everywhere:
+
+| Device | Ordinary playlist, with Continuous | Gig preview ("Preview set") |
+|---|---|---|
+| Web, phone, tablet, TV | gapless | mixed, on the beat when both tracks have a tempo |
+| Car | gapless | has none |
+
+- **The app sends the player each queued file's tempo, grid cue, start, end and whether to mix into it** (`QueueItem`, `MixRule.kt`). The
+  engine stops at a preview's end and starts the next track at its load cue by itself, so this also works with the screen off. Before,
+  the page watched for the end and sought to the load cue after the track had started.
+- **Whether two tracks mix is the incoming one's setting alone** (`DjItem.mix`), as on the web. A track without a tempo follows
+  gaplessly, in gig preview too. So does a recorded set, unless Traktor has analysed it and written a tempo.
+- **`DjPlayer::set_end`** moves the playing track's end, when gig preview is turned on or off or a seek goes past the end.
+- **The car's own mixing stays in the code behind `MixRule.MIX_IN_CAR`, which is off.** With it on, every playlist in the car mixes,
+  except into and out of recorded sets. It is there in case a "mix in the car" setting is wanted.
+
+## Amendment 2026-12-23: the engine is the web's default, except in Safari and on iPhone and iPad
+
+Drive tracks on the web play through the engine without a switch. The gaps §4's 2026-12-21 amendment listed are closed.
+
+- **Chromium's browsers and Firefox get it.** Playwright's Firefox passes every engine spec.
+- **WebKit stays on `<audio>`:** Safari, and every browser on an iPhone or iPad. In Playwright's WebKit on Linux the engine specs pass, but the
+  page stopped answering after a reload in 2 of about 70 runs of one spec with the engine, and in none of 38 without it. The cause is not
+  known, nor whether Safari itself does it. On an iPhone or iPad it has also not been checked when iOS suspends a hidden page's audio.
+- **`localStorage` `player:engine` still decides when it is set:** `off` keeps a browser on `<audio>`, and `on` tries the engine in Safari or on an iPhone.
+- **The way back** is that switch for one browser, and `engineByDefault()` in `player.js` for everyone.
+- **The e2e contract runs on the engine.** The playback specs run a second time on `<audio>` (project `audio-element`), because Safari and iPhones use it
+  and the engine falls back to it. Specs about what only an element has (the primed spare one, its speed, its errors) run on `<audio>` alone.

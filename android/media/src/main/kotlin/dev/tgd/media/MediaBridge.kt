@@ -38,16 +38,17 @@ import org.json.JSONObject
  *
  * It drives the same [PlaybackService] the car uses, through a [MediaBrowser], so the phone and TV get
  * the system media controls, the TV remote's media keys and playback with the screen off. The service runs
- * in its own process (`:playback`): this activity's process exits whenever the activity is destroyed (tao's
- * event loop ends with `process::exit`), and playback outlives it. So nothing here touches the credentials
+ * in its own process (`:playback`): this activity's process ends whenever the activity is destroyed (with
+ * tao's event loop), and playback outlives it. So nothing here touches the credentials
  * or the Rust client: the UI browses the service's [BrowseTree] through the library session and signs in
  * and out with [PlaybackService]'s custom commands.
  *
  * Rules for the Rust side:
  * - Nothing here throws: a JNI call that throws would leave an exception pending in Rust's JNI env.
  *   Failures come back as JSON `{"ok":false,"message":…}`.
- * - [isSignedIn], [signInForDevelopment], [startupSignIn], [startPairing], [pollPairing], [signOut], [children] and [restoredUiState] block
- *   (on the service, and through it on the network): call them off the UI thread.
+ * - [isSignedIn], [signInForDevelopment], [startupSignIn], [startPairing], [pollPairing], [signOut], [children],
+ *   [restoredUiState], [environment] and [accessToken] block (on the service, and through it on the network): call them
+ *   off the UI thread.
  * - The rest returns at once. A [MediaBrowser] lives on the main thread, so commands are posted there
  *   and [state] reads a snapshot a [Player.Listener] keeps current.
  */
@@ -57,7 +58,7 @@ class MediaBridge(private val activity: Activity) {
 
     @Volatile private var snapshot = Snapshot()
 
-    /** The UI's own state (its place in the tree), kept across the system dropping the activity. */
+    /** The UI's own state (the page's route), kept across the system dropping the activity. */
     @Volatile private var uiState = ""
     @Volatile private var restored: String? = null
     private val started = CountDownLatch(1)
@@ -69,6 +70,7 @@ class MediaBridge(private val activity: Activity) {
                 keepClearOfSystemBars()
                 followFontScale()
                 keepUiState()
+                focusWebView(FOCUS_TRIES)
             } finally {
                 started.countDown()
             }
@@ -90,6 +92,16 @@ class MediaBridge(private val activity: Activity) {
         findWebView(activity.window.decorView)?.settings?.textZoom = zoom
     }
 
+    /**
+     * Gives the WebView the window's focus once it exists: else the first D-pad key on a TV only moves Android's
+     * focus onto it, and the page sees nothing.
+     */
+    private fun focusWebView(triesLeft: Int) {
+        val view = findWebView(activity.window.decorView)
+        if (view != null && (view.hasFocus() || view.requestFocus())) return
+        if (triesLeft > 0) activity.window.decorView.postDelayed({ focusWebView(triesLeft - 1) }, FOCUS_RETRY_MS)
+    }
+
     /** Saves [uiState] with the activity's state, and takes the state saved before the system dropped it. */
     private fun keepUiState() {
         val registry = (activity as? ComponentActivity)?.savedStateRegistry ?: return
@@ -102,6 +114,7 @@ class MediaBridge(private val activity: Activity) {
     /** The UI's state to keep (JSON, the Rust side's business). Returns at once. */
     fun saveUiState(state: String): String {
         uiState = state
+        OneActivityApp.lastUiState = state
         return "ok"
     }
 
@@ -111,8 +124,9 @@ class MediaBridge(private val activity: Activity) {
      */
     fun restoredUiState(): String = guard {
         started.await(5, TimeUnit.SECONDS)
-        val state = restored.orEmpty()
+        val state = restored ?: activity.intent?.getStringExtra(OneActivityApp.EXTRA_UI_STATE).orEmpty()
         restored = null
+        activity.intent?.removeExtra(OneActivityApp.EXTRA_UI_STATE)
         state
     }
 
@@ -256,6 +270,97 @@ class MediaBridge(private val activity: Activity) {
         ok().put("items", array)
     }
 
+    /**
+     * Where the app's shared pages (the web UI's, on Android) keep their data and reach the API:
+     * `{"server","drive","filesDir","cacheDir"}`. `server` is "" when signed out.
+     */
+    fun environment(): String = json {
+        val env = appCommand(PlaybackService.COMMAND_ENVIRONMENT)
+        ok()
+            .put("server", env.getString(PlaybackService.KEY_SERVER).orEmpty())
+            .put("drive", env.getString(PlaybackService.KEY_DRIVE).orEmpty())
+            .put("filesDir", activity.filesDir.absolutePath)
+            .put("cacheDir", activity.cacheDir.absolutePath)
+    }
+
+    /**
+     * A current Google access token for the Drive API and the server's API, `{"ok":true,"token":…}`, refreshed
+     * from the device session when [force] is "true" or it is about to expire. Blocks. Never logged.
+     */
+    fun accessToken(force: String): String = json {
+        val reply = appCommand(
+            PlaybackService.COMMAND_ACCESS_TOKEN,
+            Bundle().apply { putBoolean(PlaybackService.KEY_FORCE, force == "true") },
+        )
+        if (!reply.getBoolean(PlaybackService.KEY_OK)) return@json reply(reply)
+        ok().put("token", reply.getString(PlaybackService.KEY_TOKEN).orEmpty())
+    }
+
+    /** A log line from Rust, to logcat under `CloudBooth`. Never a token. */
+    fun log(line: String): String {
+        android.util.Log.i("CloudBooth", line)
+        return "ok"
+    }
+
+    /**
+     * Queues Drive files and starts at one of them: `{"items":[{"id","preview","title","artist"}],"index","startMs","play"}`.
+     * Each becomes `file|<id>` ([BrowseTree.fileItem]); one with `preview` streams from that route instead of Drive; `play` false only loads (a restored track, paused).
+     */
+    fun playFiles(request: String): String = guard {
+        val o = JSONObject(request)
+        val items = fileItems(o.optJSONArray("items"))
+        val index = o.optInt("index", 0).coerceIn(0, (items.size - 1).coerceAtLeast(0))
+        val startMs = o.optLong("startMs", 0L).coerceAtLeast(0L)
+        val play = o.optBoolean("play", true)
+        command {
+            it.setMediaItems(items, index, startMs)
+            it.prepare()
+            it.playWhenReady = play
+        }
+    }
+
+    /**
+     * What follows the current item, so the service plays on with the screen off: replaces every item after
+     * the current one with these (`{"items":[…]}`, none to end there).
+     */
+    fun setNext(request: String): String = guard {
+        val items = fileItems(JSONObject(request).optJSONArray("items"))
+        command {
+            val after = it.currentMediaItemIndex + 1
+            if (after < it.mediaItemCount) it.removeMediaItems(after, it.mediaItemCount)
+            if (items.isNotEmpty()) it.addMediaItems(items)
+        }
+    }
+
+    /** Where the playing file stops (`{"id","endMs"}`, null for its own end), as when a preview set starts or ends. */
+    fun setEnd(request: String): String = guard {
+        val o = JSONObject(request)
+        val id = BrowseTree.FILE_PREFIX + o.optString("id")
+        command {
+            val item = it.currentMediaItem?.takeIf { playing -> playing.mediaId == id } ?: return@command
+            val extras = Bundle(item.mediaMetadata.extras ?: Bundle.EMPTY)
+            extras.remove(BrowseTree.EXTRA_END_MS)
+            if (!o.isNull("endMs")) extras.putLong(BrowseTree.EXTRA_END_MS, o.getLong("endMs"))
+            val metadata = item.mediaMetadata.buildUpon().setExtras(extras).build()
+            it.replaceMediaItem(it.currentMediaItemIndex, item.buildUpon().setMediaMetadata(metadata).build())
+        }
+    }
+
+    /** Opens an http(s) page (a store's) in the system's browser. */
+    fun openUrl(url: String): String = guard {
+        if (!url.startsWith("https://") && !url.startsWith("http://")) return@guard "error: not a web address"
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        activity.runOnUiThread { runCatching { activity.startActivity(intent) } }
+        "ok"
+    }
+
+    /** Stops and empties the queue. */
+    fun stop(): String = command {
+        it.stop()
+        it.clearMediaItems()
+    }
+
     /** Plays a browse-tree media id; an entry queues its playlist from there (the service decides). */
     fun play(mediaId: String): String = command {
         it.setMediaItem(MediaItem.Builder().setMediaId(mediaId).build())
@@ -265,9 +370,15 @@ class MediaBridge(private val activity: Activity) {
 
     fun pause(): String = command { it.pause() }
 
-    fun resume(): String = command {
-        if (it.playbackState == Player.STATE_IDLE) it.prepare()
-        it.play()
+    fun resume(): String = command(::start)
+
+    /** Media3's `play()` does nothing on a player that has ended; the web's `<audio>` starts over, and so does this. */
+    private fun start(player: Player) {
+        when (player.playbackState) {
+            Player.STATE_IDLE -> player.prepare()
+            Player.STATE_ENDED -> player.seekToDefaultPosition()
+        }
+        player.play()
     }
 
     /** Play/pause, as the TV remote's centre-of-media key does. */
@@ -275,8 +386,7 @@ class MediaBridge(private val activity: Activity) {
         if (it.isPlaying) {
             it.pause()
         } else {
-            if (it.playbackState == Player.STATE_IDLE) it.prepare()
-            it.play()
+            start(it)
         }
     }
 
@@ -292,6 +402,8 @@ class MediaBridge(private val activity: Activity) {
      */
     fun state(): String {
         val s = snapshot
+        // Another controller (a headset, the lock screen) may have moved it: read the position again for the next call.
+        if (s.playing) activity.runOnUiThread { controller?.takeIf { it.isDone }?.let { f -> runCatching { capture(f.get()) } } }
         val position = if (s.playing) s.positionMs + (SystemClock.elapsedRealtime() - s.at) else s.positionMs
         return JSONObject()
             .put("connected", s.connected)
@@ -305,6 +417,9 @@ class MediaBridge(private val activity: Activity) {
             .put("hasNext", s.hasNext)
             .put("hasPrevious", s.hasPrevious)
             .put("error", s.error ?: "")
+            .put("ended", s.ended)
+            .put("idle", s.idle)
+            .put("index", s.index)
             .toString()
     }
 
@@ -330,6 +445,42 @@ class MediaBridge(private val activity: Activity) {
         "ok"
     }
 
+    /** What the player needs to know of a queued file: when it plays, which part of it, and how it is mixed. */
+    private fun extrasOf(item: JSONObject) = Bundle().apply {
+        putBoolean(BrowseTree.EXTRA_WAITS, item.optBoolean("waits"))
+        putBoolean(BrowseTree.EXTRA_MIX, item.optBoolean("mix"))
+        if (!item.isNull("bpm")) putDouble(BrowseTree.EXTRA_BPM, item.getDouble("bpm"))
+        if (!item.isNull("gridMs")) putDouble(BrowseTree.EXTRA_GRID_MS, item.getDouble("gridMs"))
+        if (!item.isNull("startMs")) putLong(BrowseTree.EXTRA_START_MS, item.getLong("startMs"))
+        if (!item.isNull("endMs")) putLong(BrowseTree.EXTRA_END_MS, item.getLong("endMs"))
+    }
+
+    private fun fileItems(array: JSONArray?): List<MediaItem> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { i ->
+            val item = array.optJSONObject(i) ?: return@mapNotNull null
+            val id = item.optString("id").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val title = item.optString("title").ifEmpty { null }
+            val artist = item.optString("artist").ifEmpty { null }
+            val preview = if (item.isNull("preview")) null else item.optString("preview").ifEmpty { null }
+            MediaItem.Builder()
+                .setMediaId(BrowseTree.FILE_PREFIX + id)
+                .setRequestMetadata(
+                    MediaItem.RequestMetadata.Builder().setMediaUri(preview?.let(android.net.Uri::parse)).build(),
+                )
+                .setMediaMetadata(
+                    androidx.media3.common.MediaMetadata.Builder()
+                        .setTitle(title)
+                        .setDisplayTitle(title)
+                        .setArtist(artist)
+                        .setSubtitle(artist)
+                        .setExtras(extrasOf(item))
+                        .build(),
+                )
+                .build()
+        }
+    }
+
     fun release(): String {
         activity.runOnUiThread {
             controller?.let(MediaController::releaseFuture)
@@ -352,6 +503,9 @@ class MediaBridge(private val activity: Activity) {
         val hasNext: Boolean = false,
         val hasPrevious: Boolean = false,
         val error: String? = null,
+        val ended: Boolean = false,
+        val idle: Boolean = true,
+        val index: Int = -1,
         val at: Long = 0,
     )
 
@@ -398,7 +552,10 @@ class MediaBridge(private val activity: Activity) {
             durationMs = p.duration.takeIf { it > 0 } ?: 0,
             hasNext = p.hasNextMediaItem(),
             hasPrevious = p.hasPreviousMediaItem(),
-            error = error?.let { "${it.errorCodeName}: ${it.message ?: ""}" },
+            error = error?.let { it.message ?: activity.getString(R.string.tgd_something_failed) },
+            ended = p.playbackState == Player.STATE_ENDED,
+            idle = p.playbackState == Player.STATE_IDLE,
+            index = if (item == null) -1 else p.currentMediaItemIndex,
             at = SystemClock.elapsedRealtime(),
         )
     }
@@ -478,6 +635,8 @@ class MediaBridge(private val activity: Activity) {
 
     private companion object {
         const val UI_STATE = "dev.tgd.media.ui_state"
+        const val FOCUS_TRIES = 20
+        const val FOCUS_RETRY_MS = 250L
         const val CONNECT_TIMEOUT_S = 15L
         // The first load of the collection reads it from Drive.
         const val LIBRARY_TIMEOUT_S = 120L
@@ -490,8 +649,7 @@ class MediaBridge(private val activity: Activity) {
     } catch (e: SignedOutException) {
         fail("Not signed in.").put("signedOut", true).toString()
     } catch (e: Throwable) {
-        // The message names the failure, never a token.
-        fail("${e.javaClass.simpleName}: ${e.message ?: ""}").toString()
+        fail(Failures.readable(activity, "a command", e)).toString()
     }
 
     private inline fun guard(block: () -> String): String = try {

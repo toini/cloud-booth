@@ -2,35 +2,25 @@
 //! `TraktorGoogleDrive/`, keeping its DOM, CSS and storage keys, because the
 //! Playwright suite in `tests/e2e` is the behaviour contract.
 //!
-//! On Android the same crate builds the phone, tablet and TV app from `android/` instead: the web modules
-//! below are bound to wasm-bindgen and `web-sys`, which compile for Android but panic there, because the
-//! Rust runs natively and the WebView is only the renderer. See `android/mod.rs`.
+//! On Android the same crate builds the phone, tablet and TV app: the same pages and services, reaching the
+//! device through the platform seam (`platform/`) instead of the browser, framed by `android/mod.rs`.
 
-#[cfg(not(target_os = "android"))]
 use dioxus::prelude::*;
 
 #[cfg(target_os = "android")]
 mod android;
-#[cfg(not(target_os = "android"))]
 mod browser;
-#[cfg(not(target_os = "android"))]
 mod components;
-#[cfg(not(target_os = "android"))]
 mod http;
-#[cfg(not(target_os = "android"))]
+#[cfg(target_arch = "wasm32")]
 mod js;
-#[cfg(not(target_os = "android"))]
 mod layout;
-#[cfg(not(target_os = "android"))]
 mod notify;
-#[cfg(not(target_os = "android"))]
 mod pages;
-#[cfg(not(target_os = "android"))]
+mod platform;
 mod router;
-#[cfg(not(target_os = "android"))]
 mod services;
 
-#[cfg(not(target_os = "android"))]
 use router::Page;
 
 #[cfg(target_os = "android")]
@@ -38,7 +28,7 @@ fn main() {
     android::launch();
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(target_arch = "wasm32")]
 fn main() {
     // The JS modules first: the player and the caches are called from the
     // very first render.
@@ -48,29 +38,38 @@ fn main() {
     });
 }
 
+/// The host build exists for `cargo test`; it has no window to show.
+#[cfg(not(any(target_os = "android", target_arch = "wasm32")))]
+fn main() {
+    dioxus::launch(App);
+}
+
 /// `App.razor`: checks the token once, then routes. Whatever happens the check
 /// must finish: a failure used to strand the app on "Checking authentication…".
-#[cfg(not(target_os = "android"))]
 #[component]
 fn App() -> Element {
     let errors = use_signal(|| 0_u64);
     let player = use_signal(|| 0_u64);
     let collection = use_signal(|| 0_u64);
+    let reload = use_signal(|| 0_u64);
     let cast = use_signal(|| 0_u64);
     let remote = use_signal(|| 0_u64);
-    let route = use_signal(router::current);
+    let route = use_signal(router::current_route);
     let discover = use_signal(|| 0_u64);
     let crates = use_signal(|| 0_u64);
+    let spotify = use_signal(|| 0_u64);
     use_hook(move || {
         notify::install(notify::Revisions {
             errors,
             player,
             collection,
+            reload,
             cast,
             remote,
             route,
             discover,
             crates,
+            spotify,
         });
         router::install();
     });
@@ -105,6 +104,12 @@ fn App() -> Element {
     }
 
     let page = router::parse(&router::use_route());
+    #[cfg(target_os = "android")]
+    if page == Page::Login {
+        return rsx! {
+            layout::MinimalLayout { android::sign_in::SignInPage {} }
+        };
+    }
     if page == Page::Login {
         return rsx! {
             layout::MinimalLayout { pages::login::Login {} }
@@ -120,6 +125,9 @@ fn App() -> Element {
         Page::Music => rsx! {
             pages::music::Music {}
         },
+        Page::Search => rsx! {
+            pages::search::Search {}
+        },
         Page::Playlist(uuid) => rsx! {
             pages::playlist::Playlist { uuid }
         },
@@ -132,6 +140,12 @@ fn App() -> Element {
             tab,
         } => rsx! {
             pages::crate_page::CratePage { genre, crate_id, tab }
+        },
+        Page::Spotify => rsx! {
+            pages::spotify::Connection {}
+        },
+        Page::SpotifyList(key) => rsx! {
+            pages::spotify::List { key: "{key}", list: key }
         },
         Page::NotFound => rsx! {
             p { class: "state-message", "Sorry, nothing found." }

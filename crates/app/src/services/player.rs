@@ -20,11 +20,10 @@ use std::time::Duration;
 use tgd_core::models::cue_markers::preview_range;
 use tgd_core::models::{FileEntry, PreviewRange};
 use tgd_core::remote::{PlayerSnapshot, command_kind};
-use wasm_bindgen::JsValue;
 
 use crate::browser;
-use crate::js::{self, DotNetRef};
 use crate::notify;
+use crate::services::audio::{self, Event, Mixer, PlanItem};
 use crate::services::drive_audio;
 use crate::services::{auth, cast, errors, remote, remote_bridge};
 
@@ -35,6 +34,9 @@ const MAX_CONSECUTIVE_FAILURES: u32 = 3;
 
 /// How long "Preview stopped: …" stays in the player bar.
 const STOPPED_REASON_SHOWN_FOR: Duration = Duration::from_secs(8);
+
+/// Starts the queue id of search results, which are no playlist (services/search.rs).
+pub const SEARCH_QUEUE_PREFIX: &str = "search:";
 
 /// A playlist row. Compared by identity (`Rc::ptr_eq`): a playlist can list
 /// the same Drive file twice, and only the copy that was played is "current".
@@ -103,9 +105,12 @@ struct State {
     play_generation: u64,
 
     title: Option<String>,
+    /// The remembered track's file and artist, shown until its row is here.
+    cued_artist: Option<(String, String)>,
     file: Option<Row>,
     is_wav: bool,
     continuous: bool,
+    mixer: Mixer,
     preview: bool,
     range: Option<PreviewRange>,
     current_url: Option<String>,
@@ -139,9 +144,11 @@ impl Default for State {
             requested: None,
             play_generation: 0,
             title: None,
+            cued_artist: None,
             file: None,
             is_wav: false,
             continuous: false,
+            mixer: Mixer::default(),
             preview: false,
             range: None,
             current_url: None,
@@ -157,12 +164,12 @@ impl Default for State {
 
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
-    static CALLBACKS: RefCell<Option<DotNetRef>> = const { RefCell::new(None) };
 }
 
 /// Every access is a short borrow that ends before any JS call, because JS
 /// calls back into this module.
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    crate::platform::check_ui_thread("player");
     STATE.with(|s| f(&mut s.borrow_mut()))
 }
 
@@ -170,6 +177,8 @@ fn changed() {
     notify::player_changed();
     crate::services::memory::on_player_changed();
     remote_bridge::on_player_changed();
+    #[cfg(target_arch = "wasm32")]
+    crate::services::media_session::on_player_changed();
 }
 
 fn index_in(rows: &[Row], file: &Row) -> isize {
@@ -313,6 +322,19 @@ pub fn current_title() -> Option<String> {
     with(|s| s.title.clone())
 }
 
+/// The loaded track's artist: its row's, or the remembered one until the row is here.
+#[must_use]
+pub fn current_artist() -> Option<String> {
+    with(|s| match &s.file {
+        Some(f) => f.track.as_ref().and_then(|t| t.artist.clone()),
+        None => s
+            .cued_artist
+            .as_ref()
+            .filter(|(id, _)| s.local_file_id.as_deref() == Some(id.as_str()))
+            .map(|(_, artist)| artist.clone()),
+    })
+}
+
 /// The proxy URL for the loaded file. No token in it: auth.js keeps the
 /// current one in a cookie.
 #[must_use]
@@ -412,7 +434,7 @@ pub fn has_queue() -> bool {
 /// The playlist whose rows the queue holds, if any.
 #[must_use]
 pub fn queue_playlist_uuid() -> Option<String> {
-    with(|s| s.queue_playlist.clone())
+    with(|s| s.queue_playlist.clone()).filter(|q| !q.starts_with(SEARCH_QUEUE_PREFIX))
 }
 
 #[must_use]
@@ -486,24 +508,13 @@ fn ensure_module() {
     if with(|s| s.module_ready) {
         return;
     }
-    let callbacks = DotNetRef::new(|name, args| match name {
-        "OnProgress" => on_progress(js::arg_f64(args, 0), js::arg_f64(args, 1)),
-        "OnPlaybackStateChanged" => {
-            on_playback_state_changed(
-                &js::arg_string(args, 0).unwrap_or_default(),
-                js::arg_string(args, 1),
-            );
+    audio::init(|event| match event {
+        Event::Progress(time, duration) => on_progress(time, duration),
+        Event::State(state, file_id) => on_playback_state_changed(&state, file_id),
+        Event::Buffer(state, fraction, next_ready, network) => {
+            on_buffer_changed(state, fraction, next_ready, network);
         }
-        "OnBufferChanged" => on_buffer_changed(
-            js::arg_string(args, 0).unwrap_or_default(),
-            js::arg_f64(args, 1),
-            js::arg_bool(args, 2),
-            js::arg_string(args, 3),
-        ),
-        _ => {}
     });
-    js::player_init(callbacks.value());
-    CALLBACKS.with(|c| *c.borrow_mut() = Some(callbacks));
     with(|s| s.module_ready = true);
 }
 
@@ -513,10 +524,11 @@ fn module_ready() -> bool {
 
 /// The underlying media element, so the waveform attaches to it rather than
 /// loading a second copy of a 1-2 GB file.
+#[cfg(target_arch = "wasm32")]
 #[must_use]
-pub fn media_element() -> JsValue {
+pub fn media_element() -> wasm_bindgen::JsValue {
     ensure_module();
-    js::player_element()
+    audio::element()
 }
 
 /* ---------- queue and modes ---------- */
@@ -634,6 +646,9 @@ fn adopt_offer_for(file: &Row) {
         s.offer_playlist.is_some()
             && s.offer_playlist != s.queue_playlist
             && contains(&s.offer, file)
+            // Pausing the queue's own row is no new pick: search results share a track's row from one query to
+            // the next, and the queue stays the results it was played from.
+            && !(contains(&s.queue, file) && s.file.as_ref().is_some_and(|f| Rc::ptr_eq(f, file)))
     });
     if adopt {
         adopt_offer(Some(file));
@@ -652,7 +667,7 @@ fn url_for(file: &FileEntry) -> String {
 
 /// What the DJ engine needs of a track to mix into or out of it (ADR 20261220-83 §3): its tempo and the start of
 /// its beatgrid cue (`CUE_V2 TYPE="4"`), in ms.
-fn grid_of(track: Option<&tgd_core::nml::Track>) -> (Option<f64>, Option<f64>) {
+pub(crate) fn grid_of(track: Option<&tgd_core::nml::Track>) -> (Option<f64>, Option<f64>) {
     let Some(t) = track else {
         return (None, None);
     };
@@ -664,42 +679,22 @@ fn grid_of(track: Option<&tgd_core::nml::Track>) -> (Option<f64>, Option<f64>) {
     (t.bpm.map(f64::from), grid_ms)
 }
 
-/// One track for `player.js`'s `plan`. `end` is the gig preview's end. `auto` says the player moves on to this
-/// track by itself (continuous play or gig preview), so the DJ engine queues it; `mix` (gig preview) has the engine
-/// beat-match or crossfade into it rather than follow gaplessly.
-struct PlanItem<'a> {
-    id: &'a str,
-    bytes: Option<i64>,
-    url: Option<String>,
-    start: Option<f64>,
-    end: Option<f64>,
-    stream: bool,
-    track: Option<&'a tgd_core::nml::Track>,
-    auto: bool,
-    mix: bool,
-}
-
-fn prefetch_item(item: &PlanItem<'_>) -> JsValue {
-    let (bpm, grid_ms) = grid_of(item.track);
-    js::object(&[
-        ("id", JsValue::from_str(item.id)),
-        (
-            "bytes",
-            item.bytes
-                .map_or(JsValue::NULL, |b| JsValue::from_f64(b as f64)),
-        ),
-        (
-            "url",
-            item.url.as_deref().map_or(JsValue::NULL, JsValue::from_str),
-        ),
-        ("start", js::opt_f64(item.start)),
-        ("end", js::opt_f64(item.end)),
-        ("stream", JsValue::from_bool(item.stream)),
-        ("bpm", js::opt_f64(bpm)),
-        ("gridMs", js::opt_f64(grid_ms)),
-        ("auto", JsValue::from_bool(item.auto)),
-        ("mix", JsValue::from_bool(item.mix)),
-    ])
+/// A file as `audio::plan` takes it, with nothing said yet about when or how it plays.
+fn plan_item(file: Option<&FileEntry>, id: &str) -> PlanItem {
+    let track = file.and_then(|f| f.track.as_ref());
+    let (bpm, grid_ms) = grid_of(track);
+    PlanItem {
+        id: id.to_owned(),
+        bytes: file.and_then(drive_audio::estimated_bytes),
+        stream: file.is_some_and(|f| !f.can_cache()),
+        title: track.and_then(|t| t.title.clone()).unwrap_or_else(|| {
+            browser::file_name(track.map_or("", |t| t.path.as_str())).to_owned()
+        }),
+        artist: track.and_then(|t| t.artist.clone()).unwrap_or_default(),
+        bpm,
+        grid_ms,
+        ..PlanItem::default()
+    }
 }
 
 /// Tells player.js which files to download whole: the loaded track, then the
@@ -719,43 +714,64 @@ fn plan_prefetch() {
             .as_ref()
             .filter(|f| f.drive_file_id == local)
             .cloned();
-        let current = prefetch_item(&PlanItem {
-            id: &local,
-            bytes: loaded.as_deref().and_then(drive_audio::estimated_bytes),
-            url: None,
-            start: None,
-            end: None,
-            stream: loaded.as_ref().is_some_and(|f| !f.can_cache()),
-            track: loaded.as_ref().and_then(|f| f.track.as_ref()),
-            auto: false,
-            mix: false,
-        });
-        let auto = s.preview || s.continuous;
-        let next = next_entry(s).map_or(JsValue::NULL, |n| {
+        let current = plan_item(loaded.as_deref(), &local);
+        let next = next_entry(s).map(|n| {
             let range = s
                 .preview
                 .then(|| preview_range(n.track.as_ref(), n.playtime_float().unwrap_or(0.0)));
-            prefetch_item(&PlanItem {
-                id: &n.drive_file_id,
-                bytes: drive_audio::estimated_bytes(&n),
+            PlanItem {
                 url: Some(url_for(&n)),
                 start: Some(range.as_ref().map_or(0.0, |r| r.start)),
                 end: range.as_ref().and_then(|r| r.end),
-                stream: !n.can_cache(),
-                track: n.track.as_ref(),
-                auto,
+                auto: s.preview || s.continuous,
                 mix: s.preview,
-            })
+                ..plan_item(Some(&n), &n.drive_file_id)
+            }
         });
         Some((current, next))
     });
     if let Some((current, next)) = plan {
-        // Failing that, playback goes on streaming.
-        let _ = js::player_plan(current, next);
+        audio::plan(&current, next.as_ref());
     }
 }
 
 /// The queue row after the loaded one, or `None` at the end.
+/// A track that would not play: skipped in gig preview, else reported.
+fn failed(id: &str, title: &str, preview: bool) {
+    if !preview {
+        errors::report(
+            "Playback failed",
+            Some(match audio::failure() {
+                Some(reason) => format!("fileId {id}. {reason}"),
+                None => format!("fileId {id}. The browser could not decode or fetch the audio."),
+            }),
+        );
+        return;
+    }
+    let reason = audio::failure().map_or_else(String::new, |r| format!(" {r}"));
+    let failures = with(|s| {
+        s.consecutive_failures += 1;
+        s.consecutive_failures
+    });
+    if failures >= MAX_CONSECUTIVE_FAILURES {
+        end_preview_because(&format!(
+            "{MAX_CONSECUTIVE_FAILURES} tracks in a row failed"
+        ));
+        errors::report(
+            "Gig preview stopped",
+            Some(format!(
+                "{MAX_CONSECUTIVE_FAILURES} tracks in a row failed to play. Last: {title} (fileId {id}).{reason}"
+            )),
+        );
+    } else {
+        errors::info(
+            &format!("Skipped \"{title}\" — it would not play"),
+            Some(format!("fileId {id}.{reason}")),
+        );
+        advance();
+    }
+}
+
 fn next_entry(s: &State) -> Option<Row> {
     let file = s.file.as_ref()?;
     if s.local_file_id.as_deref() != Some(&file.drive_file_id) {
@@ -798,8 +814,33 @@ pub fn load_preferences() {
 
 pub fn set_continuous_play(on: bool) {
     with(|s| s.continuous = on);
+    replan_queue();
     changed();
     browser::local_set(CONTINUOUS_PLAY_KEY, if on { "1" } else { "0" });
+}
+
+/// The tempo and EQ controls. Not remembered: a reload starts flat.
+#[must_use]
+pub fn mixer() -> Mixer {
+    with(|s| s.mixer)
+}
+
+/// The tempo this device's DJ engine plays at, or `None` when it is not what plays: no tempo or EQ then.
+#[must_use]
+pub fn mixer_tempo() -> Option<f64> {
+    if is_remote() || is_casting() || !module_ready() {
+        return None;
+    }
+    audio::mixer_tempo()
+}
+
+pub fn change_mixer(change: impl FnOnce(&mut Mixer)) {
+    let now = with(|s| {
+        change(&mut s.mixer);
+        s.mixer
+    });
+    audio::set_mixer(&now);
+    changed();
 }
 
 /// Starts gig preview at [`preview_start_entry`], from its load cue, with the
@@ -835,7 +876,7 @@ fn end_preview_because(reason: &str) {
         s.stopped_reason_generation
     });
     leave_preview();
-    wasm_bindgen_futures::spawn_local(async move {
+    crate::platform::spawn(async move {
         browser::sleep(STOPPED_REASON_SHOWN_FOR).await;
         let cleared = with(|s| {
             if generation != s.stopped_reason_generation || s.preview_stopped_reason.is_none() {
@@ -856,9 +897,17 @@ fn leave_preview() {
         s.range = None;
     });
     if module_ready() {
-        let _ = js::player_set_bounds(JsValue::NULL);
+        audio::set_bounds(None);
     }
+    replan_queue();
     changed();
+}
+
+/// Whether the player moves on by itself changed: the output may have the next track queued already.
+fn replan_queue() {
+    if with(|s| s.prefetching) {
+        plan_prefetch();
+    }
 }
 
 /* ---------- stepping ---------- */
@@ -919,7 +968,7 @@ fn advance() {
     if with(|s| std::mem::replace(&mut s.advancing, true)) {
         return;
     }
-    wasm_bindgen_futures::spawn_local(async {
+    crate::platform::spawn(async {
         next().await;
         with(|s| s.advancing = false);
     });
@@ -973,7 +1022,7 @@ pub async fn toggle(file: Row) {
         with(|s| s.local_state),
         PlaybackState::Playing | PlaybackState::Loading
     ) {
-        let _ = js::player_pause();
+        audio::pause();
         return;
     }
     resume_local().await;
@@ -1000,7 +1049,7 @@ async fn resume_local() {
             .filter(|f| s.local_file_id.as_deref() == Some(&f.drive_file_id))
     });
     let Some(file) = preview_file else {
-        let _ = js::player_play(&file_id, &url, JsValue::NULL, JsValue::NULL, false).await;
+        audio::play(&file_id, &url, None, None, false).await;
         return;
     };
 
@@ -1022,15 +1071,11 @@ async fn resume_local() {
     // Already past the end means the user seeked there: let it play on.
     let stop = range.end.filter(|&end| position < end);
     changed();
-    let _ = js::player_play(&file_id, &url, js::opt_f64(start), js::opt_f64(stop), true).await;
+    audio::play(&file_id, &url, start, stop, true).await;
 }
 
 fn local_position() -> f64 {
-    let p = js::player_position();
-    js_sys::Reflect::get(&p, &JsValue::from_str("current"))
-        .ok()
-        .and_then(|v| v.as_f64())
-        .unwrap_or_else(|| with(|s| s.local_time))
+    audio::position().unwrap_or_else(|| with(|s| s.local_time))
 }
 
 /// Loads a row and plays it: in gig preview from its load cue with the end
@@ -1114,7 +1159,21 @@ async fn play_entry(file: Row) {
     let Some(_token) = token else {
         // Nothing to fetch it with. Stop the old track, show this one, and let
         // the sign-in prompt start it; preview mode and its range stay.
-        let _ = js::player_stop();
+        audio::stop();
+        // On Android the sign-in is a page of its own, and something else in the app may have found the session
+        // ended before the media service did.
+        if auth::left_signed_out().await {
+            with(|s| {
+                // Play starts it after the sign-in.
+                s.local_file_id = Some(file_id.clone());
+                s.local_state = PlaybackState::Idle;
+            });
+            if with(|s| s.preview) {
+                end_preview_because("the Google session expired");
+            }
+            changed();
+            return;
+        }
         with(|s| {
             s.start_after_sign_in = Some(Rc::clone(&file));
             s.local_file_id = Some(file_id.clone());
@@ -1149,20 +1208,16 @@ async fn play_entry(file: Row) {
             s.range.as_ref().and_then(|r| r.end),
         )
     });
-    let _ = js::player_play(
-        &file_id,
-        &url,
-        JsValue::from_f64(start),
-        js::opt_f64(end),
-        true,
-    )
-    .await;
+    audio::play(&file_id, &url, Some(start), end, true).await;
 }
 
 /// The player bar's "Sign in again to continue". Runs inside the click, which
 /// lets Google's popup open; then picks up exactly where playback stopped.
 pub async fn sign_in_to_continue() {
     if auth::refresh_token().await.is_none() {
+        if auth::left_signed_out().await {
+            return;
+        }
         errors::info(
             "Still signed out — playback stays paused",
             Some(
@@ -1183,20 +1238,44 @@ pub async fn sign_in_to_continue() {
     auth::sync_proxy_cookie().await;
     with(|s| s.local_state = PlaybackState::Loading);
     changed();
-    let resumed = js::player_resume().unwrap_or(false);
+    let resumed = audio::resume();
     if !resumed
         && let Some((id, url)) = with(|s| s.local_file_id.clone().zip(s.current_url.clone()))
     {
-        let _ = js::player_play(&id, &url, JsValue::NULL, JsValue::NULL, false).await;
+        audio::play(&id, &url, None, None, false).await;
     }
 }
 
 /// Loads a track paused at `position` without playing it: a reload brings back
 /// the last session's track.
-pub async fn cue(file_id: &str, title: Option<String>, is_wav: bool, duration: f64, position: f64) {
+pub async fn cue(
+    file_id: &str,
+    title: Option<String>,
+    artist: Option<String>,
+    is_wav: bool,
+    duration: f64,
+    position: f64,
+) {
     if with(|s| s.local_file_id.is_some()) {
         return;
     }
+    let playing = audio::adopt().await;
+    if with(|s| s.local_file_id.is_some()) {
+        return; // the user pressed play meanwhile
+    }
+    let adopted = playing.is_some();
+    let cued_artist = artist.map(|a| (file_id.to_owned(), a));
+    let (file_id, title, is_wav, duration, position) = match playing {
+        // Its row, and whether it is a WAV, come with the playlist's rows.
+        Some(p) if p.id != file_id => (p.id, Some(p.title), false, p.duration, p.position),
+        // The saved title can be the track before it.
+        Some(p) => {
+            let title = Some(p.title).filter(|t| !t.is_empty()).or(title);
+            (p.id, title, is_wav, p.duration, p.position)
+        }
+        None => (file_id.to_owned(), title, is_wav, duration, position),
+    };
+    let file_id = file_id.as_str();
     let url = drive_audio::url_for(file_id);
     with(|s| {
         // The row, if the page already queued it; otherwise offer_queue adopts
@@ -1206,6 +1285,7 @@ pub async fn cue(file_id: &str, title: Option<String>, is_wav: bool, duration: f
             s.last_index = index_in(&s.queue, f);
         }
         s.title = title;
+        s.cued_artist = cued_artist;
         s.current_url = Some(url.clone());
         s.is_wav = is_wav;
         s.local_file_id = Some(file_id.to_owned());
@@ -1218,7 +1298,14 @@ pub async fn cue(file_id: &str, title: Option<String>, is_wav: bool, duration: f
     ensure_module();
     changed();
     auth::sync_proxy_cookie().await;
-    let _ = js::player_cue(file_id, &url, position);
+    if !adopted {
+        audio::cue(file_id, &url, position);
+    }
+    // Next outside the app works from here on, once the track's playlist is here. Not on the web, where planning
+    // downloads files: a restored track may never be played.
+    if cfg!(not(target_arch = "wasm32")) {
+        plan_prefetch();
+    }
 }
 
 /// Play whatever is loaded.
@@ -1243,7 +1330,7 @@ pub async fn resume() {
 
 pub fn pause() {
     if is_remote() {
-        wasm_bindgen_futures::spawn_local(send_remote(command_kind::PAUSE, None));
+        crate::platform::spawn(send_remote(command_kind::PAUSE, None));
         return;
     }
     if cast::is_connected() {
@@ -1251,13 +1338,13 @@ pub fn pause() {
         return;
     }
     if module_ready() {
-        let _ = js::player_pause();
+        audio::pause();
     }
 }
 
 pub fn seek(seconds: f64) {
     if is_remote() {
-        wasm_bindgen_futures::spawn_local(send_remote(command_kind::SEEK, Some(seconds)));
+        crate::platform::spawn(send_remote(command_kind::SEEK, Some(seconds)));
         return;
     }
     if cast::is_connected() {
@@ -1265,23 +1352,40 @@ pub fn seek(seconds: f64) {
         return;
     }
     if module_ready() {
-        let _ = js::player_seek(seconds);
+        audio::seek(seconds);
     }
 }
 
 async fn send_remote(kind: &'static str, seconds: Option<f64>) {
+    let assumed = match kind {
+        command_kind::PLAY => Some("Playing"),
+        command_kind::PAUSE => Some("Paused"),
+        _ => None,
+    };
+    let before = assumed.and_then(remote::assume_state);
+    if before.is_some() {
+        changed();
+    }
     let result = remote::send(kind, seconds).await;
     if !result.ok {
+        // It did not: show what it was doing, unless it has said something else since.
+        if let Some(before) = before
+            && remote::remote_snapshot().map(|s| s.state).as_deref() == assumed
+        {
+            remote::assume_state(&before);
+            changed();
+        }
         let name = remote_device_name().unwrap_or_else(|| "The other device".to_owned());
         errors::info(&format!("{name} did not take that"), result.reason);
     }
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 /// Stops the local element only. A Cast session deliberately survives
 /// navigation: browsing to another playlist must not silence the TV.
 pub fn stop() {
     if module_ready() {
-        let _ = js::player_stop();
+        audio::stop();
     }
 }
 
@@ -1292,6 +1396,7 @@ pub fn on_remote_changed() {
     changed();
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 /// The TV's transitions reach subscribers the same way the element's do.
 /// Connecting also silences this browser, or the set plays in two places.
 pub fn on_cast_changed() {
@@ -1306,6 +1411,7 @@ pub fn on_cast_changed() {
     changed();
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 /// The receiver has no "stop at" for a single LOAD, so the preview end on the
 /// TV is checked here, on its ~1 s position ticks.
 pub fn on_cast_progress() {
@@ -1320,6 +1426,7 @@ pub fn on_cast_progress() {
     changed();
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 /// The TV played a track to its end.
 pub fn on_cast_finished() {
     if with(|s| s.preview || s.continuous) {
@@ -1374,12 +1481,13 @@ fn on_playback_state_changed(state: &str, file_id: Option<String>) {
             "playing" => PlaybackState::Playing,
             // A set that just finished is exactly the one you want to scrub back into.
             "paused" | "ended" => PlaybackState::Paused,
+            "skipped" | "skippedBack" | "moved" => PlaybackState::Loading,
             "unauthorized" => PlaybackState::Unauthorized,
             "error" | "blocked" => PlaybackState::Error,
             _ => PlaybackState::Idle,
         };
 
-        if state == "ended" {
+        if matches!(state, "ended" | "skipped" | "skippedBack" | "moved") {
             s.local_time = 0.0;
         } else if state == "idle" {
             s.local_file_id = None;
@@ -1406,36 +1514,24 @@ fn on_playback_state_changed(state: &str, file_id: Option<String>) {
     });
 
     let id = file_id.unwrap_or_default();
-    match state {
-        "error" if preview => {
-            let failures = with(|s| {
-                s.consecutive_failures += 1;
-                s.consecutive_failures
-            });
-            if failures >= MAX_CONSECUTIVE_FAILURES {
-                end_preview_because(&format!(
-                    "{MAX_CONSECUTIVE_FAILURES} tracks in a row failed"
-                ));
-                errors::report(
-                    "Gig preview stopped",
-                    Some(format!(
-                        "{MAX_CONSECUTIVE_FAILURES} tracks in a row failed to play. Last: {title} (fileId {id})."
-                    )),
-                );
+    if state == "error" && cfg!(not(target_arch = "wasm32")) {
+        // The media service renews the token by itself, and only fails when the account's access was withdrawn.
+        crate::platform::spawn(async move {
+            if auth::left_signed_out().await {
+                if preview {
+                    end_preview_because("the Google session expired");
+                }
+                audio::stop();
             } else {
-                errors::info(
-                    &format!("Skipped \"{title}\" — it would not play"),
-                    Some(format!("fileId {id}.")),
-                );
-                advance();
+                failed(&id, &title, preview);
             }
-        }
-        "error" => errors::report(
-            "Playback failed",
-            Some(format!(
-                "fileId {id}. The browser could not decode or fetch the audio."
-            )),
-        ),
+            changed();
+        });
+        changed();
+        return;
+    }
+    match state {
+        "error" => failed(&id, &title, preview),
         "blocked" => errors::report(
             "Playback blocked by the browser",
             Some(
@@ -1444,6 +1540,21 @@ fn on_playback_state_changed(state: &str, file_id: Option<String>) {
             ),
         ),
         "ended" if preview || continuous => advance(),
+        "skipped" => advance(),
+        "moved" => {
+            with(|s| {
+                s.file = s.queue.iter().find(|f| f.drive_file_id == id).cloned();
+                if let Some(f) = &s.file {
+                    s.last_index = index_in(&s.queue, f);
+                }
+                s.title = Some(audio::title());
+                s.current_url = Some(drive_audio::url_for(&id));
+                s.is_wav = false;
+                s.range = None;
+            });
+            plan_prefetch();
+        }
+        "skippedBack" => crate::platform::spawn(previous()),
         _ => {}
     }
 

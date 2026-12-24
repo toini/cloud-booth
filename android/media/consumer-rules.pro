@@ -6,3 +6,8 @@
 -keep class dev.tgd.media.MediaBridge { *; }
 # JNA's AWT helpers reference desktop classes Android lacks; never called on Android.
 -dontwarn java.awt.**
+
+# EmptyQueue reaches the platform session through these.
+-keepclassmembers class androidx.media3.session.MediaSession { *** impl; }
+-keepclassmembers class androidx.media3.session.MediaSessionImpl { *** sessionLegacyStub; }
+-keepclassmembers class androidx.media3.session.MediaSessionLegacyStub { *** sessionCompat; }

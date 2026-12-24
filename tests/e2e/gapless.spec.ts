@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { useAudioElement } from './heard';
 import { mockDrive, seedToken } from './drive-mock';
 
 /**
@@ -33,6 +34,9 @@ async function dropNetwork(page: Page) {
   await page.route((u) => u.hostname === 'www.googleapis.com' || u.pathname.startsWith('/api/proxy/'),
     (route: Route) => route.abort('internetdisconnected'));
 }
+
+// The spare element is `<audio>`'s way; the engine's own hand-over is in dj-engine.spec.ts.
+test.beforeEach(({ page }) => useAudioElement(page));
 
 test('the next track starts within milliseconds of the last ending, with no network', async ({ page }) => {
   const calls = await mockDrive(page, { wavSeconds: 4 });

@@ -15,7 +15,6 @@ mod ffi {
     #[manganis::ffi("../../android/media")]
     extern "Kotlin" {
         pub type MediaBridge;
-        pub fn isSignedIn(this: &MediaBridge) -> String;
         pub fn isTelevision(this: &MediaBridge) -> String;
         pub fn isDebugBuild(this: &MediaBridge) -> String;
         pub fn signInForDevelopment(
@@ -28,14 +27,20 @@ mod ffi {
         pub fn startPairing(this: &MediaBridge, server: &str, drive: &str) -> String;
         pub fn pollPairing(this: &MediaBridge) -> String;
         pub fn signOut(this: &MediaBridge) -> String;
-        pub fn children(this: &MediaBridge, parent_id: &str) -> String;
-        pub fn play(this: &MediaBridge, media_id: &str) -> String;
         pub fn toggle(this: &MediaBridge) -> String;
-        pub fn next(this: &MediaBridge) -> String;
-        pub fn previous(this: &MediaBridge) -> String;
         pub fn seekTo(this: &MediaBridge, position_ms: i64) -> String;
         pub fn state(this: &MediaBridge) -> String;
         pub fn setBackEnabled(this: &MediaBridge, enabled: &str) -> String;
+        pub fn environment(this: &MediaBridge) -> String;
+        pub fn accessToken(this: &MediaBridge, force: &str) -> String;
+        pub fn log(this: &MediaBridge, line: &str) -> String;
+        pub fn playFiles(this: &MediaBridge, request: &str) -> String;
+        pub fn setNext(this: &MediaBridge, request: &str) -> String;
+        pub fn setEnd(this: &MediaBridge, request: &str) -> String;
+        pub fn pause(this: &MediaBridge) -> String;
+        pub fn resume(this: &MediaBridge) -> String;
+        pub fn stop(this: &MediaBridge) -> String;
+        pub fn openUrl(this: &MediaBridge, url: &str) -> String;
         pub fn saveUiState(this: &MediaBridge, state: &str) -> String;
         pub fn restoredUiState(this: &MediaBridge) -> String;
     }
@@ -109,7 +114,7 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| format!("worker failed: {e}"))?
 }
 
-/// The answer of the calls that can fail: `{"ok":…,"message":…,"signedOut":…}` plus their own fields.
+/// The answer of the calls that can fail: `{"ok":…,"message":…}`.
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Reply {
@@ -117,26 +122,6 @@ pub struct Reply {
     pub ok: bool,
     #[serde(default)]
     pub message: String,
-    #[serde(default)]
-    pub signed_out: bool,
-    #[serde(default)]
-    pub items: Vec<Item>,
-}
-
-/// A node of the media service's browse tree (`BrowseTree.kt`).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Item {
-    pub id: String,
-    pub title: String,
-    #[serde(default)]
-    pub subtitle: String,
-    #[serde(default)]
-    pub browsable: bool,
-    #[serde(default)]
-    pub playable: bool,
-    #[serde(default)]
-    pub duration_ms: i64,
 }
 
 /// What the media service is playing (`MediaBridge.state()`).
@@ -165,6 +150,13 @@ pub struct PlayerState {
     pub has_previous: bool,
     #[serde(default)]
     pub error: String,
+    #[serde(default)]
+    pub ended: bool,
+    #[serde(default)]
+    pub idle: bool,
+    /// The current item's place in the queue, -1 with none.
+    #[serde(default)]
+    pub index: i64,
 }
 
 fn reply(json: &str) -> Reply {
@@ -176,11 +168,6 @@ fn reply(json: &str) -> Reply {
 
 fn flag(r: Result<String, String>) -> bool {
     r.is_ok_and(|s| s == "true")
-}
-
-/// Asks the media service (it keeps the sign-in, in its own process).
-pub async fn is_signed_in() -> bool {
-    flag(blocking(|| with(ffi::isSignedIn)).await)
 }
 
 pub fn is_television() -> bool {
@@ -258,26 +245,8 @@ pub async fn sign_out() -> Reply {
         .map_or_else(|e| reply(&e), |j| reply(&j))
 }
 
-pub async fn children(parent_id: String) -> Reply {
-    blocking(move || with(|b| ffi::children(b, &parent_id)))
-        .await
-        .map_or_else(|e| reply(&e), |j| reply(&j))
-}
-
-pub fn play_item(media_id: &str) {
-    let _ = with(|b| ffi::play(b, media_id));
-}
-
 pub fn toggle_playback() {
     let _ = with(ffi::toggle);
-}
-
-pub fn skip_next() {
-    let _ = with(ffi::next);
-}
-
-pub fn skip_previous() {
-    let _ = with(ffi::previous);
 }
 
 pub fn seek(position_ms: i64) {
@@ -307,4 +276,134 @@ pub fn player_state() -> PlayerState {
         .ok()
         .and_then(|j| serde_json::from_str(&j).ok())
         .unwrap_or_default()
+}
+
+/// Where the shared pages keep data and reach the API (`MediaBridge.environment()`).
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Environment {
+    #[serde(default)]
+    pub server: String,
+    #[serde(default)]
+    pub drive: String,
+    #[serde(default)]
+    pub files_dir: String,
+    #[serde(default)]
+    pub cache_dir: String,
+}
+
+/// Asks the media service where the server is (it keeps the sign-in, in its own process).
+pub async fn environment() -> Environment {
+    blocking(|| with(ffi::environment))
+        .await
+        .ok()
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .unwrap_or_default()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TokenReply {
+    #[serde(default)]
+    ok: bool,
+    #[serde(default)]
+    token: String,
+    #[serde(default)]
+    signed_out: bool,
+}
+
+/// What asking for a token gave.
+pub enum Token {
+    Fresh(String),
+    SignedOut,
+    Failed,
+}
+
+/// A current access token, refreshed when `force` or about to expire. Blocks on a worker thread.
+pub async fn access_token(force: bool) -> Token {
+    let json =
+        blocking(move || with(|b| ffi::accessToken(b, if force { "true" } else { "false" }))).await;
+    match json
+        .ok()
+        .and_then(|j| serde_json::from_str::<TokenReply>(&j).ok())
+    {
+        Some(r) if r.ok && !r.token.is_empty() => Token::Fresh(r.token),
+        Some(r) if r.signed_out => Token::SignedOut,
+        _ => Token::Failed,
+    }
+}
+
+pub fn log(line: &str) {
+    let _ = with(|b| ffi::log(b, line));
+}
+
+/// One Drive file or store preview to queue.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueItem {
+    pub id: String,
+    /// A store preview's route on the server; `None` for a Drive file.
+    pub preview: Option<String>,
+    pub title: String,
+    pub artist: String,
+    /// Playback stops before it: only Next goes on to it.
+    pub waits: bool,
+    /// The part of it a preview set plays.
+    pub start_ms: Option<i64>,
+    pub end_ms: Option<i64>,
+    /// The tempo and the beatgrid's start, to mix by.
+    pub bpm: Option<f64>,
+    pub grid_ms: Option<f64>,
+    /// The track before it is mixed into it.
+    pub mix: bool,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PlayFiles<'a> {
+    items: &'a [QueueItem],
+    index: usize,
+    start_ms: i64,
+    play: bool,
+}
+
+/// Queues `items` and starts at `index`, `start_ms` in; `play` false loads it paused.
+pub fn play_files(items: &[QueueItem], index: usize, start_ms: i64, play: bool) {
+    let request = serde_json::to_string(&PlayFiles {
+        items,
+        index,
+        start_ms,
+        play,
+    })
+    .unwrap_or_default();
+    let _ = with(|b| ffi::playFiles(b, &request));
+}
+
+/// Replaces what follows the current item.
+pub fn set_next(items: &[QueueItem]) {
+    let request = serde_json::json!({ "items": items }).to_string();
+    let _ = with(|b| ffi::setNext(b, &request));
+}
+
+/// Where file `id` stops, if it is the playing one; `None` is its own end.
+pub fn set_end(id: &str, end_ms: Option<i64>) {
+    let request = serde_json::json!({ "id": id, "endMs": end_ms }).to_string();
+    let _ = with(|b| ffi::setEnd(b, &request));
+}
+
+pub fn pause() {
+    let _ = with(ffi::pause);
+}
+
+pub fn resume() {
+    let _ = with(ffi::resume);
+}
+
+pub fn stop() {
+    let _ = with(ffi::stop);
+}
+
+/// Opens a web page in the system's browser.
+pub fn open_url(url: &str) {
+    let _ = with(|b| ffi::openUrl(b, url));
 }

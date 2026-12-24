@@ -1,0 +1,62 @@
+/* The Android app's own rules, after the web stylesheets (src/android/mod.rs). The pages are the web's; this
+   only adds what a phone, a tablet and a TV need on top. */
+
+/* The WebView gets no hover: keep the tap from flashing a grey box. */
+html, body { -webkit-tap-highlight-color: transparent; }
+
+.app-booting.error { color: #ff8a65; }
+
+/* The sign-in page (src/android/sign_in.rs): the web login card, with pairing in place of the Google button. */
+.btn-pair { width: 100%; padding: 0.75rem 1rem; font-weight: 600; }
+.pairing { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; margin-top: 1.25rem; }
+.pair-code {
+    font: 700 2.25rem/1 ui-monospace, SFMono-Regular, Menlo, monospace;
+    letter-spacing: 0.3em;
+    white-space: nowrap;
+    padding-left: 0.3em;
+    color: var(--cb-accent, #4ea6ea);
+}
+.pairing .qr { width: 11rem; height: 11rem; border-radius: 0.5rem; }
+.dev-sign-in { display: block; flex-direction: column; gap: 0.6rem; margin-top: 1.5rem; padding-top: 1rem;
+    border-top: 1px solid var(--cb-line, #353535); text-align: left; }
+.dev-sign-in summary { font-size: 1rem; color: var(--cb-accent, #4ea6ea); cursor: pointer; }
+.dev-sign-in[open] { display: flex; }
+.dev-sign-in label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; color: var(--cb-text-2, #bcbcbc); }
+.dev-buttons { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+/* Landscape (a TV, a tablet on its side): the QR beside the code, so the card fits the screen. */
+@media (orientation: landscape) and (min-width: 700px) {
+    .login-shell:has(.pairing) .login-card { max-width: 46rem; }
+    .pairing { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "qr code" "qr hint";
+        align-items: center; column-gap: 1.5rem; text-align: left; }
+    .pairing .qr { grid-area: qr; }
+    .pairing .pair-code { grid-area: code; align-self: end; }
+    .pairing .login-scope { grid-area: hint; align-self: start; margin: 0; }
+}
+
+/* TV (Android's UI mode, a 960x540 CSS px viewport): read from the sofa, steered with a D-pad (nav.js).
+   Text and focus stay inside the overscan-safe margins; only backgrounds reach the edge. Values from
+   docs/specs/ux-devices.md (the ux-devices work); the colours come from schemes.css. */
+.tv {
+    --safe-x: 48px;
+    --safe-y: 27px;
+    --hit: 3rem;
+    font-size: 24px;
+    padding: var(--safe-y) var(--safe-x);
+}
+/* The drawer is fixed to the screen's edge, outside that padding: its content keeps the same margins. */
+.tv .sidebar { box-sizing: border-box; width: min(24rem, 60vw); padding: var(--safe-y) 1rem var(--safe-y) var(--safe-x); }
+.tv small, .tv .text-muted { font-size: max(0.8em, 0.8rem); }
+.tv a[href], .tv button, .tv summary, .tv input, .tv select { min-height: var(--hit); }
+/* The round buttons stay round at that height. */
+.tv .play-button, .tv .player-toggle, .tv .player-step { width: var(--hit); height: var(--hit); }
+/* The table's play cell clips what runs past it: room for the button and its focus ring. */
+.tv #playlist-table .col-play { width: calc(var(--hit) + 1rem); padding-left: 0; padding-right: 0; }
+.tv :focus-visible,
+.tv :focus {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--cb-focus, #ff6600), 0 6px 18px rgba(0, 0, 0, 0.45);
+    transform: scale(1.02);
+}
+.tv .currently-playing { box-shadow: inset 4px 0 0 var(--cb-playing, #4fc3f7); }
+/* Text follows the system font size (MediaBridge): a large one wraps the brand, and the head grows with it. */
+.cb-shared .sidebar-head { height: auto; min-height: 3.5rem; }
