@@ -12,8 +12,7 @@ use url::Url;
 use crate::clock::SharedClock;
 use crate::transport::{BoxFuture, OutRequest, SharedTransport, TransportError};
 
-pub const USER_AGENT: &str =
-    "traktor-google-drive/1.0 (+https://github.com/toini/traktor-google-drive)";
+pub const USER_AGENT: &str = "cloud-booth/1.0 (+https://github.com/toini/cloud-booth)";
 
 #[derive(Debug, thiserror::Error)]
 pub enum FetchError {

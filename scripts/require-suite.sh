@@ -13,7 +13,7 @@
 set -eu
 sha="$(git rev-parse --verify "$1^{commit}")"
 minutes="${2:-40}"
-repo="${GITHUB_REPOSITORY:-toini/traktor-google-drive}"
+repo="${GITHUB_REPOSITORY:-toini/cloud-booth}"
 deadline=$(($(date +%s) + minutes * 60))
 last=""
 

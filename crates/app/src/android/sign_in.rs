@@ -92,7 +92,7 @@ pub fn SignInPage() -> Element {
             div { class: "login-card",
                 div { class: "login-brand",
                     span { class: "login-logo", "CLOUD BOOTH" }
-                    span { class: "login-sub", "Traktor · Google Drive" }
+                    span { class: "login-sub", "Google Drive" }
                 }
                 p { class: "login-lead", "Plays your Traktor collection from Google Drive." }
                 if expired {

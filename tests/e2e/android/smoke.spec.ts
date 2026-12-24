@@ -5,6 +5,8 @@ import { expect, expectAudible, expectSilent, fillIn, openPlaylist, SIGN_IN, tes
 test('signing in on the login card opens the collection', async ({ device }) => {
   const page = await device.launch();
   await expect(page.locator('.login-card')).toBeVisible();
+  await expect(page.locator('.login-logo')).toHaveText('CLOUD BOOTH');
+  await expect(page.locator('.login-sub')).toHaveText('Google Drive');
 
   await page.locator('.dev-sign-in summary').click();
   for (const [label, value] of [['Server URL', SIGN_IN.server], ['Access token', SIGN_IN.token], ['Drive API base', SIGN_IN.drive]]) {

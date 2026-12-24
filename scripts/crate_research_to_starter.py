@@ -7,7 +7,7 @@ Usage:
 The research file is a JSON list of {artist, title, status, bandcamp_url,
 beatport_url, release, label, date, confidence, note}. Each entry with a Bandcamp
 or Beatport URL becomes a "resolution" in a new batch of
-TraktorGoogleDrive/wwwroot/discover/starter.json, keyed by the crate's own artist
+crates/app/assets/discover/starter.json, keyed by the crate's own artist
 and title (a research entry may spell the artist differently, or complete a title
 the screenshot cut off). The app applies the batch once per log and never over
 something Toni resolved, pasted, picked or judged (StarterBatch.Resolutions,
@@ -49,7 +49,7 @@ SHORT = {
 }
 
 ROOT = Path(__file__).resolve().parent.parent
-STARTER = ROOT / "TraktorGoogleDrive" / "wwwroot" / "discover" / "starter.json"
+STARTER = ROOT / "crates" / "app" / "assets" / "discover" / "starter.json"
 CRATE = "looney-boon-hug-halloween-2026"
 
 

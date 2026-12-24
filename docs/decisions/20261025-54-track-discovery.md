@@ -1417,3 +1417,8 @@ format (read from OneNote for the web, §7.1). Still open:
    25% for H, 20% for C?
 5. **Bought detection**: tracks bought on Bandcamp land in Traktor how, and how
    soon? The "bought but not imported after 30 days" flag assumes they do.
+
+## Amendment 2026-12-24: the User-Agent carries the new name
+
+The project is now called Cloud Booth ([ADR 20261224-58](20261224-58-cloud-booth-name.md)). The polite fetcher's User-Agent (§9, §11) is
+`cloud-booth/1.0 (+https://github.com/toini/cloud-booth)`. The rate limits and everything else about the fetcher are unchanged.

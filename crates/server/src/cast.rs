@@ -27,6 +27,7 @@ pub const TICKET_LIFETIME: Duration = Duration::hours(4);
 pub const MAX_TOKEN_LIFETIME: Duration = Duration::hours(1);
 const MAX_GRANTS: usize = 256;
 const VERSION: &str = "c1";
+// The project's old name stays: a new string derives a new key and refuses the tickets in use (ADR 20261224-58).
 const KEY_INFO: &[u8] = b"traktor-google-drive/cast-ticket/v1";
 
 static FILE_ID: LazyLock<Regex> = LazyLock::new(|| re("^[A-Za-z0-9_-]{1,200}$"));
