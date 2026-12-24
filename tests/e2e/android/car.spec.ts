@@ -87,6 +87,19 @@ test('signing out stops the music', async ({ library: car }) => {
   await expectSilent(car);
 });
 
+test('signed out after playing, the car shows no empty player bar', async ({ library: car }) => {
+  await car.tap('Z11-3 2021-09-17');
+  await expectAudible(car);
+  await car.openSignIn();
+  await car.tap('Sign out');
+  await car.find('Not signed in.');
+  await car.openMedia();
+  await car.find('Sign in');
+  // Android 13's car hides the bar behind the prompt, 14's does not: what the system was told is the same on both.
+  expect(await car.hasMetadata(), 'the session still describes a track').toBe(false);
+  expect((await car.screen()).filter((n) => n.id === 'minimized_playback_controls' || n.text === 'No Title')).toEqual([]);
+});
+
 test('with another app in front the music plays on, and the steering wheel\'s keys pause, play and step', async ({ library: car }) => {
   await car.tap('Playlists');
   await car.tap('Gig Prep');

@@ -139,6 +139,16 @@ export class Device {
     return { state: STATES[Number(state[1])] ?? state[1], positionMs: Number(state[2]), title, artist };
   }
 
+  /** Whether the app's media session describes a track to the system, even one with no title. */
+  async hasMetadata(): Promise<boolean> {
+    const dump = await this.shell('dumpsys media_session');
+    const at = dump.indexOf(`package=${this.app}\n`);
+    const metadata = at < 0 ? undefined : /metadata: ?(.*)/.exec(dump.slice(at))?.[1];
+    if (metadata === undefined) throw new Error('the app has no media session');
+    // `null` when none was ever set, `size=0` once it was set to none.
+    return !/^(null|size=0,)/.test(metadata);
+  }
+
   /** The mixer's view of the app's active AudioTrack, or null when none is playing. */
   async output(): Promise<Output | null> {
     const pid = await this.pid(this.playbackProcess);
