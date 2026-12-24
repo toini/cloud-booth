@@ -8,6 +8,10 @@ exclude = ["patches/manganis"]
 manganis = { path = "patches/manganis" }
 tao = { path = "patches/tao" }
 
+# Unoptimised, a beat-matched fade takes more CPU than a CI emulator has, and the sound breaks.
+[profile.dev.package.tgd-dj-engine]
+opt-level = 3
+
 [workspace.package]
 edition = "2024"
 license = "UNLICENSED"

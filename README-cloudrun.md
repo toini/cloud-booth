@@ -1,7 +1,7 @@
 # Google Cloud Run Deployment
 
-> **Status: live on the Rust server** since 2026-12-20, revision `traktor-google-drive-00081-don` (since 2026-12-23, the Cloud Booth name), image
-> `gcr.io/traktor-toni-2025/traktor-google-drive:rust-a05b820` ([ADR 20261220-17](docs/decisions/20261220-17-rust-rewrite.md),
+> **Status: live on the Rust server** since 2026-12-20, revision `traktor-google-drive-00086-tip` (since 2026-12-24, the engine sound fix), image
+> `gcr.io/traktor-toni-2025/traktor-google-drive:rust-b6075be` ([ADR 20261220-17](docs/decisions/20261220-17-rust-rewrite.md),
 > "Strangler"). The last .NET revision, `traktor-google-drive-00056-4h2`, still exists in Cloud Run as a rollback target; its code is in git
 > history (the .NET projects were deleted after the cutover).
 >
