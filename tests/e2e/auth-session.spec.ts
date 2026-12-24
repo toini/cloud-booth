@@ -1,5 +1,6 @@
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
 import { mockDrive, noPrefetch, type MockOptions } from './drive-mock';
+import { heard } from './heard';
 import { FAKE_GOOGLE_PORT } from './playwright.auth.config';
 
 /**
@@ -197,10 +198,7 @@ test('revoked mid-set: playback pauses with "Sign in again" and resumes at the s
 
   await page.goto(`/playlist/${PSYTECH_UUID}`);
   await page.locator(`.play-button[data-drive-file-id="${ALPHA}"]`).click();
-  const audio = () => page.evaluate(async () => {
-    const a = (await import('/player.js')).element();
-    return { current: a?.currentTime ?? -1, paused: a?.paused ?? true };
-  });
+  const audio = () => heard(page);
   await expect.poll(async () => (await audio()).current).toBeGreaterThan(0.3);
   await expect(page.locator('.waveform')).toHaveAttribute('data-waveform-state', 'ready');
   // Let the play click's activation run out: what follows happens an hour in.

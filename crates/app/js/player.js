@@ -777,9 +777,10 @@ export function gaps() {
 
 /* ---------- the DJ engine (ADR 20261220-83 §4) ---------- */
 
-// Drive tracks play through the Rust engine (dj/engine.js) when
-// localStorage 'player:engine' is 'on': sample-exact gapless hand-overs, and
-// beat-matched or crossfaded ones in gig preview. Store streams (no CORS) and
+// Drive tracks play through the Rust engine (dj/engine.js): sample-exact
+// gapless hand-overs, and beat-matched or crossfaded ones in gig preview.
+// localStorage 'player:engine' = 'off' keeps them on <audio>, and 'on' forces
+// the engine where it is not the default (engineByDefault). Store streams (no CORS) and
 // anything the engine cannot open stay on <audio>, with no error shown.
 let backend = 'audio';          // what plays the loaded track: 'audio' | 'engine'
 let engineTime = 0;             // the engine's position for the loaded track
@@ -789,8 +790,20 @@ const engineFailed = new Set(); // files the engine could not open
 const gridOf = new Map();       // fileId -> { bpm, gridMs }, from plan()
 let nextPlan = null;            // plan()'s next track
 
+/**
+ * In Chromium's browsers and Firefox. Not in WebKit, which is Safari and every
+ * browser on an iPhone or iPad (they call themselves CriOS and FxiOS there):
+ * its page froze after a reload in 2 of about 70 test runs with the engine
+ * (ADR 83, amendment 2026-12-23).
+ */
+function engineByDefault() {
+    return /(Chrome|Firefox)\//.test(navigator.userAgent);
+}
+
 function engineEnabled() {
-    try { return localStorage.getItem('player:engine') === 'on'; } catch { return false; }
+    let choice = null;
+    try { choice = localStorage.getItem('player:engine'); } catch { /* storage blocked: the default */ }
+    return choice === 'on' || (choice !== 'off' && engineByDefault());
 }
 
 function engineEligible(fileId, url) {
@@ -1145,14 +1158,17 @@ function onEngine(ev) {
     if (ev.type === 'context' && waking && dj.running() && !document.hidden) { toEngine(); return; }
     if (backend !== 'engine') return;
     switch (ev.type) {
-        case 'tick':
+        case 'tick': {
             if (ev.fileId !== currentId) return;
             engineTime = ev.position;
-            if (ev.duration) engineDuration = ev.duration;
+            const measured = !!ev.duration && ev.duration !== engineDuration;
+            if (measured) engineDuration = ev.duration;
             announceTime(engineTime, false);
-            reportProgress(false);
+            // The file's own length replaces the collection's at once, as on <audio>'s durationchange.
+            reportProgress(measured);
             if (net === 'buffering') setNet('');
             break;
+        }
         case 'handover': {
             if (ev.from !== currentId) return;
             transitions.push({ from: ev.from, to: ev.to, gapMs: ev.gapMs, primed: true, at: 0, kind: ev.kind, engine: true });
@@ -1207,5 +1223,5 @@ async function engineAuthFailed() {
 
 /** What the engine does now, for tests and diagnostics. */
 export function engineState() {
-    return { backend, parked, enabled: engineEnabled(), broken: engineBroken, failed: [...engineFailed], ...dj.debug() };
+    return { backend, parked, fileId: currentId, paused: !wantPlaying, enabled: engineEnabled(), broken: engineBroken, failed: [...engineFailed], ...dj.debug() };
 }

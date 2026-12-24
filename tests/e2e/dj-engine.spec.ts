@@ -520,3 +520,33 @@ test('turning the engine off sends the next load back to <audio>', async ({ page
     return a?.currentTime ?? 0;
   })).toBeGreaterThan(0.3);
 });
+
+const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit';
+const IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+const SAFARI = `${MAC}/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15`;
+const IPHONE = `${IOS} Version/26.0 Mobile/15E148 Safari/604.1`;
+
+for (const [device, userAgent, choice, expected] of [
+  ['Chrome on a Mac', `${MAC}/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36`, null, 'engine'],
+  ['Chrome on Android', 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Mobile Safari/537.36', null, 'engine'],
+  ['Firefox', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:153.0) Gecko/20100101 Firefox/153.0', null, 'engine'],
+  ['Safari on a Mac or an iPad', SAFARI, null, 'audio'],
+  ['an iPhone', IPHONE, null, 'audio'],
+  ['Chrome on an iPhone', `${IOS} CriOS/151.0.0.0 Mobile/15E148 Safari/604.1`, null, 'audio'],
+  ['Firefox on an iPhone', `${IOS} FxiOS/153.0 Mobile/15E148 Safari/605.1.15`, null, 'audio'],
+  ['Safari set to on', SAFARI, 'on', 'engine'],
+  ['Chrome set to off', `${MAC}/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36`, 'off', 'audio'],
+] as const) {
+  test(`${device} plays through ${expected === 'engine' ? 'the engine' : '<audio>'}`, async ({ browser }) => {
+    const context = await browser.newContext({ userAgent });
+    const page = await context.newPage();
+    if (choice) await page.addInitScript((value) => localStorage.setItem('player:engine', value), choice);
+    await mockDrive(page);
+    await seedToken(page);
+    await page.goto(`/playlist/${PSYTECH}`);
+    await playButtons(page).first().click();
+    await expect.poll(async () => page.evaluate(async () => (await import('/player.js')).position().current)).toBeGreaterThan(0.3);
+    expect((await engine(page)).backend).toBe(expected);
+    await context.close();
+  });
+}
