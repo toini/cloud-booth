@@ -13,6 +13,7 @@ export interface Session {
   state: string;
   positionMs: number;
   title: string;
+  artist: string;
 }
 
 /** What the mixer plays for the app: frames taken from its AudioTrack, and the output's recent power (dBFS, 50 ms each; none in silence). */
@@ -134,8 +135,8 @@ export class Device {
     // `PLAYING(3)`, or on Android 13 the number alone.
     const state = /state=PlaybackState \{state=(?:[A-Z_]+\()?(\d+)\)?, position=(-?\d+)/.exec(block);
     if (!state) return null;
-    const title = /description=(.*)/.exec(block)?.[1].split(', ')[0] ?? '';
-    return { state: STATES[Number(state[1])] ?? state[1], positionMs: Number(state[2]), title };
+    const [title = '', artist = ''] = /description=(.*)/.exec(block)?.[1].split(', ') ?? [];
+    return { state: STATES[Number(state[1])] ?? state[1], positionMs: Number(state[2]), title, artist };
   }
 
   /** The mixer's view of the app's active AudioTrack, or null when none is playing. */

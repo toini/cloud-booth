@@ -371,7 +371,10 @@ mod native {
             title: player::current_title()
                 .or_else(|| track.as_ref().and_then(|t| t.title.clone()))
                 .unwrap_or_else(|| "Cloud Booth".to_owned()),
-            artist: track.and_then(|t| t.artist).unwrap_or_default(),
+            artist: track
+                .and_then(|t| t.artist)
+                .or_else(player::current_artist)
+                .unwrap_or_default(),
             waits: false,
             start_ms: None,
             end_ms: with(|o| o.end_at).map(millis),

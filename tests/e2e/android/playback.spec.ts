@@ -62,6 +62,12 @@ test('a track reached with Next outside the app comes back under its own name', 
   await device.shell(`am force-stop ${APP}`);
   const page = await device.launch();
   await expect(page.locator('.player-title')).toContainText('Beta Pulse');
+  // The artist too, before its playlist is open again.
+  await page.locator('.player-toggle').click();
+  await expect.poll(async () => {
+    const session = await device.session();
+    return [session?.state, session?.title, session?.artist];
+  }).toEqual(['PLAYING', 'Beta Pulse', 'Test Artist Two']);
 });
 
 test('without Continuous the music stops at the end of the track', async ({ app, device }) => {
