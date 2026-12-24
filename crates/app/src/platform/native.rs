@@ -104,6 +104,35 @@ pub fn set_server(server: &str, drive_base: Option<String>) {
     }
 }
 
+/// The server's origin (`scheme://host[:port]`), which the app sends as `Origin` to the remote hub and for its
+/// ticket: their same-origin check is a browser's defence, and this app is the server's own client. No other call
+/// carries it, because `/api/spotify/*` takes a caller with an `Origin` for a browser.
+#[must_use]
+pub fn server_origin() -> Option<String> {
+    origin_of(&env().server)
+}
+
+fn origin_of(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    let host = rest
+        .split(['/', '?', '#'])
+        .next()
+        .filter(|h| !h.is_empty())?;
+    Some(format!("{scheme}://{host}"))
+}
+
+/// The hub's WebSocket URL on the server: `ws://` or `wss://` plus `path`.
+#[must_use]
+pub fn server_socket_url(path: &str) -> Option<String> {
+    let origin = server_origin()?;
+    let socket = if let Some(rest) = origin.strip_prefix("https://") {
+        format!("wss://{rest}")
+    } else {
+        format!("ws://{}", origin.strip_prefix("http://")?)
+    };
+    Some(format!("{socket}{path}"))
+}
+
 fn with_slash(url: &str) -> String {
     if url.ends_with('/') {
         url.to_owned()
@@ -540,6 +569,20 @@ mod tests {
             "/discover/Psy"
         );
         assert_eq!(absolute_path("https://h.example"), "/");
+    }
+
+    #[test]
+    fn origins_of_server_urls() {
+        assert_eq!(
+            origin_of("http://127.0.0.1:8180/").as_deref(),
+            Some("http://127.0.0.1:8180")
+        );
+        assert_eq!(
+            origin_of("https://x.run.app/a?b").as_deref(),
+            Some("https://x.run.app")
+        );
+        assert_eq!(origin_of(""), None);
+        assert_eq!(origin_of("https:///"), None);
     }
 
     #[test]

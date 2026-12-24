@@ -13,6 +13,7 @@ export interface Session {
   state: string;
   positionMs: number;
   title: string;
+  artist: string;
 }
 
 /** What the mixer plays for the app: frames taken from its AudioTrack, and the output's recent power (dBFS, 50 ms each; none in silence). */
@@ -134,8 +135,8 @@ export class Device {
     // `PLAYING(3)`, or on Android 13 the number alone.
     const state = /state=PlaybackState \{state=(?:[A-Z_]+\()?(\d+)\)?, position=(-?\d+)/.exec(block);
     if (!state) return null;
-    const title = /description=(.*)/.exec(block)?.[1].split(', ')[0] ?? '';
-    return { state: STATES[Number(state[1])] ?? state[1], positionMs: Number(state[2]), title };
+    const [title = '', artist = ''] = /description=(.*)/.exec(block)?.[1].split(', ') ?? [];
+    return { state: STATES[Number(state[1])] ?? state[1], positionMs: Number(state[2]), title, artist };
   }
 
   /** The mixer's view of the app's active AudioTrack, or null when none is playing. */
@@ -148,8 +149,8 @@ export class Device {
     const thread = dump.split(/^(?=Output thread )/m).find((t) => track.test(t));
     if (!thread) return null;
     const row = track.exec(thread)![0];
-    // … Server FrmCnt FrmRdy F …: the frames the mixer has consumed, in hex.
-    const frames = /\s([0-9A-F]{8})\s+\d+\s+\d+\s+[A-Z]\s/.exec(row);
+    // … Server FrmCnt FrmRdy F …: the frames the mixer has consumed, in hex. F is `f` while the track's buffer first fills.
+    const frames = /\s([0-9A-F]{8})\s+\d+\s+\d+\s+[A-Za-z]\s/.exec(row);
     if (!frames) throw new Error(`cannot read the frame counter from: ${row}`);
     const history = thread.split(/Signal power history.*:\n/)[1] ?? '';
     const power: number[] = [];
@@ -157,7 +158,7 @@ export class Device {
       const values = /^\s*\d\d-\d\d \d\d:\d\d:\d\d\.\d+:(.*)$/.exec(line)?.[1];
       if (values === undefined) break;
       // Silence is written as -inf or left out; brackets and sums mark the signal's edges.
-      for (const v of values.matchAll(/-?\d+\.\d+/g)) power.push(Number(v[0]));
+      for (const v of values.replace(/sum\(.*/, '').matchAll(/-(?:inf|\d+\.\d+)/g)) power.push(v[0] === '-inf' ? -Infinity : Number(v[0]));
     }
     return { frames: parseInt(frames[1], 16), power };
   }

@@ -128,11 +128,55 @@ export async function expectAudible(device: Device): Promise<void> {
 export async function expectSilent(device: Device): Promise<void> {
   // Buffering is not silence: after a seek the track plays on.
   await expect.poll(async () => (await device.session())?.state ?? 'NONE').not.toMatch(/PLAYING|BUFFERING/);
-  const before = await device.session();
+  const [before, heard] = [await device.session(), await device.output()];
   await new Promise((r) => setTimeout(r, 1500));
   const [after, output] = [await device.session(), await device.output()];
   expect(after?.positionMs).toBe(before?.positionMs);
-  expect(output, 'an audio track is still active').toBeNull();
+  // Android 13 can keep a paused track in its list of active ones: what counts is that it takes no more sound.
+  if (output) expect(output.frames, 'the audio output still takes sound').toBe(heard?.frames);
+}
+
+/**
+ * The fake Drive's two tracks to mix, the first of them just started: the mix begins 32 seconds into it, keeps the level of the
+ * sound (each track alone would fade), and the second one comes in at `from` seconds and plays on. Timed by the sound played, not by the clock: an
+ * emulator can take seconds to start its output.
+ */
+export async function expectMix(device: Device, first: string, second: string, from = 0): Promise<void> {
+  const title = async () => (await device.session())?.title;
+  const played = async () => ((await device.output())?.frames ?? 0) / 48_000;
+  await expect.poll(title).toBe(first);
+  await expect.poll(played, { timeout: 80_000 }).toBeGreaterThan(28);
+  const level = async () => (await device.output())?.power.slice(-10) ?? [-Infinity];
+  const before = Math.min(...(await level())); // depends on the device's volume
+  await expect.poll(title, { timeout: 20_000, intervals: [200] }).toBe(second);
+  const at = await played();
+  expect(at, 'seconds played when the mix began').toBeGreaterThan(31.5);
+  expect(at, 'seconds played when the mix began').toBeLessThan(35);
+
+  const positions: number[] = [];
+  let quietest = before;
+  // The level is one value a second on newer Android, which hides a short hole. breaks() sees every 50 ms, but only the last ten
+  // seconds: once in the middle and once at the end.
+  let checkedMiddle = false;
+  while ((await played()) < at + 12) { // the mix lasts 8
+    positions.push((await device.session())?.positionMs ?? -1);
+    quietest = Math.min(quietest, ...(await level()));
+    if (!checkedMiddle && (await played()) > at + 6) {
+      checkedMiddle = true;
+      expect(await device.breaks(), 'holes in the first half of the mix').toEqual([]);
+    }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  expect(await device.breaks(), 'holes in the second half of the mix').toEqual([]);
+  expect(quietest - before, 'how far the level drops in the mix, in dB').toBeGreaterThan(-3);
+  expect(positions, 'the position only grows').toEqual([...positions].sort((a, b) => a - b));
+  expect(positions[0] / 1000, 'where the second track came in').toBeGreaterThanOrEqual(from);
+  expect(positions[0] / 1000, 'where the second track came in').toBeLessThan(from + 3);
+  expect(positions.at(-1)! / 1000).toBeGreaterThan(from + 5);
+  const log = await device.shell('logcat -d -s EnginePlayer');
+  const mixed = log.slice(log.lastIndexOf('BEAT_MATCHED from'));
+  expect(mixed, 'mixed on the beat').toContain('BEAT_MATCHED from');
+  expect(mixed, 'no jump in the new track').not.toContain('seek to');
 }
 
 /** The table row of a track, by its title. */

@@ -30,6 +30,7 @@ import dev.tgd.ffi.DjEvent
 import dev.tgd.ffi.DjItem
 import dev.tgd.ffi.DjPlayer
 import dev.tgd.ffi.StreamUrls
+import dev.tgd.ffi.TgdException
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 
@@ -57,9 +58,17 @@ internal fun playbackState(empty: Boolean, prepared: Boolean, failed: Boolean, e
 class EnginePlayer(
     private val context: Context,
     streamUrl: (fileId: String, fresh: Boolean) -> String,
+    /** The error to show for a track that failed: the service knows whether the sign-in is what is missing. */
+    private val errorFor: (Throwable) -> PlaybackException,
 ) : SimpleBasePlayer(Looper.getMainLooper()) {
 
-    private class Entry(val id: Long, val item: MediaItem)
+    private class Entry(val id: Long, val item: MediaItem) {
+        /** Where it starts and ends when nobody says otherwise: a preview set's range. */
+        val startMs = longExtra(BrowseTree.EXTRA_START_MS) ?: 0L
+        val endMs = longExtra(BrowseTree.EXTRA_END_MS)
+
+        private fun longExtra(key: String): Long? = item.mediaMetadata.extras?.takeIf { it.containsKey(key) }?.getLong(key)
+    }
 
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "dj-control") }
@@ -82,6 +91,8 @@ class EnginePlayer(
     private var lastPositionMs = 0L
     /** When Next was pressed with no item after this one, until that item comes. */
     private var nextAskedAtMs: Long? = null
+    /** Where the engine stops the playing entry; null at the end of its file. */
+    private var endMs: Long? = null
     /** Each entry's length from its file, once the engine has opened it; the metadata's PLAYTIME can be off. */
     private val durationsMs = HashMap<Long, Long>()
     /** Bumped by every load, so the result of an older one is ignored. */
@@ -178,8 +189,8 @@ class EnginePlayer(
             return Futures.immediateVoidFuture()
         }
         val target = if (mediaItemIndex == C.INDEX_UNSET) index else mediaItemIndex
-        val position = if (positionMs == C.TIME_UNSET) 0 else positionMs
         if (target !in entries.indices) return Futures.immediateVoidFuture()
+        val position = if (positionMs == C.TIME_UNSET) entries[target].startMs else positionMs
         if (!prepared) {
             index = target
             lastPositionMs = position
@@ -188,7 +199,13 @@ class EnginePlayer(
         if (target == index && loaded && !ended) {
             lastPositionMs = position
             Log.i(TAG, "seek to $position ms")
-            return onWorker { dj.seek(position.toULong()) }
+            // Past the end of a preview: the listener wants to hear the rest.
+            val pastEnd = endMs?.let { position >= it } == true
+            if (pastEnd) endMs = null
+            return onWorker {
+                if (pastEnd) dj.setEnd(null)
+                dj.seek(position.toULong())
+            }
         }
         // The track played to its end and stopped there: another one, asked for, plays.
         if (ended && target != index) playWhenReady = true
@@ -220,7 +237,7 @@ class EnginePlayer(
         nextAskedAtMs = null
         if (prepared && asked != null && SystemClock.elapsedRealtime() - asked < NEXT_WAITS_MS && this.index + 1 in entries.indices) {
             if (ended) playWhenReady = true
-            return load(this.index + 1, 0)
+            return load(this.index + 1, entries[this.index + 1].startMs)
         }
         return syncQueued()
     }
@@ -253,6 +270,17 @@ class EnginePlayer(
     }
 
     override fun handleReplaceMediaItems(fromIndex: Int, toIndex: Int, mediaItems: MutableList<MediaItem>): ListenableFuture<*> {
+        val playing = entries.getOrNull(index)
+        val same = mediaItems.singleOrNull()?.takeIf { it.mediaId == playing?.item?.mediaId }
+        if (playing != null && same != null && fromIndex == index && toIndex == index + 1) {
+            // The playing track, with another end: it plays on.
+            val entry = Entry(playing.id, same)
+            entries = entries.toMutableList().apply { set(index, entry) }
+            if (!loaded || endMs == entry.endMs) return Futures.immediateVoidFuture()
+            val end = entry.endMs?.takeIf { it > positionMs() }
+            endMs = end
+            return onWorker { dj.setEnd(end?.toULong()) }
+        }
         handleRemoveMediaItems(fromIndex, toIndex)
         return handleAddMediaItems(fromIndex.coerceAtMost(entries.size), mediaItems)
     }
@@ -271,18 +299,20 @@ class EnginePlayer(
         queuedId = null
         lastPositionMs = positionMs
         val entry = entries[at]
+        val end = entry.endMs?.takeIf { it > positionMs }
+        endMs = end
         val next = following(at)
         val done = SettableFuture.create<Unit>()
         updateOutput()
         worker.execute {
-            val failure = runCatching { dj.play(djItem(entry, positionMs)) }.exceptionOrNull()
-            val queued = if (failure == null && next != null) enqueue(next) else null
+            val failure = runCatching { dj.play(djItem(entry, positionMs, end, mix = false)) }.exceptionOrNull()
+            val queued = if (failure == null && next != null) enqueue(entry, next) else null
             val durations = listOfNotNull(entry, next).mapNotNull { e -> dj.durationMs(e.id.toULong())?.let { e.id to it.toLong() } }
             main.post {
                 durationsMs.putAll(durations)
                 if (token == loadToken) {
                     if (failure != null) {
-                        error = playbackError(failure)
+                        error = errorFor(failure)
                     } else {
                         loaded = true
                         queuedId = queued
@@ -312,13 +342,14 @@ class EnginePlayer(
         if (!loaded) return Futures.immediateVoidFuture()
         val next = following(index)
         if (next?.id == queuedId) return Futures.immediateVoidFuture()
+        val playing = entries[index]
         queuedId = next?.id
         val token = loadToken
         return onWorker {
             if (next == null) {
                 runCatching { dj.clearNext() }
             } else {
-                val queued = enqueue(next)
+                val queued = enqueue(playing, next)
                 val duration = dj.durationMs(next.id.toULong())?.toLong()
                 main.post {
                     duration?.let { durationsMs[next.id] = it }
@@ -328,8 +359,10 @@ class EnginePlayer(
         }
     }
 
-    /** On [worker]: queues [entry] in the engine; its id, or null when the engine refused (mid-crossfade) or it failed. */
-    private fun enqueue(entry: Entry): Long? = runCatching { dj.enqueue(djItem(entry, 0)) }
+    /** On [worker]: queues [entry] behind [after]; its id, or null when the engine refused (mid-crossfade) or it failed. */
+    private fun enqueue(after: Entry, entry: Entry): Long? = runCatching {
+        dj.enqueue(djItem(entry, entry.startMs, entry.endMs, MixRule.mixes(after.item, entry.item)))
+    }
         .onSuccess { Log.i(TAG, "queued ${entry.id}: $it") }
         .onFailure { Log.i(TAG, "could not queue ${entry.id} yet: ${it.message}") }
         .getOrNull()?.let { entry.id }
@@ -342,7 +375,8 @@ class EnginePlayer(
                     val at = entries.indexOfFirst { it.id == event.id.toLong() }
                     if (at >= 0 && at != index && event.id.toLong() == queuedId) {
                         index = at
-                        lastPositionMs = 0
+                        lastPositionMs = entries[at].startMs
+                        endMs = entries[at].endMs
                         queuedId = null
                         syncQueued()
                     }
@@ -360,7 +394,7 @@ class EnginePlayer(
                 is DjEvent.Failed -> {
                     Log.w(TAG, "item ${event.id} failed: ${event.detail}")
                     if (event.id.toLong() == entries.getOrNull(index)?.id) {
-                        error = PlaybackException(event.detail, null, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
+                        error = errorFor(TgdException.Playback(event.detail))
                         loaded = false
                         updateOutput()
                     } else if (event.id.toLong() == queuedId) {
@@ -377,7 +411,7 @@ class EnginePlayer(
         invalidateState()
     }
 
-    private fun djItem(entry: Entry, startMs: Long): DjItem {
+    private fun djItem(entry: Entry, startMs: Long, endMs: Long?, mix: Boolean): DjItem {
         val item = entry.item
         val extras = item.mediaMetadata.extras
         val bpm = extras?.getDouble(BrowseTree.EXTRA_BPM, Double.NaN)?.takeUnless { it.isNaN() }
@@ -387,10 +421,10 @@ class EnginePlayer(
             fileId = BrowseTree.fileIdOf(item) ?: throw IllegalArgumentException("not a Drive item"),
             mimeType = item.localConfiguration?.mimeType ?: "",
             startMs = startMs.coerceAtLeast(0).toULong(),
-            endMs = null,
+            endMs = endMs?.toULong(),
             bpm = bpm,
             gridMs = grid,
-            mix = bpm != null && !item.mediaId.startsWith("set|"),
+            mix = mix,
         )
     }
 
@@ -404,15 +438,12 @@ class EnginePlayer(
     }
 
     private fun onRenderFailed(e: Exception) {
-        error = playbackError(e)
+        error = errorFor(e)
         loaded = false
         onWorker { dj.stop() }
         updateOutput()
         invalidateState()
     }
-
-    private fun playbackError(e: Throwable) =
-        PlaybackException(e.message ?: "playback failed", e, PlaybackException.ERROR_CODE_IO_UNSPECIFIED)
 
     /** Starts or stops the audio thread's writing, focus, the noisy receiver and the locks, from the state. */
     private fun updateOutput() {

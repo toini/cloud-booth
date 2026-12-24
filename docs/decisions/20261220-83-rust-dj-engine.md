@@ -278,3 +278,22 @@ side: level within 0.1 dB up to 18 kHz, and false tones more than 90 dB down. Ch
 - **No cheaper filter for slow devices,** because of that headroom: a TV core 20 times slower than the Mac's would spend an estimated 12% on
   the worst fade. Not measured on the 32-bit Bravia. If the bench there says otherwise, `LOBES` is the number to lower: the cost follows it.
 - `cargo run --release -p tgd-dj-engine --example render` writes the engine's output to a file, to compare with another player's.
+
+## Amendment 2026-12-23: one mixing rule on every device
+
+The web mixed only in gig preview. The phone, tablet and TV never mixed, because the app handed the player no tempo or beatgrid, and the
+car mixed any two tracks with a tempo, in ordinary playlists too. The same playlist now sounds the same everywhere:
+
+| Device | Ordinary playlist, with Continuous | Gig preview ("Preview set") |
+|---|---|---|
+| Web, phone, tablet, TV | gapless | mixed, on the beat when both tracks have a tempo |
+| Car | gapless | has none |
+
+- **The app sends the player each queued file's tempo, grid cue, start, end and whether to mix into it** (`QueueItem`, `MixRule.kt`). The
+  engine stops at a preview's end and starts the next track at its load cue by itself, so this also works with the screen off. Before,
+  the page watched for the end and sought to the load cue after the track had started.
+- **Whether two tracks mix is the incoming one's setting alone** (`DjItem.mix`), as on the web. A track without a tempo follows
+  gaplessly, in gig preview too. So does a recorded set, unless Traktor has analysed it and written a tempo.
+- **`DjPlayer::set_end`** moves the playing track's end, when gig preview is turned on or off or a seek goes past the end.
+- **The car's own mixing stays in the code behind `MixRule.MIX_IN_CAR`, which is off.** With it on, every playlist in the car mixes,
+  except into and out of recorded sets. It is there in case a "mix in the car" setting is wanted.
