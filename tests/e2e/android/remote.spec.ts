@@ -111,17 +111,22 @@ test('the app shows what another device plays, and pauses, resumes, seeks and st
     await expect(app.locator('[data-remote-strip]')).toContainText('Playing on Other device');
     await expect(app.locator('.player-title')).toHaveText('Laptop Song');
 
+    // The button changes before the other device has answered: what it was told is what counts.
+    const heard = (...kinds: string[]) => expect.poll(() => told.map((c) => c.kind)).toEqual(kinds);
     const button = app.locator('.player-toggle');
     await button.click();
+    await heard('pause');
     await expect(button).toHaveAttribute('aria-label', 'Play');
     await button.click();
+    await heard('pause', 'play');
     await expect(button).toHaveAttribute('aria-label', 'Pause');
     await app.locator('.player-seek').evaluate((el: HTMLInputElement) => {
       el.value = '500'; // of 1000: the middle of three minutes
       el.dispatchEvent(new Event('change', { bubbles: true }));
     });
+    await heard('pause', 'play', 'seek');
     await app.getByRole('button', { name: 'Next track' }).click();
-    await expect.poll(() => told.map((c) => c.kind)).toEqual(['pause', 'play', 'seek', 'next']);
+    await heard('pause', 'play', 'seek', 'next');
     expect(told[2].seconds).toBeCloseTo(90, 0);
     expect(await device.output(), 'the app itself plays nothing').toBeFalsy();
   } finally {
