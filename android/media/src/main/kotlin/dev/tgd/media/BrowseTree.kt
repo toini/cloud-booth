@@ -5,7 +5,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaConstants
 import dev.tgd.ffi.Found
-import dev.tgd.ffi.FoundPlaylist
 import dev.tgd.ffi.MediaLibrary
 import dev.tgd.ffi.MediaEntryKind
 import dev.tgd.ffi.MediaPlaylist
@@ -64,16 +63,14 @@ object BrowseTree {
      * Search results under headings, in the search box's order: a few playlists found by name, the tracks, then the
      * other playlists (more by name, and those that hold these tracks).
      */
-    fun found(found: Found): List<MediaItem> {
+    fun found(found: Found, library: MediaLibrary): List<MediaItem> {
         val (byName, holding) = found.playlists.partition { it.byName }
+            .let { (a, b) -> a.mapNotNull { playlist(library, it.uuid) } to b.mapNotNull { playlist(library, it.uuid) } }
         val more = (byName.drop(FIRST_PLAYLISTS) + holding).take(MORE_PLAYLISTS)
-        return byName.take(FIRST_PLAYLISTS).map { under("Playlists", foundPlaylist(it)) } +
+        return byName.take(FIRST_PLAYLISTS).map { under("Playlists", playlistItem(it)) } +
             found.tracks.map { under("Tracks", playable("track|${it.fileId}", it)) } +
-            more.map { under("More playlists", foundPlaylist(it)) }
+            more.map { under("More playlists", playlistItem(it)) }
     }
-
-    private fun foundPlaylist(p: FoundPlaylist): MediaItem =
-        folder("playlist|${p.uuid}", p.name, MediaMetadata.MEDIA_TYPE_PLAYLIST, count(p.playable.toInt(), "track"))
 
     /** The car shows items with the same heading as one group. */
     private fun under(heading: String, item: MediaItem): MediaItem {

@@ -71,7 +71,8 @@ remote-control snapshot. The matching is `crates/core/src/search.rs`.
 - **Results:** playlists found by name (4, then "Show all"), tracks (20, then "Show more tracks"), then the playlists that hold those
   tracks. A track plays in place, and the results it was played from stay the queue while the person types on. A playlist opens, and Back
   returns to the results. Enter moves to the first result.
-- **The car** (its media app's own search page) finds the same tracks, in the same order, less those Drive has no file for. Headings:
+- **The car** (its media app's own search page) finds the same tracks, in the same order, less those Drive has no file for (which
+  can also change the order of playlists that match equally well by name). Headings:
   "Playlists" (up to 4 by name), "Tracks" (up to 100), "More playlists" (up to 20). A playlist opens, a track plays. The car's
   keyboard takes dictation, so a query that finds nothing is tried without words such as "play" and "by". The index is built with the
   first search, never at the start.

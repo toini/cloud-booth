@@ -72,6 +72,7 @@ app against a local server: `node tests/e2e/fake-drive.mjs` (port 5390), then `c
 `Drive__FilesEndpoint=http://127.0.0.1:5390/drive/v3/files`. On an AAOS emulator (it runs the UI as user 10):
 `adb shell am start --user current -n io.github.toini.cloudbooth.car/dev.tgd.automotive.SignInActivity --es server http://10.0.2.2:8080 --es token fixture-access-token --es drive http://10.0.2.2:5390`,
 or pair with `--ez pair true --es server http://10.0.2.2:8080 --es drive http://10.0.2.2:5390` (debug builds export the sign-in screen for this),
+send a voice request as an assistant would with `--es say "'play my warm-up playlist'"` (debug builds),
 then `adb shell am start --user current -a android.car.intent.action.MEDIA_TEMPLATE --es android.car.intent.extra.MEDIA_COMPONENT io.github.toini.cloudbooth.car/dev.tgd.media.PlaybackService`.
 
 To run the phone/TV app against the same local server: `adb reverse tcp:8080 tcp:8080` and `adb reverse tcp:5390 tcp:5390` (dx restarts

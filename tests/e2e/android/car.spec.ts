@@ -71,6 +71,7 @@ test('search finds a track, and it plays', async ({ library: car }) => {
 
 test('search finds a playlist by its name, and it opens', async ({ library: car }) => {
   await car.search('night gig'); // any order, as in the search box
+  await car.find('6 tracks'); // as the browse tree counts them
   await car.tap('Gig Night');
   await car.tap('Gig One');
   await expectAudible(car);
@@ -86,12 +87,15 @@ test('among 6,000 more tracks, search finds one by its metadata that is in no pl
   await expectAudible(car);
   expect(await title(car)).toBe('Hollow Engine 411');
 
-  // After a restart the first search reads the copy the car kept.
+  const loaded = await car.shell('logcat -d -s TgdLibrary');
+  // After a restart the first search reads the copy the car kept: Drive does not answer.
+  await drive.fail(500);
   await car.shell(`am force-stop --user current ${CAR_APP}; am force-stop --user current com.android.car.media; logcat -c`);
   await car.openMedia();
   await car.search('label:salt hollow engine 911');
   await car.find('Hollow Engine 911');
   const log = await car.shell('logcat -d -s TgdLibrary');
+  console.log(/library: .*/.exec(loaded)?.[0]);
   const ready = Number(/search: ready in (\d+) ms/.exec(log)?.[1]);
   const slowest = Math.max(...[...log.matchAll(/search: (\d+) us/g)].map((m) => Number(m[1]) / 1000));
   console.log(`the first search was ready after ${ready} ms, and the slowest took ${slowest.toFixed(1)} ms`);
@@ -105,6 +109,11 @@ test('a voice request plays a playlist or a track; one that finds nothing leaves
   await expectAudible(car);
   await car.press('skip_next');
   await expect.poll(() => title(car), 'the playlist is the queue').toBe('Gig Two');
+  await car.say('play the gas chamber');
+  await expect.poll(() => title(car)).toBe('Gas Chamber');
+  // The names the assistant took apart come before the phrase.
+  await car.say('gas chamber', { 'android.intent.extra.title': 'gig three' });
+  await expect.poll(() => title(car)).toBe('Gig Three');
   await car.say('play the gas chamber');
   await expect.poll(() => title(car)).toBe('Gas Chamber');
   await car.say('zzzzzzzz');

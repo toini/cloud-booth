@@ -126,8 +126,11 @@ export class Car extends Device {
   }
 
   /** A voice request, as an assistant sends it: the emulator has none, so a debug build passes it on. */
-  async say(phrase: string): Promise<void> {
-    await this.openSignIn({ say: `'${phrase}'` });
+  async say(phrase: string, names: Record<string, string> = {}): Promise<void> {
+    const extras = Object.entries({ say: phrase, ...names }).flatMap(([k, v]) => ['--es', k, `'${v}'`]);
+    // NEW_TASK | CLEAR_TASK: a screen still open from the request before would only come to the front.
+    await this.adb('shell', 'am', 'start', '-W', '--user', 'current', '-f', '0x10008000', '-n',
+      `${CAR_APP}/dev.tgd.automotive.SignInActivity`, ...extras);
   }
 
   /**

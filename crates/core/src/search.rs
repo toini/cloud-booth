@@ -487,7 +487,7 @@ impl Query {
     fn bare(&self) -> Self {
         let mut bare = self.clone();
         bare.words
-            .retain(|w| !SPOKEN_AROUND.contains(&w.text.as_str()));
+            .retain(|w| w.fields != ANY || !SPOKEN_AROUND.contains(&w.text.as_str()));
         bare
     }
 
@@ -1242,6 +1242,8 @@ mod tests {
             ("ferry by lumen", vec![1]),
             ("play the midnight ferry", vec![0]),
             ("play deep house music", vec![0]),
+            // A filter keeps its word.
+            ("play title:the ferry", vec![]),
             // What the box finds stays as it is.
             ("the midnight", vec![2]),
             ("midnigth", vec![0, 2]),

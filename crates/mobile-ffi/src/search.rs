@@ -35,8 +35,6 @@ struct SearchPlaylist {
     folder: String,
     /// Places in [`Stored::tracks`].
     tracks: Vec<usize>,
-    /// Its rows with a Drive file, as the browse tree counts them.
-    playable: u32,
 }
 
 /// Bump when the stored shape, or what [`LibrarySearch::build`] derives, changes: an older file is then a miss.
@@ -53,8 +51,6 @@ struct Stored {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FoundPlaylist {
     pub uuid: String,
-    pub name: String,
-    pub playable: u32,
     /// Found by its name or folder, not only by the tracks in it.
     pub by_name: bool,
 }
@@ -123,31 +119,19 @@ impl LibrarySearch {
             .folders
             .iter()
             .flat_map(|f| f.playlists.iter().map(move |p| (f, p)))
-            .map(|(f, p)| {
-                let playable = p
+            .map(|(f, p)| SearchPlaylist {
+                uuid: p.uuid.clone(),
+                name: p.name.clone(),
+                folder: f
+                    .name
+                    .clone()
+                    .filter(|n| n != TRAKTOR_ROOT_NODE_NAME)
+                    .unwrap_or_default(),
+                tracks: p
                     .tracks
                     .iter()
-                    .filter(|&&t| {
-                        collection
-                            .track(t)
-                            .is_some_and(|t| drive.resolve(&t.path).is_some())
-                    })
-                    .count();
-                SearchPlaylist {
-                    uuid: p.uuid.clone(),
-                    name: p.name.clone(),
-                    folder: f
-                        .name
-                        .clone()
-                        .filter(|n| n != TRAKTOR_ROOT_NODE_NAME)
-                        .unwrap_or_default(),
-                    tracks: p
-                        .tracks
-                        .iter()
-                        .filter_map(|t| place_of.get(t).copied())
-                        .collect(),
-                    playable: u32::try_from(playable).unwrap_or(u32::MAX),
-                }
+                    .filter_map(|t| place_of.get(t).copied())
+                    .collect(),
             })
             .collect();
         Self::over(Stored {
@@ -215,8 +199,6 @@ impl LibrarySearch {
     fn playlist(&self, hit: PlaylistHit) -> Option<FoundPlaylist> {
         self.stored.playlists.get(hit.id).map(|p| FoundPlaylist {
             uuid: p.uuid.clone(),
-            name: p.name.clone(),
-            playable: p.playable,
             by_name: hit.by_name,
         })
     }
@@ -258,7 +240,7 @@ impl LibrarySearch {
         let playlist = spoken
             .playlist
             .and_then(|id| self.stored.playlists.get(id))
-            .filter(|p| p.playable > 0);
+            .filter(|p| !p.tracks.is_empty());
         match playlist {
             Some(p) => SpokenAnswer::Playlist {
                 uuid: p.uuid.clone(),
@@ -306,13 +288,36 @@ mod tests {
         Arc::into_inner(decode_search(built.encode().unwrap()).unwrap()).unwrap()
     }
 
-    /// The same as the search box over the whole collection, less the tracks Drive has no file for.
+    /// The shared index over the tracks Drive has a file for: the same tracks and playlists in the same order. The search box's
+    /// index holds the others too, which moves none of these tracks, but can order playlists that tie by name.
     #[test]
-    fn finds_what_the_search_box_finds_in_the_same_order() {
+    fn finds_what_the_shared_index_finds_in_the_same_order() {
         let collection = Collection::parse(FIXTURE).unwrap();
-        let (drive, shared) = (fixture_index(), Index::of_collection(&collection));
-        let car = stored_and_read();
+        let drive = fixture_index();
         let playlists: Vec<_> = collection.all_playlists().collect();
+        let folder_of = |uuid: &str| {
+            collection
+                .sidebar_folders()
+                .find(|f| f.playlists.iter().any(|p| p.uuid == uuid))
+                .and_then(|f| f.name.as_deref())
+                .unwrap_or("")
+        };
+        let shared = Index::new(
+            collection
+                .collection_tracks()
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| drive.resolve(&t.path).is_some())
+                .filter_map(|(id, t)| TrackDoc::of(&collection, id, t)),
+            playlists.iter().enumerate().map(|(id, p)| PlaylistDoc {
+                id,
+                name: &p.name,
+                folder: folder_of(&p.uuid),
+                tracks: p.tracks.clone(),
+            }),
+        );
+        let search_box = Index::of_collection(&collection);
+        let car = stored_and_read();
         let mut found = 0;
         for query in [
             "alpha",
@@ -334,39 +339,29 @@ mod tests {
             "",
         ] {
             let expected = shared.search(query);
-            let mut seen = HashSet::new();
-            let tracks: Vec<MediaTrack> = expected
-                .tracks
-                .iter()
-                .filter_map(|&id| media_track(&collection, collection.track(id)?, &drive))
-                .filter(|t| seen.insert(t.file_id.clone()))
-                .collect();
-            found += tracks.len();
-            let actual = car.find(query, u32::MAX);
-            assert_eq!(actual.tracks, tracks, "{query}");
-            let by_name = |hits: Vec<(String, bool)>| -> Vec<String> {
-                // Sorted: a tie between names goes by how many matching tracks they hold, and the car counts playable ones.
-                let mut names: Vec<_> = hits.into_iter().filter(|h| h.1).map(|h| h.0).collect();
-                names.sort_unstable();
-                names
+            let media = |ids: &[usize]| -> Vec<MediaTrack> {
+                let mut seen = HashSet::new();
+                ids.iter()
+                    .filter_map(|&id| media_track(&collection, collection.track(id)?, &drive))
+                    .filter(|t| seen.insert(t.file_id.clone()))
+                    .collect()
             };
-            assert_eq!(
-                by_name(
-                    actual
-                        .playlists
-                        .into_iter()
-                        .map(|p| (p.uuid, p.by_name))
-                        .collect()
-                ),
-                by_name(
-                    expected
-                        .playlists
-                        .iter()
-                        .map(|p| (playlists[p.id].uuid.clone(), p.by_name))
-                        .collect()
-                ),
-                "{query}"
-            );
+            let actual = car.find(query, u32::MAX);
+            found += actual.tracks.len();
+            assert_eq!(actual.tracks, media(&expected.tracks), "{query}");
+            let boxed = search_box.search(query);
+            if !boxed.approximate {
+                assert_eq!(actual.tracks, media(&boxed.tracks), "{query}, search box");
+            }
+            let lists: Vec<_> = expected
+                .playlists
+                .iter()
+                .map(|p| FoundPlaylist {
+                    uuid: playlists[p.id].uuid.clone(),
+                    by_name: p.by_name,
+                })
+                .collect();
+            assert_eq!(actual.playlists, lists, "{query}");
         }
         assert!(found > 20, "the queries find something: {found}");
     }

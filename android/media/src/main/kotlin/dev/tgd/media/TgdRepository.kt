@@ -43,6 +43,7 @@ class TgdRepository private constructor(context: Context) {
     private val searchStore = LibraryStore(File(context.applicationContext.noBackupFilesDir, "search.json"))
     @Volatile private var search: LibrarySearch? = null
     private val searching = Any()
+    private var searchFailure: Pair<Exception, Long>? = null
     private val loading = Any()
     /** Counts sign-ins and sign-outs, so a load that outlives one keeps nothing. */
     @Volatile private var generation = 0
@@ -206,6 +207,7 @@ class TgdRepository private constructor(context: Context) {
         generation++
         library = null
         search = null
+        searchFailure = null
         store.delete()
         searchStore.delete()
     }
@@ -249,17 +251,25 @@ class TgdRepository private constructor(context: Context) {
             val ready = search ?: searchStore.read()?.let(::decodeSearch)?.also { stored ->
                 // A refresh may have brought a newer one meanwhile.
                 synchronized(this) { if (since == generation && search == null) search = stored }
-            } ?: synchronized(loading) {
-                search ?: run {
-                    readDrive()
-                    search ?: throw SignedOutException()
-                }
-            }
+            } ?: searchFromDrive()
             val tracks = ready.prepare()
             val ms = SystemClock.elapsedRealtime() - started
             if (ms > 5) Log.i(TAG, "search: ready in $ms ms ($tracks tracks)")
             return ready
         }
+    }
+
+    /** Every letter typed asks again, so after a failure Drive is left alone for a while. */
+    private fun searchFromDrive(): LibrarySearch = synchronized(loading) {
+        search?.let { return it }
+        searchFailure?.let { (e, at) -> if (SystemClock.elapsedRealtime() - at < 30_000) throw e }
+        try {
+            readDrive()
+        } catch (e: Exception) {
+            searchFailure = e to SystemClock.elapsedRealtime()
+            throw e
+        }
+        search ?: throw SignedOutException()
     }
 
     /** Runs one search and logs how long it took: counts only, never what was searched for. */
@@ -271,8 +281,11 @@ class TgdRepository private constructor(context: Context) {
         }
     }
 
-    /** A track that only a search has shown: it is in no playlist. */
+    /** A track that only a search has shown: it is in no playlist. Only what is in memory; [findTrack] also looks further. */
     fun foundTrack(fileId: String): MediaTrack? = search?.track(fileId)
+
+    /** As [foundTrack], also after a restart with the results still on the screen. Blocks. */
+    fun findTrack(fileId: String): MediaTrack? = librarySearch().track(fileId)
 
     /** Forgets this device's sign-in (the server revokes it at Google unless it shares the browser's grant). */
     fun signOut() {
