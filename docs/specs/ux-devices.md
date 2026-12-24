@@ -46,6 +46,7 @@ pairing and the status.
   fails, it offers Retry. The car's sign-in screen closes at approval too, and its media screen shows the loading.
 - **Sign-out** deletes what the device kept of the collection, in the pages' cache and in the media service.
   The car then shows the sign-in prompt and no player bar: an emptied queue describes no track to the system (`EmptyQueue.kt`).
+  Nor is there a bar before anything has played: an empty queue is idle, not stopped.
 
 ## Spotify
 

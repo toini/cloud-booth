@@ -35,12 +35,13 @@ import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 
 /**
- * The Media3 state for the engine's flags. A prepared empty queue is ENDED: the car prepares the session as soon as it
- * connects, before anything is queued. Media3 throws on an error outside IDLE, and on loading in IDLE or ENDED.
+ * The Media3 state for the engine's flags. An empty queue is IDLE, also when prepared: the car prepares the session when it
+ * connects, before anything is queued, and draws a player bar for any other state. Media3 throws on an error outside IDLE,
+ * and on loading in IDLE or ENDED.
  */
 internal fun playbackState(empty: Boolean, prepared: Boolean, failed: Boolean, ended: Boolean, loaded: Boolean): Int = when {
-    !prepared || failed -> Player.STATE_IDLE
-    empty || ended -> Player.STATE_ENDED
+    empty || !prepared || failed -> Player.STATE_IDLE
+    ended -> Player.STATE_ENDED
     !loaded -> Player.STATE_BUFFERING
     else -> Player.STATE_READY
 }
