@@ -80,7 +80,7 @@ How the tests run:
 | Feature | Web | Phone | Tablet | TV | Car |
 |---|---|---|---|---|---|
 | Title and position in the system's media controls | – | `android/smoke` | `android/smoke` | `android/smoke` | `android/car` |
-| Media buttons and lock screen: play, pause, next, previous | – | `android/system` (media keys) | `android/system` (media keys) | `android/system` (media keys) | `android/car` |
+| Media buttons and lock screen: play, pause, next, previous | `media-session` | `android/system` (media keys) | `android/system` (media keys) | `android/system` (media keys) | `android/car` |
 | Plays on with the screen off or the app in the background | – | `android/system` | `android/system` | `android/system` | `android/car` |
 | Swiped from Recents: playing goes on, paused stops | – | `android/system` | `android/system` | `android/system` | – |
 | The app starts again while it is running | – | `android/system` | `android/system` | `android/system` | – |

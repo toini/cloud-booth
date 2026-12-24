@@ -175,6 +175,8 @@ fn changed() {
     notify::player_changed();
     crate::services::memory::on_player_changed();
     remote_bridge::on_player_changed();
+    #[cfg(target_arch = "wasm32")]
+    crate::services::media_session::on_player_changed();
 }
 
 fn index_in(rows: &[Row], file: &Row) -> isize {
