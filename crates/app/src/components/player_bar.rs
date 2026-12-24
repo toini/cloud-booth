@@ -4,6 +4,7 @@
 use dioxus::prelude::*;
 use tgd_core::models::track_time;
 
+use crate::components::mixer::MixerControls;
 use crate::components::waveform::Waveform;
 use crate::notify;
 use crate::services::memory;
@@ -280,6 +281,7 @@ pub fn PlayerBar() -> Element {
             }
 
             div { class: "player-modes",
+                MixerControls {}
                 label {
                     class: "player-continuous",
                     title: "When a track ends, play the next row in the table",
