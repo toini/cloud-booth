@@ -56,7 +56,7 @@ cd tests/e2e && npx playwright test       # builds the web app, starts cargo run
 ANDROID_SERIAL=emulator-5580 npx playwright test --config playwright.android.config.ts
                                           # in tests/e2e: the app itself, on that emulator (never a real device; its data is cleared).
                                           # ANDROID_APK names the APK (default target/android/cloud-booth-debug.apk), ANDROID_E2E_PORT moves
-                                          # the ports: two emulators run side by side with two of each.
+                                          # the ports: two emulators run side by side with two of each, the ports at least 6 apart.
                                           # The car: ANDROID_DEVICE=car, on a car emulator, with the :automotive APK as ANDROID_APK
 scripts/build-mobile-ffi.sh [--release]   # mobile-ffi .so for 3 ABIs + Kotlin bindings (Gradle runs it too)
 eval "$(GCLOUD_ACCOUNT=<gmail account> scripts/fetch-upload-key.sh "$(mktemp -d)")"   # upload key, for the two below

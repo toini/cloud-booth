@@ -6,7 +6,7 @@ import { defineConfig } from '@playwright/test';
 //   ANDROID_SERIAL=emulator-5580 npx playwright test --config playwright.android.config.ts
 //
 // ANDROID_APK is the build under test: a debuggable one (the WebView's socket and the development sign-in need it).
-// One run drives one emulator. To test two at once, start two runs with different ANDROID_E2E_PORTs.
+// One run drives one emulator. To test two at once, start two runs with ANDROID_E2E_PORTs at least 6 apart.
 const PORT = Number(process.env.ANDROID_E2E_PORT ?? 5401);
 const DRIVE_PORT = PORT + 1;
 const GOOGLE_PORT = PORT + 2;
