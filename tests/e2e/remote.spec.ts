@@ -178,6 +178,33 @@ test.describe('remote control', () => {
     );
   });
 
+  test('two quick presses on the tablet pause the laptop and start it again', async ({ browser }) => {
+    const laptop = await device(browser, { name: 'Laptop · Chrome' });
+    const tablet = await device(browser, { name: 'Tablet · Chrome' });
+    // As over a real network: what the laptop says reaches the tablet 300 ms later.
+    await tablet.page.routeWebSocket(/\/api\/remote\/hub/, (ws) => {
+      const server = ws.connectToServer();
+      server.onMessage((message) => void setTimeout(() => ws.send(message), 300));
+    });
+    await playFirstRow(laptop.page);
+    await controllerOn(tablet);
+    const toggle = tablet.page.locator('.player-toggle');
+    await expect(toggle).toHaveAttribute('aria-label', 'Pause');
+    const labels = await toggle.evaluate(async (button: HTMLElement) => {
+      const seen: (string | null)[] = [];
+      for (let i = 0; i < 2; i++) {
+        button.click();
+        await new Promise((r) => setTimeout(r, 30));
+        seen.push(button.getAttribute('aria-label'));
+      }
+      return seen;
+    });
+    expect(labels).toEqual(['Play', 'Pause']);
+    await new Promise((r) => setTimeout(r, 1500));
+    expect((await playerAudio(laptop.page))?.paused).toBe(false);
+    await expect(toggle).toHaveAttribute('aria-label', 'Pause');
+  });
+
   test('a controller never receives the player\'s token', async ({ browser }) => {
     const laptop = await device(browser, { name: 'Laptop · Chrome' });
     const tablet = await device(browser, { name: 'Tablet · Chrome' });

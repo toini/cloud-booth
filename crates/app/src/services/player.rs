@@ -748,6 +748,7 @@ fn failed(id: &str, title: &str, preview: bool) {
         );
         return;
     }
+    let reason = audio::failure().map_or_else(String::new, |r| format!(" {r}"));
     let failures = with(|s| {
         s.consecutive_failures += 1;
         s.consecutive_failures
@@ -759,13 +760,13 @@ fn failed(id: &str, title: &str, preview: bool) {
         errors::report(
             "Gig preview stopped",
             Some(format!(
-                "{MAX_CONSECUTIVE_FAILURES} tracks in a row failed to play. Last: {title} (fileId {id})."
+                "{MAX_CONSECUTIVE_FAILURES} tracks in a row failed to play. Last: {title} (fileId {id}).{reason}"
             )),
         );
     } else {
         errors::info(
             &format!("Skipped \"{title}\" — it would not play"),
-            Some(format!("fileId {id}.")),
+            Some(format!("fileId {id}.{reason}")),
         );
         advance();
     }
@@ -1356,8 +1357,24 @@ pub fn seek(seconds: f64) {
 }
 
 async fn send_remote(kind: &'static str, seconds: Option<f64>) {
+    let assumed = match kind {
+        command_kind::PLAY => Some("Playing"),
+        command_kind::PAUSE => Some("Paused"),
+        _ => None,
+    };
+    let before = assumed.and_then(remote::assume_state);
+    if before.is_some() {
+        changed();
+    }
     let result = remote::send(kind, seconds).await;
     if !result.ok {
+        // It did not: show what it was doing, unless it has said something else since.
+        if let Some(before) = before
+            && remote::remote_snapshot().map(|s| s.state).as_deref() == assumed
+        {
+            remote::assume_state(&before);
+            changed();
+        }
         let name = remote_device_name().unwrap_or_else(|| "The other device".to_owned());
         errors::info(&format!("{name} did not take that"), result.reason);
     }
