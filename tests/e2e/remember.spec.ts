@@ -88,13 +88,13 @@ test.describe('remembers the sidebar', () => {
 
 test.describe('remembers the player', () => {
   test('brings the last track back paused at its position, and play resumes from there', async ({ page }) => {
-    await mockDrive(page);
+    await mockDrive(page, { wavSeconds: 12 });
     await seedToken(page);
     await page.goto(`/playlist/${PSYTECH}`);
 
     await page.locator('#playlist-table tbody tr', { hasText: 'Beta Pulse' }).first().locator('.play-button').click();
     await expect(page.locator('.player-toggle.playing')).toBeVisible();
-    // The fixture WAV is 2 s long; pause about halfway through.
+    // Long enough that the pause comes before the end on a slow machine too.
     await expect.poll(async () => (await audioState(page))?.current ?? 0).toBeGreaterThan(0.6);
     await page.locator('.player-toggle').click();
     await expect(page.locator('.player-toggle')).not.toHaveClass(/playing/);
