@@ -38,6 +38,16 @@ test('Next on a headset or the lock screen goes to the next track, without Conti
   await expectAudible(device);
 });
 
+test('Next pressed twice quickly on a headset goes two tracks ahead', async ({ app, device }) => {
+  await openPlaylist(app, 'Psytech 2024');
+  await play(app, 'Alpha Drift');
+  await expectPosition(device, 2, 60);
+  await device.shell('cmd media_session dispatch next; cmd media_session dispatch next');
+  await expect.poll(async () => (await device.session())?.title).toBe('Gamma Echo');
+  await expect(app.locator('.player-title')).toContainText('Gamma Echo');
+  await expectAudible(device);
+});
+
 test('a track reached with Next outside the app comes back under its own name', async ({ app, device }) => {
   await openPlaylist(app, 'Psytech 2024');
   await play(app, 'Alpha Drift');
