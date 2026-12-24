@@ -1000,6 +1000,11 @@ function enterEngine(fileId, url, playing, at) {
     announceTrack();
 }
 
+/* A track that played to its end is gone from the engine: play opens it again, from the top or from where
+ * the user has moved it since. Only as long as no other load has started. */
+let over = null; // { gen, at }
+const isOver = () => over?.gen === generation;
+
 async function playEngine(fileId, url, startAt, stopAt, rebound) {
     const now = dj.now();
     if (currentId !== fileId && now?.fileId === fileId && backend === 'engine') {
@@ -1032,6 +1037,13 @@ async function playEngine(fileId, url, startAt, stopAt, rebound) {
         return;
     }
     if (stalled) { resume(); return; }
+    if (isOver()) {
+        const at = rebound && startAt != null ? startAt : over.at;
+        const end = rebound ? stopAt : endAt;
+        currentId = null;
+        await play(fileId, url, at, end, false);
+        return;
+    }
     if (rebound) {
         endAt = stopAt ?? null;
         if (!opening) dj.setEnd(endAt);
@@ -1055,6 +1067,7 @@ function cueEngine(fileId, url, position) {
 function engineSeek(seconds) {
     const at = Math.max(0, seconds);
     if (opening) { opening.at = at; opening.moved = true; }
+    else if (isOver()) over.at = at;
     else dj.seek(at);
     engineTime = at;
 }
@@ -1152,6 +1165,7 @@ function onEngine(ev) {
         case 'ended':
             if (ev.fileId !== currentId) return;
             wantPlaying = false;
+            over = { gen: generation, at: 0 };
             audio.pause();
             settled(0);
             report(endAt != null ? 'previewEnd' : 'ended');
