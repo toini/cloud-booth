@@ -215,3 +215,20 @@ test('a track that cannot play says so in a plain sentence', async ({ app }) => 
   await expect(detail).toContainText('This track can’t be played');
   await expect(detail).not.toContainText(/Exception|ERROR_CODE|detail=|dev\.tgd/);
 });
+
+test('without a connection, a track says that the connection is missing', async ({ app, device }) => {
+  test.skip(await device.isTv(), 'The TV emulator is on Ethernet, which airplane mode leaves on');
+  await openPlaylist(app, 'Psytech 2024');
+  try {
+    await device.shell('cmd connectivity airplane-mode enable');
+    await expect.poll(() => device.online(), 'the network is gone').toBe(false);
+    await row(app, 'Gamma Echo').locator('.play-button').click();
+    const banner = app.locator('.error-banner', { hasText: 'Playback failed' });
+    await expect(banner).toBeVisible({ timeout: 40_000 });
+    await banner.getByRole('button', { name: /show details/i }).click();
+    await expect(app.locator('.error-detail', { hasText: 'fileId' })).toContainText('Can’t reach Cloud Booth');
+  } finally {
+    await device.shell('cmd connectivity airplane-mode disable');
+  }
+  await expect.poll(() => device.online(), { timeout: 30_000 }).toBe(true);
+});

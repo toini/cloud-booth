@@ -4,6 +4,7 @@
 //! them off the main thread.
 
 use std::collections::HashMap;
+use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -18,7 +19,7 @@ use tgd_dj_engine::{
 
 use crate::TgdError;
 use crate::http::{Http, ReqwestHttp};
-use crate::stream::TicketStream;
+use crate::stream::{TicketStream, unreachable};
 
 /// Kotlin's side: stream URLs minted with the signed-in person's token (`TgdRepository.streamUrl`).
 #[uniffi::export(with_foreign)]
@@ -338,10 +339,17 @@ impl DjPlayer {
         let file_id = item.file_id.clone();
         let mint = Box::new(move |fresh: bool| {
             urls.stream_url(file_id.clone(), fresh)
-                .map_err(|e| e.to_string())
+                .map_err(|e| match e {
+                    TgdError::Network { detail } => unreachable(detail),
+                    e => io::Error::other(e.to_string()),
+                })
         });
-        let stream =
-            TicketStream::open(self.http.clone(), mint).map_err(|e| playback(&e.to_string()))?;
+        let stream = TicketStream::open(self.http.clone(), mint).map_err(|e| match e.kind() {
+            io::ErrorKind::NotConnected => TgdError::Network {
+                detail: e.to_string(),
+            },
+            _ => playback(&e.to_string()),
+        })?;
         let len = stream.len();
         let mut decoder = Decoder::open(
             Box::new(SeekableSource::new(stream, len)),
@@ -659,6 +667,37 @@ mod tests {
             Err(TgdError::Playback { .. })
         ));
         assert_eq!(p.current(), None);
+    }
+
+    #[test]
+    fn a_stream_without_a_connection_is_a_network_error() {
+        struct NoConnection;
+        impl Http for NoConnection {
+            fn send(
+                &self,
+                _: crate::http::HttpRequest,
+            ) -> Result<crate::http::HttpResponse, String> {
+                Err("error sending request".to_owned())
+            }
+        }
+        impl StreamUrls for NoConnection {
+            fn stream_url(&self, _: String, _: bool) -> Result<String, TgdError> {
+                Err(TgdError::Network {
+                    detail: "dns error".to_owned(),
+                })
+            }
+        }
+        // With a ticket from before the connection went, and without one.
+        for urls in [
+            Arc::new(Urls) as Arc<dyn StreamUrls>,
+            Arc::new(NoConnection),
+        ] {
+            let p = DjPlayer::with_http(OUT_RATE, urls, Arc::new(NoConnection));
+            assert!(matches!(
+                p.play(item(1, false)),
+                Err(TgdError::Network { .. })
+            ));
+        }
     }
 
     /// A mono 8 kHz WAV of `seconds` alternating tones, as tests/e2e/fake-drive.mjs serves.
