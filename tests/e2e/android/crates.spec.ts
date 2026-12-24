@@ -12,6 +12,13 @@ const openList = async (page: Page) => {
   await page.locator(`[data-crate-chip="${CRATE_ID}"]`).click();
 };
 
+/** The judgement is in Drive. If it is not, the failure shows the app's own reason. */
+const expectSaved = (page: Page) => expect.poll(async () => {
+  const problem = page.locator('main .discover-warn', { hasText: 'Could not save' });
+  if (await problem.count()) return `not saved: ${await problem.first().getAttribute('title')}`;
+  return (await page.locator('main').textContent())?.includes('Saved to Drive') ? 'saved' : 'saving';
+}).toBe('saved');
+
 const test = base.extend<{ list: Page }>({
   /** The shipped list, with Patch Hell found in the (fake) store. */
   list: async ({ device }, use) => {
@@ -19,7 +26,7 @@ const test = base.extend<{ list: Page }>({
     await drive.discoverCollection();
     const page = await device.launch({ ...SIGN_IN, server: `http://10.0.2.2:${store.port}` });
     await openList(page);
-    await expect(page.locator('main')).toContainText('Saved to Drive');
+    await expectSaved(page);
     await patchHell(page).locator('[data-find-menu-toggle]').click();
     await patchHell(page).locator('[data-find-menu] [data-find]').click();
     await expect(patchHell(page)).toHaveAttribute('data-state', 'found');
@@ -35,7 +42,7 @@ test('a found track plays, and a like is still there after a fresh start', async
   await expectAudible(device);
   await card.locator('[data-verdict="like"]').click();
   await expect(page.locator('[data-filter="liked"] [data-filter-count]')).toHaveAttribute('data-filter-count', '1');
-  await expect(page.locator('main')).toContainText('Saved to Drive');
+  await expectSaved(page);
 
   await device.shell(`am force-stop ${device.app}`);
   await device.detach();

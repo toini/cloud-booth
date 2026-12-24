@@ -45,6 +45,8 @@ jobs:
         with:
           shared-key: checks
           cache-on-failure: true
+          # Pull requests read master's cache. Their own copies filled the 10 GB, and GitHub then dropped Gradle's libraries.
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - run: cargo fmt --all --check
       - name: clippy (host)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -75,6 +77,7 @@ jobs:
         with:
           shared-key: web
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - uses: taiki-e/install-action@v2
         with:
           tool: dioxus-cli@${{ env.DIOXUS_CLI }},wasm-bindgen-cli@${{ env.WASM_BINDGEN }}
@@ -157,6 +160,7 @@ jobs:
         with:
           shared-key: android
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - uses: taiki-e/install-action@v2
         with:
           tool: dioxus-cli@${{ env.DIOXUS_CLI }},cargo-ndk@${{ env.CARGO_NDK }}
@@ -225,6 +229,7 @@ jobs:
         with:
           shared-key: android-e2e-server
           cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - run: cargo build --release --locked -p server
       - uses: actions/setup-node@v4
         with:

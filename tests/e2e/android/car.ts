@@ -73,6 +73,11 @@ export class Car extends Device {
     let found: Node | undefined;
     await expect.poll(async () => {
       const nodes = await this.screen();
+      // Right after boot the car can still put its own default player over ours.
+      if (nodes.some((n) => n.text === 'Local Media Player')) {
+        console.warn("the car's own player took over; opening our library again");
+        await this.openMedia();
+      }
       found = nodes.find((n) => n.text === name || n.description === name || n.id === name);
       return found ? name : nodes.map((n) => n.text).filter(Boolean).join(' | ');
     }, { timeout, message: `"${name}" on the car's screen` }).toBe(name);

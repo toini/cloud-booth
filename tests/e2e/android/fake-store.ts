@@ -19,7 +19,7 @@ export async function startFakeStore(): Promise<{ port: number; previews: string
     res.writeHead(status, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(body));
   };
-  const server = createServer((req, res) => {
+  const server = createServer({ keepAliveTimeout: 240_000 }, (req, res) => {
     const url = new URL(req.url!, 'http://localhost');
     const target = url.searchParams.get('url') ?? '';
     if (url.pathname.startsWith('/api/proxy/discover/')) {
