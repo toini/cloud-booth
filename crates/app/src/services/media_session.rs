@@ -80,10 +80,9 @@ fn wanted() -> Option<Shown> {
     if state == PlaybackState::Idle {
         return None;
     }
-    let artist = player::current_file().and_then(|f| f.track.as_ref()?.artist.clone());
     Some(Shown {
         title: player::current_title().unwrap_or_default(),
-        artist: artist.unwrap_or_default(),
+        artist: player::current_artist().unwrap_or_default(),
         playing: matches!(state, PlaybackState::Playing | PlaybackState::Loading),
         steps: player::has_queue(),
         at: position(player::current_time(), player::duration()),
