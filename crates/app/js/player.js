@@ -842,9 +842,35 @@ function silentWav() {
     return URL.createObjectURL(new Blob([v.buffer], { type: 'audio/wav' }));
 }
 
+/* Tempo, key lock and EQ, in the engine. An element that stands in for it has
+ * the first two; the browser gives it no EQ. */
+
+let mixer = { tempo: 1, keyLock: true, low: 0, mid: 0, high: 0 }; // the bands in dB
+
+/** `m`: { tempo, keyLock, low, mid, high }. Holds for every track until it is set again. */
+export function setMixer(m) {
+    mixer = m;
+    dj.setMixer(m);
+    if (parked) elementTempo(m.tempo);
+}
+
+/** The tempo the engine plays at now, or null when the engine is not what plays. */
+export function mixerTempo() {
+    return backend === 'engine' ? dj.now()?.tempo ?? mixer.tempo : null;
+}
+
+function elementTempo(tempo) {
+    for (const el of [audio, spare]) {
+        el.preservesPitch = mixer.keyLock;
+        el.defaultPlaybackRate = tempo; // what a newly loaded source starts at
+        el.playbackRate = tempo;
+    }
+}
+
 /** Loads the carrier into the active element, and plays it when the engine plays. */
 function startCarrier() {
     silence ??= silentWav();
+    elementTempo(1);
     if (audio.src !== silence) { audio.src = silence; audio.loop = true; }
     if (!wantPlaying) { audio.pause(); return; }
     blocked = false;
@@ -881,6 +907,7 @@ function parkIfSuspended() {
     const at = engineTime;
     parked = true;
     leaveEngine();
+    elementTempo(mixer.tempo);
     reload(at, true);
     primeIfDue();
 }

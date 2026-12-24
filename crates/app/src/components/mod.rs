@@ -5,6 +5,7 @@ pub mod column_picker;
 pub mod discover;
 pub mod error_banner;
 pub mod folder_tree;
+pub mod mixer;
 pub mod player_bar;
 pub mod search_link;
 pub mod seeds_tab;

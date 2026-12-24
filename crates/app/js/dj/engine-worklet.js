@@ -7,9 +7,9 @@
 //
 // From the page: port {port} · play {id, rate, start, end, bpm, gridMs}
 //                · enqueue {id, …same, mix} · clearNext · seek {seconds} · setEnd {end}
-//                · pause · resume · stop
+//                · pause · resume · stop · mixer {tempo, keyLock, low, mid, high}
 // To the page:   ready · enqueued {id, kind, inStart, fadeStart} · enqueueFailed {id, reason} · failedOp {op, reason}
-//                · tick {clock, current, positions: [[id, seconds]…], events: [[code, id, to, kind, frame]…]}
+//                · tick {clock, current, tempo, positions: [[id, seconds]…], events: [[code, id, to, kind, frame]…]}
 
 import './text-polyfill.js';
 import { initSync, WebEngine } from './tgd_dj_web.js';
@@ -86,6 +86,11 @@ class DjEngineProcessor extends AudioWorkletProcessor {
                 }
                 break;
             }
+            case 'mixer':
+                e.setTempo(m.tempo);
+                e.setKeyLock(m.keyLock);
+                e.setEq(m.low, m.mid, m.high);
+                break;
             case 'pause': e.pause(); break;
             case 'resume': e.resume(); break;
             case 'stop': e.stop(); this.dropAll(); break;
@@ -157,7 +162,9 @@ class DjEngineProcessor extends AudioWorkletProcessor {
         } else {
             this.idle = false;
         }
-        this.port.postMessage({ type: 'tick', clock: e.clock(), current: e.current() ?? null, positions, events });
+        const current = e.current() ?? null;
+        const tempo = current == null ? 1 : e.tempo(current) ?? 1;
+        this.port.postMessage({ type: 'tick', clock: e.clock(), current, tempo, positions, events });
     }
 }
 
