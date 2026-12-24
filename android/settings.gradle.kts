@@ -16,5 +16,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "traktor-google-drive-android"
+rootProject.name = "cloud-booth-android"
 include(":media", ":automotive")

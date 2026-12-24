@@ -1,4 +1,4 @@
-# traktor-google-drive
+# Cloud Booth
 
 ### 🎧 https://traktor-google-drive-194132977379.europe-north1.run.app
 
@@ -15,10 +15,10 @@ account that owns the collection; access is read-only.
 | Platform | Google Cloud Run (managed) |
 | GCP project | `traktor-toni-2025` (number `194132977379`) |
 | Region | `europe-north1` |
-| Service | `traktor-google-drive` |
+| Service | `traktor-google-drive` (the project's old name, [kept on purpose](docs/decisions/20261224-58-cloud-booth-name.md)) |
 | Container port | 8080 |
 | Access | `--allow-unauthenticated` (public; the app gates itself with Google OAuth) |
-| Live revision | `traktor-google-drive-00058-zoj`, image `gcr.io/traktor-toni-2025/traktor-google-drive:rust-5070f0c` (the Rust server since 2026-12-20) |
+| Live revision | See the status at the top of [README-cloudrun.md](README-cloudrun.md) |
 
 No custom domain is mapped — the `*.run.app` URL above is the only address.
 

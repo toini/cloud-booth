@@ -1,4 +1,4 @@
-# traktor-google-drive
+# Cloud Booth
 
 Reads a Traktor `collection.nml` from the signed-in person's Google Drive and plays its tracks and recorded sets: on the web, on an
 Android phone and tablet, on a Google TV and in a Polestar 2 (Android Automotive OS). Domain terms are in [`CONTEXT.md`](CONTEXT.md).
@@ -120,6 +120,9 @@ adb, which drops them: set them again after a build), install the APK, then
 - **Spotify content is never recorded or shown to an AI tool** (Spotify's developer terms IV.4.1, [ADR 20261222-46](docs/decisions/20261222-46-spotify-playlists.md)).
   Tests use made-up data (`fake-spotify.mjs`); check the real account by status codes, or ask its owner to look. A Spotify track never goes to the
   player, the DJ engine, waveforms, Cast or a store.
+- **The name is Cloud Booth; some identifiers keep the old one on purpose** ([ADR 20261224-58](docs/decisions/20261224-58-cloud-booth-name.md)):
+  the Cloud Run service, its address and image, the key-derivation strings in `cookie.rs` and `cast.rs`, the `tgd` prefixes and the storage keys.
+  Renaming one signs people out or breaks installed apps, so read that ADR's list first. "Traktor" names the DJ program and its collection, never this app.
 - **Keep context files true:** if a change adds, removes or renames a crate, module, command or convention, update this file and
   `CONTEXT.md` in the same PR. They state current rules only; history lives in git and the ADRs.
 

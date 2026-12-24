@@ -86,7 +86,8 @@ async fn privacy_is_its_own_page_not_the_spa_fallback() {
             .starts_with("text/html")
     );
     let body = body_string(page).await;
-    assert!(body.contains("Privacy policy"));
+    assert!(body.contains("Privacy policy · Cloud Booth</title>"));
+    assert!(body.contains("https://github.com/toini/cloud-booth/issues"));
     assert!(body.contains("drive.readonly"));
     assert!(!body.contains("<!doctype html>app"));
 }

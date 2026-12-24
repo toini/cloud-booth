@@ -9,6 +9,7 @@ const PSYTECH = '/playlist/0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a';
 test('the sign-in page and its title say Cloud Booth', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.login-logo')).toHaveText('CLOUD BOOTH');
+  await expect(page.locator('.login-sub')).toHaveText('Google Drive');
   await expect(page).toHaveTitle('Sign in · Cloud Booth');
 });
 

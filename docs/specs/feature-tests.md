@@ -93,7 +93,7 @@ How the tests run:
 | System font size | – | `android/system` | `android/system` | `android/system` | – |
 | D-pad navigation and focus | – | – | – | `android/tv` | – |
 | Layout on this screen size | `sidebar-layout`, `header-layout`, `device-screenshots`, `screenshots` | `android/layout` | `android/layout` | `android/layout`, `android/tv` (overscan margin) | none |
-| Calls itself Cloud Booth: header, drawer, sign-in page, page titles | `app-name` | `android/layout` | `android/layout` | `android/layout` | `android/car` (error message) |
+| Calls itself Cloud Booth: header, drawer, sign-in page, page titles | `app-name` | `android/layout`, `android/smoke` | `android/layout`, `android/smoke` | `android/layout`, `android/smoke` | `android/car` (error message) |
 
 ## Discover and crates
 

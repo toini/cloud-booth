@@ -28,6 +28,7 @@ pub const LIFETIME_DAYS: i64 = 180;
 const MAX_VALUE_LENGTH: usize = 3800;
 const NONCE_SIZE: usize = 12;
 const TAG_SIZE: usize = 16;
+// The project's old name stays in these: a new string derives new keys, which signs everyone out (ADR 20261224-58).
 const KEY_INFO: &[u8] = b"traktor-google-drive/session-cookie/v1/key";
 const KID_INFO: &[u8] = b"traktor-google-drive/session-cookie/v1/kid";
 
