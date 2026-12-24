@@ -348,13 +348,13 @@ mod tests {
     #[test]
     fn keeps_the_artist_and_reads_a_record_without_one() {
         let with = r#"{"v":1,"fileId":"f","title":"T","artist":"A","isWav":true,"duration":10.0,"position":2.0,"savedAt":1}"#;
-        let s = parse(Some(with)).expect("a record");
-        assert_eq!(s.artist.as_deref(), Some("A"));
-        assert_eq!(serde_json::to_string(&s).expect("json"), with);
         let without = with.replace(r#""artist":"A","#, "");
-        let s = parse(Some(&without)).expect("a record");
-        assert_eq!(s.artist, None);
-        assert_eq!(serde_json::to_string(&s).expect("json"), without);
+        for (record, artist) in [(with, Some("A")), (without.as_str(), None)] {
+            let s = parse(Some(record));
+            assert_eq!(s.as_ref().and_then(|s| s.artist.as_deref()), artist);
+            let json = s.and_then(|s| serde_json::to_string(&s).ok());
+            assert_eq!(json.as_deref(), Some(record));
+        }
     }
 
     #[test]
