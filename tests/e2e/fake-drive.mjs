@@ -17,6 +17,7 @@
 //   POST discover-collection  collection.nml is discover-collection.nml, the web's Discover fixture
 //   POST edit-collection  Traktor saved collection.nml again: a newer date, and "Psytech 2024" has " (edited)" after its name
 //   POST large-library  6,054 audio files and 6,238 folders, and answers as slow as Drive's for a library that size
+//   POST large-collection  6,000 more tracks in collection.nml, with made-up names and in no playlist, and their files
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
@@ -123,10 +124,11 @@ const makeMp3 = (seconds) => Buffer.concat(Array(Math.ceil(seconds / 10)).fill(f
 const LONG = { 'drive-z11-3': 7200, 'drive-mix-one': 40, 'drive-mix-two': 40 };
 
 const bodies = new Map();
+const audioFile = (id) => [...AUDIO, ...MORE_AUDIO].find((f) => f.id === id);
 /** A file's bytes, in the format its name says. */
 function audioFor(id) {
   if (!bodies.has(id)) {
-    const { name } = AUDIO.find((f) => f.id === id);
+    const { name } = audioFile(id);
     const seconds = LONG[id] ?? SECONDS;
     const body = name.endsWith('.mp3') ? makeMp3(seconds)
       : name.endsWith('.flac') ? fixture('tone.flac')
@@ -138,6 +140,7 @@ function audioFor(id) {
 let requests = [];
 let nmlDelayMs = 0;
 let large = false;
+let moreFiles = false;
 let failStatus = 0;
 let lastToken = '';
 let expiredToken = null;
@@ -152,6 +155,19 @@ const MORE_AUDIO = filler(6054 - AUDIO.length, (i) => (
   { id: `more-${i}`, name: `more-${i}.mp3`, mimeType: 'audio/mpeg', parents: [`more-folder-${i}`] }));
 const MORE_FOLDERS = filler(6238 - Object.keys(FOLDERS).length, (i) => (
   { id: `more-folder-${i}`, name: `More ${i}`, mimeType: FOLDER_MIME }));
+/** The first of those files as tracks: "Velvet Harbour 17" by "Copper Heron" on "Tin Kite". No playlist holds them. */
+const FIRST = ['Velvet', 'Hollow', 'Paper', 'Amber', 'Quiet', 'Broken', 'Northern', 'Electric', 'Salt', 'Golden'];
+const SECOND = ['Harbour', 'Engine', 'Meadow', 'Signal', 'Lantern', 'River', 'Station', 'Window', 'Orbit', 'Garden'];
+const LARGE_NML = () => Buffer.from(NML.toString('utf8').replace('\n  </COLLECTION>', () => `${Array.from({ length: 6000 }, (_, i) => {
+  const pick = (words, by) => words[Math.floor(i / by) % words.length];
+  return `
+    <ENTRY MODIFIED_DATE="2026/8/1" TITLE="${pick(FIRST, 1)} ${pick(SECOND, 10)} ${i}" ARTIST="${pick(FIRST, 7)} ${pick(SECOND, 3)}">
+      <LOCATION DIR="/:More ${i}/:" FILE="more-${i}.mp3" VOLUME="Macintosh HD"></LOCATION>
+      <ALBUM TITLE="${pick(SECOND, 13)} Tapes"></ALBUM>
+      <INFO BITRATE="320000" GENRE="${pick(FIRST, 600)} House" LABEL="${pick(FIRST, 50)} Records" COMMENT="${pick(SECOND, 29)} mix" KEY="${i % 12 + 1}m" PLAYTIME="300" PLAYTIME_FLOAT="300.0" RANKING="${i % 6 * 51}" IMPORT_DATE="${2010 + i % 16}/3/1" FILESIZE="12000"></INFO>
+      <TEMPO BPM="${110 + i % 40}.000000"></TEMPO>
+    </ENTRY>`;
+}).join('')}\n  </COLLECTION>`));
 /** How long Drive takes to answer, in a large library: measured on a real one. */
 function answerMs(path, q) {
   if (!large || path.startsWith('/upload')) return 0;
@@ -171,18 +187,18 @@ function list(q) {
   const parts = [...q.matchAll(/modifiedTime (>=|<) '([^']+)'/g)];
   const inPart = ({ modifiedTime = '2024-06-01T00:00:00Z' }) =>
     parts.every(([, op, at]) => (op === '<' ? modifiedTime < at : modifiedTime >= at));
-  if (q.includes("mimeType contains 'audio/'")) return [...AUDIO, ...(large ? MORE_AUDIO : [])].filter(inPart);
+  if (q.includes("mimeType contains 'audio/'")) return [...AUDIO, ...(moreFiles ? MORE_AUDIO : [])].filter(inPart);
   if (q.includes(`mimeType = '${FOLDER_MIME}'`)) {
     const folders = Object.entries(FOLDERS).map(([id, name]) => ({ id, name, mimeType: FOLDER_MIME }));
-    return [...folders, ...(large ? MORE_FOLDERS : [])].filter(inPart);
+    return [...folders, ...(moreFiles ? MORE_FOLDERS : [])].filter(inPart);
   }
   return [];
 }
 
 function media(req, res, id) {
-  const body = id.startsWith('nml-') ? nml : AUDIO.some((f) => f.id === id) ? audioFor(id) : null;
+  const body = id.startsWith('nml-') ? nml : audioFile(id) ? audioFor(id) : null;
   if (!body) return json(res, 404, { error: { code: 404, message: 'File not found' } });
-  const type = [...COLLECTIONS, ...AUDIO].find((f) => f.id === id).mimeType;
+  const type = (COLLECTIONS.find((f) => f.id === id) ?? audioFile(id)).mimeType;
   const note = (bytes) => requests.push({ id, range: req.headers.range ?? '', bytes });
   const range = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? '');
   if (range) {
@@ -218,6 +234,7 @@ createServer(KEEP_OPEN, (req, res) => {
     requests = [];
     nmlDelayMs = 0;
     large = false;
+    moreFiles = false;
     failStatus = 0;
     expiredToken = null;
     nml = NML;
@@ -248,7 +265,12 @@ createServer(KEEP_OPEN, (req, res) => {
     return json(res, 200, {});
   }
   if (path === '/__control/large-library') {
-    large = true;
+    large = moreFiles = true;
+    return json(res, 200, {});
+  }
+  if (path === '/__control/large-collection') {
+    moreFiles = true;
+    nml = LARGE_NML();
     return json(res, 200, {});
   }
   const wait = answerMs(path, url.searchParams.get('q') ?? '');

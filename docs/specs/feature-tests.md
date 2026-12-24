@@ -54,7 +54,8 @@ How the tests run:
 | Sidebar: docked or drawer, folders remembered | `sidebar-layout`, `remember` | `android/library` | `android/library` | `android/library` | – |
 | Browse tree: Sets, Playlists, Recent | – | – | – | – | `android/car` |
 | Search page: tracks and playlists by name and metadata, a track plays, a playlist opens | `search` | `android/search` | `android/search` | `android/search` | – |
-| Search, typed and by voice, in the car | – | – | – | – | `android/car` (typed) |
+| Search in the car, typed: tracks by metadata, playlists, 6,000 tracks | – | – | – | – | `android/car` |
+| Play by voice: a playlist, a track, nothing found (no assistant on the emulator: a debug build sends its request) | – | – | – | – | `android/car` |
 
 ## Playback
 

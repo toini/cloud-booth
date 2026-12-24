@@ -9,6 +9,7 @@ mod dj;
 mod drive;
 mod http;
 mod library;
+mod search;
 mod stream;
 
 use std::sync::Arc;
@@ -22,6 +23,7 @@ pub use dj::{DjEvent, DjItem, DjPlayer, DjTransitionKind, StreamUrls};
 pub use library::{
     MediaEntry, MediaEntryKind, MediaFolder, MediaLibrary, MediaPlaylist, MediaTrack,
 };
+pub use search::{Found, FoundPlaylist, LibrarySearch, SpokenAnswer, SpokenSearch, decode_search};
 
 use crate::drive::{Drive, DriveIndex, LEGACY_COLLECTION_FILE_ID};
 use crate::http::{Http, ReqwestHttp};
@@ -106,9 +108,10 @@ impl LoadStep {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record)]
 pub struct LoadedLibrary {
     pub library: MediaLibrary,
+    pub search: Arc<LibrarySearch>,
     pub steps: Vec<LoadStep>,
 }
 
@@ -249,16 +252,21 @@ impl TgdClient {
             |c| c.collection_tracks().len(),
         )?;
         steps.push(step);
-        let (library, step) = timed(
+        let ((library, search), step) = timed(
             "build",
             || {
                 let index = DriveIndex::new(audio, folders);
-                Ok(library::build(&collection, &index, &file_id))
+                let search = LibrarySearch::build(&collection, &index);
+                Ok((library::build(&collection, &index, &file_id), search))
             },
-            |l| l.playable_track_count as usize,
+            |(l, _)| l.playable_track_count as usize,
         )?;
         steps.extend([step, LoadStep::new("total", total, 0)]);
-        Ok(LoadedLibrary { library, steps })
+        Ok(LoadedLibrary {
+            library,
+            search: Arc::new(search),
+            steps,
+        })
     }
 
     /// A stream URL for one Drive file, minted with the current access token.

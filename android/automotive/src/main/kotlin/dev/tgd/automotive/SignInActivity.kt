@@ -1,8 +1,11 @@
 package dev.tgd.automotive
 
 import android.app.Activity
+import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.browse.MediaBrowser
+import android.media.session.MediaController
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -33,6 +36,8 @@ import java.util.concurrent.Executors
  *   (`tests/e2e/fake-drive.mjs`). The same values can come as intent extras `server`, `token` and `drive`, so
  *   an emulator run is scriptable:
  *   `adb shell am start --user current -n io.github.toini.cloudbooth.car/dev.tgd.automotive.SignInActivity --es server … --es token … --es drive …`
+ * - **A voice request** (debug builds only): `--es say "play my warm-up playlist"` sends it to the media service as an
+ *   assistant does, with the other extras along; the emulator has no assistant.
  */
 class SignInActivity : Activity() {
     private val io = Executors.newSingleThreadExecutor()
@@ -89,6 +94,7 @@ class SignInActivity : Activity() {
                 text = "Development sign-in"
                 setOnClickListener { signInForDevelopment(server.value(), token.value(), drive.value()) }
             })
+            intent.getStringExtra("say")?.let(::say)
             if (intent.hasExtra("server") && intent.hasExtra("token")) {
                 signInForDevelopment(server.value(), token.value(), drive.value())
             } else if (intent.getBooleanExtra("pair", false)) {
@@ -98,6 +104,20 @@ class SignInActivity : Activity() {
         }
 
         setContentView(root)
+    }
+
+    private fun say(phrase: String) {
+        lateinit var browser: MediaBrowser
+        browser = MediaBrowser(this, ComponentName(this, PlaybackService::class.java), object : MediaBrowser.ConnectionCallback() {
+            override fun onConnected() {
+                MediaController(this@SignInActivity, browser.sessionToken).transportControls.playFromSearch(phrase, intent.extras)
+                main.postDelayed({
+                    browser.disconnect()
+                    finish()
+                }, 1000)
+            }
+        }, null)
+        browser.connect()
     }
 
     /** Stops the music, forgets the sign-in and shows this screen signed out. */

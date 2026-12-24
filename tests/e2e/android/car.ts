@@ -114,6 +114,25 @@ export class Car extends Device {
       ...(pair ? ['--ez', 'pair', 'true'] : []), ...args);
   }
 
+  /** Types into the car's search. The box can miss the first letters while it opens: then once more, from empty. */
+  async search(query: string): Promise<void> {
+    await this.tap('Search');
+    for (let tries = 0; tries < 3; tries++) {
+      await this.shell(`input text "${query.replaceAll(' ', '%s')}"`);
+      if (await this.find(query, 5000).then(() => true, () => false)) return;
+      await this.shell(`input keyevent KEYCODE_MOVE_END ${'KEYCODE_DEL '.repeat(query.length)}`);
+    }
+    throw new Error(`the car's search does not take "${query}"`);
+  }
+
+  /** A voice request, as an assistant sends it: the emulator has none, so a debug build passes it on. */
+  async say(phrase: string, names: Record<string, string> = {}): Promise<void> {
+    const extras = Object.entries({ say: phrase, ...names }).flatMap(([k, v]) => ['--es', k, `'${v}'`]);
+    // NEW_TASK | CLEAR_TASK: a screen still open from the request before would only come to the front.
+    await this.adb('shell', 'am', 'start', '-W', '--user', 'current', '-f', '0x10008000', '-n',
+      `${CAR_APP}/dev.tgd.automotive.SignInActivity`, ...extras);
+  }
+
   /**
    * The car's media app, showing our library. On the emulator that process now and then hangs in the system's own start-up
    * code ("Thread not suspended"), before it has connected to us: with no window after 8 s it is started once more.
