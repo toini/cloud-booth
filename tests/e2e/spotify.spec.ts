@@ -1,10 +1,10 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Browser, type Page } from '@playwright/test';
 import { mockDrive, noPrefetch, seedToken } from './drive-mock';
-import { FAKE_SPOTIFY_PORT, PORT } from './playwright.spotify.config';
+import { FAKE_FIRESTORE_PORT, FAKE_SPOTIFY_PORT, PORT } from './playwright.spotify.config';
 
 /**
  * Spotify playlists and liked tracks beside the collection (ADR 20261222-46), against the real server with
- * Spotify faked (fake-spotify.mjs).
+ * Spotify and the connection store faked (fake-spotify.mjs, fake-firestore.mjs).
  */
 
 type Call = { path: string; grant?: string; offset?: string | null; scope?: string; dialog?: string };
@@ -13,13 +13,19 @@ const control = async (path: string) => {
   return ((await r.json()) as { calls: Call[] }).calls;
 };
 
+/** What the server stored, by document name. */
+const store = async (path: string) => {
+  const r = await fetch(`http://localhost:${FAKE_FIRESTORE_PORT}/__control/${path}`, { method: 'POST' });
+  return ((await r.json()) as { documents: Record<string, Record<string, unknown>> }).documents;
+};
+
 const nav = (page: Page) => page.locator('[data-spotify-nav]');
 const rows = (page: Page) => page.locator('[data-spotify-row]');
 
-async function open(page: Page, path = '/music') {
+async function open(page: Page, path = '/music', token?: string) {
   await noPrefetch(page);
   await mockDrive(page);
-  await seedToken(page);
+  await seedToken(page, token);
   await page.goto(path);
   await expect(nav(page).locator('a').first()).toBeAttached();
 }
@@ -42,7 +48,17 @@ async function connect(page: Page) {
   await expect(nav(page).getByRole('link', { name: 'Fake warm-up' })).toBeVisible();
 }
 
-test.beforeEach(async () => { await control('reset'); });
+/** Another browser: it shares nothing with the first but the Google account whose token it has. */
+async function elsewhere(browser: Browser, token?: string): Promise<Page> {
+  const page = await (await browser.newContext()).newPage();
+  await open(page, '/music', token);
+  return page;
+}
+
+test.beforeEach(async () => {
+  await control('reset');
+  await store('reset');
+});
 
 test('nothing of Spotify is asked or listed until an account is connected', async ({ page }) => {
   await open(page);
@@ -58,11 +74,66 @@ test('connecting lists the playlists, and the connection survives a reload', asy
   const calls = await control('state');
   expect(calls[0]).toEqual({ path: '/authorize', scope: 'playlist-read-private user-library-read', dialog: 'true' });
 
-  const cookie = (await context.cookies()).find((c) => c.name === 'tgd_spotify')!;
-  expect(cookie).toMatchObject({ httpOnly: true, secure: true, sameSite: 'Strict', path: '/api/spotify' });
+  expect((await context.cookies()).map((c) => c.name)).not.toContain('tgd_spotify');
 
   await page.reload();
   await expect(nav(page).getByRole('link', { name: 'Fake warm-up' })).toBeVisible();
+});
+
+test('connected in one browser, another one shows it without a Spotify sign-in, and another account does not', async ({ page, browser }) => {
+  await connect(page);
+  const second = await elsewhere(browser);
+  await expect(nav(second).getByRole('link', { name: 'Fake warm-up' })).toBeVisible();
+  await nav(second).getByRole('link', { name: 'Fake warm-up' }).click();
+  await expect(rows(second)).toHaveCount(6);
+  expect((await control('state')).filter((c) => c.path === '/authorize')).toHaveLength(1);
+
+  const robin = await elsewhere(browser, 'other-user-token');
+  await expect(nav(robin).getByRole('link')).toHaveText(['Connect Spotify']);
+
+  const kept = JSON.stringify(await store('state'));
+  expect(kept).toContain('p2.');
+  expect(kept).not.toMatch(/toni|rt-\d|at-\d|Fake warm-up|warmup1|Made-up song/);
+});
+
+test('disconnecting in one browser reaches the other', async ({ page, browser }) => {
+  await connect(page);
+  const second = await elsewhere(browser);
+  const third = await elsewhere(browser);
+  for (const p of [second, third]) await expect(nav(p).getByRole('link', { name: 'Fake warm-up' })).toBeVisible();
+  await nav(page).getByRole('link', { name: 'Spotify connection' }).click();
+  await expect(page.getByText('This ends the connection on all your browsers and devices.')).toBeVisible();
+  await page.getByRole('button', { name: 'Disconnect Spotify' }).click();
+  await expect(nav(page).getByRole('link')).toHaveText(['Connect Spotify']);
+  // On the next list it asks for, and on the connection page.
+  await nav(second).getByRole('link', { name: 'Liked tracks' }).click();
+  await nav(third).getByRole('link', { name: 'Spotify connection' }).click();
+  for (const p of [second, third]) {
+    await expect(p.getByRole('heading', { name: 'Connect Spotify' })).toBeVisible();
+    await expect(nav(p).getByRole('link')).toHaveText(['Connect Spotify']);
+  }
+  expect(JSON.stringify(await store('state'))).not.toContain('p2.');
+});
+
+test('a browser left on the connection page sees what another one connected when it opens the page again', async ({ page, browser }) => {
+  await open(page, '/spotify');
+  await expect(page.getByRole('heading', { name: 'Connect Spotify' })).toBeVisible();
+  await connect(await elsewhere(browser));
+  await page.locator('#app-sidebar a[href="/music"]').first().click();
+  await nav(page).getByRole('link', { name: 'Connect Spotify' }).click();
+  await expect(page.getByRole('heading', { name: 'Spotify is connected' })).toBeVisible();
+  await expect(nav(page).getByRole('link', { name: 'Fake warm-up' })).toBeVisible();
+});
+
+test('when the store does not answer the page says so, and does not offer to connect', async ({ page }) => {
+  await connect(page);
+  await store('down?on=1');
+  await page.goto('/spotify');
+  await expect(page.locator('.spotify-problem')).toContainText('could not look up your Spotify connection');
+  await expect(page.getByRole('button', { name: 'Accept and connect' })).toHaveCount(0);
+  await store('down?on=0');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('heading', { name: 'Spotify is connected' })).toBeVisible();
 });
 
 test('a playlist shows its tracks, says what cannot be opened, and links to Spotify', async ({ page }) => {
@@ -177,29 +248,29 @@ const everythingStored = (page: Page) => page.evaluate(async () => {
   return out.join('\n');
 });
 
-test('nothing Spotify sent is stored, and disconnecting forgets it all', async ({ page, context }) => {
+test('nothing Spotify sent is stored, and disconnecting forgets it all', async ({ page }) => {
   await connect(page);
   await nav(page).getByRole('link', { name: 'Fake warm-up' }).click();
   await expect(rows(page)).toHaveCount(6);
   const stored = await everythingStored(page);
   // The check sees what the app does keep.
   expect(stored).toContain('fixture-access-token');
-  expect(stored).not.toMatch(/Fake warm-up|Made-up song|p1\./);
+  expect(stored).not.toMatch(/Fake warm-up|Made-up song|p[12]\./);
 
   await nav(page).getByRole('link', { name: 'Spotify connection' }).click();
   await page.getByRole('button', { name: 'Disconnect Spotify' }).click();
   await expect(nav(page).getByRole('link')).toHaveText(['Connect Spotify']);
-  expect((await context.cookies()).map((c) => c.name)).not.toContain('tgd_spotify');
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Connect Spotify' })).toBeVisible();
   await expect(rows(page)).toHaveCount(0);
 });
 
-test('signing out of Cloud Booth disconnects Spotify here', async ({ page, context }) => {
+test('signing out of Cloud Booth leaves Spotify connected for the account', async ({ page, browser }) => {
   await connect(page);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(/\/login/);
-  expect((await context.cookies()).map((c) => c.name)).not.toContain('tgd_spotify');
+  const second = await elsewhere(browser);
+  await expect(nav(second).getByRole('link', { name: 'Fake warm-up' })).toBeVisible();
 });
 
 test.describe('phone', () => {

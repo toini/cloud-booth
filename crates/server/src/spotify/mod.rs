@@ -1,11 +1,14 @@
 //! Spotify's sign-in and Web API (ADR 20261222-46): the person's own playlists and liked tracks, read-only.
 //!
-//! Spotify's developer terms shape this module: nothing Spotify sends is written to disk or cached here, only
-//! access tokens are held in memory, and nothing here logs a token, a code or an answer's body. There is no
-//! route that relays audio, because Spotify offers none.
+//! A person connects once: the connection belongs to the Google account and is kept sealed in [`store`].
+//!
+//! Spotify's developer terms shape this module: no list Spotify sends is stored or cached here, access tokens are
+//! held in memory only, and nothing here logs a token, a code or an answer's body. There is no route that relays
+//! audio, because Spotify offers none.
 
 pub mod endpoints;
 pub mod links;
+pub mod store;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -16,14 +19,16 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::StartupError;
-use crate::auth::cookie::Sealer;
+use crate::auth::cookie::{Payload, Sealer};
 use crate::auth::google::cookie_secrets;
+use crate::auth::identity::ticket_secret;
 use crate::b64;
 use crate::clock::SharedClock;
 use crate::config::Config;
 use crate::transport::{OutRequest, SharedTransport};
 
 use self::links::Links;
+use self::store::{Content, Replacing, Store, StoreError};
 
 const AUTHORIZE_ENDPOINT: &str = "https://accounts.spotify.com/authorize";
 const TOKEN_ENDPOINT: &str = "https://accounts.spotify.com/api/token";
@@ -34,33 +39,69 @@ pub const SCOPES: &str = "playlist-read-private user-library-read";
 pub const LIFETIME_DAYS: i64 = 180;
 const REFRESH_LEAD: Duration = Duration::minutes(2);
 const MAX_TOKENS: usize = 64;
+/// How often a write that lost to another one is tried again.
+const ATTEMPTS: usize = 4;
 
 struct Client {
     id: String,
     secret: String,
     redirect_uri: String,
+    /// Seals what [`Store`] keeps.
     sealer: Sealer,
+    /// Opens the sessions browsers and the app held before 2026-12-26.
+    device_sealer: Sealer,
+    store: Store,
+}
+
+/// A person's connection, as the store has it.
+#[derive(Debug, Clone)]
+pub struct Connection {
+    payload: Payload,
+    version: String,
+}
+
+impl Connection {
+    #[must_use]
+    pub fn expires_at(&self) -> i64 {
+        expires_at(&self.payload)
+    }
+}
+
+/// When Spotify ends a grant (Unix seconds).
+fn expires_at(payload: &Payload) -> i64 {
+    payload.issued_at + LIFETIME_DAYS * 86_400
 }
 
 #[derive(Clone)]
 struct Token {
     access: String,
     expires_at: DateTime<Utc>,
-    /// The refresh token to use next: Spotify may replace it at any refresh, which ends the old one.
+    /// The refresh token to use next: Spotify may replace it at any refresh, which ends the old one. Differs
+    /// from the stored one only until the store has it.
     refresh: String,
 }
 
 /// Why a request to Spotify gave nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpotifyError {
-    /// The refresh token expired, was revoked or was replaced: only a new sign-in helps.
+    /// This Google account has no connection.
+    NotConnected,
+    /// The grant expired or was revoked: only a new sign-in helps.
     Reconnect,
+    /// The store did not answer, so nobody knows whether there is a connection.
+    Store,
     Forbidden,
     NotFound,
     /// The developer account's quota is used up: retrying makes it worse.
     Quota,
     RateLimited(Option<u64>),
     Upstream,
+}
+
+impl From<StoreError> for SpotifyError {
+    fn from(_: StoreError) -> Self {
+        Self::Store
+    }
 }
 
 pub struct Spotify {
@@ -71,7 +112,7 @@ pub struct Spotify {
     transport: SharedTransport,
     clock: SharedClock,
     pub links: Links,
-    /// By the SHA-256 of the refresh token a session holds.
+    /// By the SHA-256 of the stored refresh token.
     tokens: Mutex<HashMap<[u8; 32], Token>>,
     /// One refresh at a time: two at once with one refresh token could end each other's.
     refreshing: tokio::sync::Mutex<()>,
@@ -101,23 +142,48 @@ impl Spotify {
                 .filter(|v| !v.is_empty())
                 .map(str::to_owned)
         };
-        let sealer = cookie_secrets(config).and_then(|(c, p)| Sealer::spotify(&c, &p).ok());
+        let sealers = cookie_secrets(config).and_then(|(c, p)| {
+            // Without it the server names people by a random key of its own, and finds no connection after a restart.
+            ticket_secret(config)?;
+            Some((
+                Sealer::spotify(&c, &p).ok()?,
+                Sealer::spotify_device(&c, &p).ok()?,
+            ))
+        });
+        let store_endpoint = config
+            .get_nonempty("Spotify:StoreEndpoint")
+            .map(|_| seam("Spotify:StoreEndpoint", ""))
+            .transpose()?;
         let client = match (
             setting("Spotify:ClientId"),
             setting("Spotify:ClientSecret"),
             setting("Spotify:RedirectUri"),
-            sealer,
+            setting("Spotify:StoreDatabase"),
+            sealers,
         ) {
-            (Some(id), Some(secret), Some(redirect_uri), Some(sealer)) => Some(Client {
+            (
+                Some(id),
+                Some(secret),
+                Some(redirect_uri),
+                Some(database),
+                Some((sealer, device_sealer)),
+            ) => Some(Client {
                 id,
                 secret,
                 redirect_uri,
                 sealer,
+                device_sealer,
+                store: Store::new(
+                    &database,
+                    store_endpoint.as_deref(),
+                    transport.clone(),
+                    clock.clone(),
+                ),
             }),
-            (None, None, None, _) => None,
+            (None, None, None, _, _) => None,
             _ => {
                 tracing::warn!(
-                    "Spotify stays off: it needs Spotify:ClientId, :ClientSecret, :RedirectUri and AuthSession:CookieSecret"
+                    "Spotify stays off: it needs Spotify:ClientId, :ClientSecret, :RedirectUri, :StoreDatabase, AuthSession:CookieSecret and RemoteAuth:TicketSecret"
                 );
                 None
             }
@@ -140,8 +206,133 @@ impl Spotify {
         self.client.is_some()
     }
 
-    fn sealer(&self) -> Option<&Sealer> {
-        self.client.as_ref().map(|c| &c.sealer)
+    fn client(&self) -> Result<&Client, SpotifyError> {
+        self.client.as_ref().ok_or(SpotifyError::Upstream)
+    }
+
+    /// Reads the store once and logs whether it answered, so a new revision shows it before it gets traffic.
+    pub async fn check_store(&self) {
+        if let Some(client) = &self.client
+            && client.store.get("startup-check").await.is_ok()
+        {
+            tracing::info!("The connection store answers");
+        }
+    }
+
+    /// A session a browser or the app held before connections belonged to the person, opened: it must be this
+    /// Google account's and unexpired.
+    fn device_session(&self, raw: &str, user: &str) -> Option<Payload> {
+        let payload = self.client.as_ref()?.device_sealer.unprotect(Some(raw))?;
+        (payload.user.as_deref() == Some(user) && self.is_current(&payload)).then_some(payload)
+    }
+
+    fn is_current(&self, payload: &Payload) -> bool {
+        expires_at(payload) > self.clock.now().timestamp()
+    }
+
+    /// The connection of the Google account `user`. `carried` is a session that device still held: it becomes the
+    /// person's connection, unless there is one or one ended after it was made.
+    pub async fn connection(
+        &self,
+        user: &str,
+        carried: Option<&Payload>,
+    ) -> Result<Option<Connection>, SpotifyError> {
+        let client = self.client()?;
+        for _ in 0..ATTEMPTS {
+            let document = client.store.get(user).await?;
+            let replacing = document
+                .as_ref()
+                .map_or(Replacing::Nothing, |d| Replacing::Version(&d.version));
+            let mut ended = None;
+            let payload = match document.as_ref().and_then(|d| d.content.as_ref()) {
+                Some(Content::Sealed(sealed)) => {
+                    let payload = client
+                        .sealer
+                        .unprotect(Some(sealed))
+                        .filter(|p| p.user.as_deref() == Some(user) && self.is_current(p));
+                    if let (Some(payload), Some(d)) = (&payload, &document)
+                        && !client.sealer.is_stale(sealed)
+                    {
+                        return Ok(Some(Connection {
+                            payload: payload.clone(),
+                            version: d.version.clone(),
+                        }));
+                    }
+                    // Sealed under an older key: sealed again below.
+                    payload
+                }
+                Some(Content::Ended(at)) => {
+                    ended = Some(*at);
+                    None
+                }
+                None => None,
+            };
+            let Some(payload) = payload.or_else(|| {
+                carried
+                    .filter(|p| ended.is_none_or(|at| p.issued_at > at))
+                    .cloned()
+            }) else {
+                return Ok(None);
+            };
+            match self.save(client, user, &payload, replacing).await {
+                Ok(version) => return Ok(Some(Connection { payload, version })),
+                Err(StoreError::Conflict) => {}
+                Err(StoreError::Unavailable) => return Err(SpotifyError::Store),
+            }
+        }
+        Err(SpotifyError::Store)
+    }
+
+    async fn save(
+        &self,
+        client: &Client,
+        user: &str,
+        payload: &Payload,
+        replacing: Replacing<'_>,
+    ) -> Result<String, StoreError> {
+        let sealed = Content::Sealed(client.sealer.protect(payload));
+        client
+            .store
+            .put(user, &sealed, expires_at(payload), replacing)
+            .await
+    }
+
+    /// Replaces the connection with the time it ended. That note keeps out what an old device still holds, and goes
+    /// when everything made before it has expired.
+    async fn end(
+        &self,
+        client: &Client,
+        user: &str,
+        replacing: Replacing<'_>,
+    ) -> Result<(), StoreError> {
+        let now = self.clock.now().timestamp();
+        let expires = now + LIFETIME_DAYS * 86_400;
+        client
+            .store
+            .put(user, &Content::Ended(now), expires, replacing)
+            .await
+            .map(|_| ())
+    }
+
+    /// Ends the connection for every browser and device of `user`.
+    pub async fn disconnect(&self, user: &str) -> Result<(), SpotifyError> {
+        let client = self.client()?;
+        let connection = self.connection(user, None).await?;
+        self.end(client, user, Replacing::Anything).await?;
+        if let Some(c) = connection {
+            self.forget(&c.payload.refresh_token);
+        }
+        Ok(())
+    }
+
+    /// Trades a sign-in's code for a connection and keeps it for `user`, in place of any other.
+    async fn connect(&self, user: &str, code: &str) -> Result<(), SpotifyError> {
+        let refresh_token = self.exchange(code).await?;
+        let mut payload = Payload::new(refresh_token, self.clock.now().timestamp());
+        payload.user = Some(user.to_owned());
+        self.save(self.client()?, user, &payload, Replacing::Anything)
+            .await?;
+        Ok(())
     }
 
     /// Spotify's sign-in page for a link. It always shows its dialog: an account that said yes before must
@@ -172,20 +363,13 @@ impl Spotify {
         if tokens.len() >= MAX_TOKENS {
             tokens.clear();
         }
-        // A page still holding a replaced refresh token, however old, finds the newest one here.
-        let replaced = tokens.get(&hash(held)).map(|t| t.refresh.clone());
-        for t in tokens.values_mut() {
-            if Some(&t.refresh) == replaced.as_ref() {
-                *t = token.clone();
-            }
-        }
         for key in [held, &token.refresh] {
             tokens.insert(hash(key), token.clone());
         }
     }
 
-    /// Drops what is held in memory for a session.
-    pub fn forget(&self, refresh_token: &str) {
+    /// Drops what is held in memory for a connection.
+    fn forget(&self, refresh_token: &str) {
         let mut tokens = self.lock();
         if let Some(gone) = tokens.remove(&hash(refresh_token)) {
             tokens.retain(|_, t| t.refresh != gone.refresh);
@@ -212,60 +396,87 @@ impl Spotify {
         Ok(refresh)
     }
 
-    fn cached(&self, refresh_token: &str, rejected: Option<&str>) -> Option<Token> {
-        self.lock()
-            .get(&hash(refresh_token))
-            .filter(|t| t.expires_at - self.clock.now() > REFRESH_LEAD)
-            .filter(|t| rejected != Some(t.access.as_str()))
-            .cloned()
+    fn held(&self, refresh_token: &str) -> Option<Token> {
+        self.lock().get(&hash(refresh_token)).cloned()
     }
 
-    /// A usable token. `rejected`: the access token Spotify just refused.
+    /// The token is good for a request: not about to expire, and not the one Spotify just refused.
+    fn usable(&self, token: &Token, rejected: Option<&str>) -> bool {
+        token.expires_at - self.clock.now() > REFRESH_LEAD
+            && rejected != Some(token.access.as_str())
+    }
+
+    /// A usable access token. `rejected`: the one Spotify just refused.
     async fn token(
         self: &Arc<Self>,
-        refresh_token: &str,
+        user: &str,
+        connection: &Connection,
         rejected: Option<&str>,
     ) -> Result<Token, SpotifyError> {
-        if let Some(t) = self.cached(refresh_token, rejected) {
+        let stored = &connection.payload.refresh_token;
+        if let Some(t) = self.held(stored)
+            && t.refresh == *stored
+            && self.usable(&t, rejected)
+        {
             return Ok(t);
         }
         // A task of its own: a page that goes away mid-refresh must not lose a replaced refresh token.
         let this = Arc::clone(self);
-        let (held, rejected) = (refresh_token.to_owned(), rejected.map(str::to_owned));
-        tokio::spawn(async move { this.refresh(&held, rejected.as_deref()).await })
+        let (user, rejected) = (user.to_owned(), rejected.map(str::to_owned));
+        tokio::spawn(async move { this.refresh(&user, rejected.as_deref()).await })
             .await
             .unwrap_or(Err(SpotifyError::Upstream))
     }
 
-    async fn refresh(&self, held: &str, rejected: Option<&str>) -> Result<Token, SpotifyError> {
+    /// Refreshes the stored connection, and stores a refresh token Spotify replaced. Another instance may do the
+    /// same meanwhile (two revisions run during a deploy), so a lost write or a refused token reads the store again.
+    async fn refresh(&self, user: &str, rejected: Option<&str>) -> Result<Token, SpotifyError> {
+        let client = self.client()?;
         let _one = self.refreshing.lock().await;
-        if let Some(t) = self.cached(held, rejected) {
-            return Ok(t);
-        }
-        let current = self
-            .lock()
-            .get(&hash(held))
-            .map_or_else(|| held.to_owned(), |t| t.refresh.clone());
-        match self
-            .post_token(&[("grant_type", "refresh_token"), ("refresh_token", &current)])
-            .await
-        {
-            Ok((access, expires_at, replaced)) => {
-                let token = Token {
-                    access,
-                    expires_at,
-                    refresh: replaced.unwrap_or(current),
-                };
-                self.remember(held, &token);
-                Ok(token)
-            }
-            Err(e) => {
-                if e == SpotifyError::Reconnect {
-                    self.forget(held);
+        for _ in 0..ATTEMPTS {
+            let Some(mut connection) = self.connection(user, None).await? else {
+                return Err(SpotifyError::NotConnected);
+            };
+            let stored = connection.payload.refresh_token.clone();
+            let replacing = Replacing::Version(&connection.version);
+            let held = self.held(&stored);
+            let token = match held.as_ref().filter(|t| self.usable(t, rejected)) {
+                Some(t) => t.clone(),
+                None => {
+                    let current = held.map_or_else(|| stored.clone(), |t| t.refresh);
+                    let form = [("grant_type", "refresh_token"), ("refresh_token", &current)];
+                    match self.post_token(&form).await {
+                        Ok((access, expires_at, replaced)) => Token {
+                            access,
+                            expires_at,
+                            refresh: replaced.unwrap_or(current),
+                        },
+                        Err(SpotifyError::Reconnect) => {
+                            self.forget(&stored);
+                            match self.end(client, user, replacing).await {
+                                Err(StoreError::Conflict) => continue,
+                                _ => return Err(SpotifyError::Reconnect),
+                            }
+                        }
+                        Err(e) => return Err(e),
+                    }
                 }
-                Err(e)
+            };
+            self.remember(&stored, &token);
+            if token.refresh == stored {
+                return Ok(token);
+            }
+            connection.payload.refresh_token.clone_from(&token.refresh);
+            match self
+                .save(client, user, &connection.payload, replacing)
+                .await
+            {
+                Err(StoreError::Conflict) => {}
+                // Not stored: it stays in memory, and the next request tries again.
+                Ok(_) | Err(StoreError::Unavailable) => return Ok(token),
             }
         }
+        Err(SpotifyError::Store)
     }
 
     async fn post_token(
@@ -309,13 +520,14 @@ impl Spotify {
         ))
     }
 
-    /// GETs a Web API path. Also the refresh token the session must hold from now on.
+    /// GETs a Web API path for a connected person.
     async fn get(
         self: &Arc<Self>,
-        refresh_token: &str,
+        user: &str,
+        connection: &Connection,
         path: &str,
-    ) -> Result<(Value, String), SpotifyError> {
-        let mut token = self.token(refresh_token, None).await?;
+    ) -> Result<Value, SpotifyError> {
+        let mut token = self.token(user, connection, None).await?;
         let mut retried = false;
         loop {
             let request = OutRequest::get(format!("{}{path}", self.api_base))
@@ -323,11 +535,11 @@ impl Spotify {
             let (status, headers, body) = self.send(request).await?;
             if status == StatusCode::UNAUTHORIZED && !retried {
                 retried = true;
-                token = self.token(refresh_token, Some(&token.access)).await?;
+                token = self.token(user, connection, Some(&token.access)).await?;
                 continue;
             }
             if status.is_success() {
-                return Ok((body, token.refresh));
+                return Ok(body);
             }
             tracing::info!(status = status.as_u16(), "Spotify's Web API refused");
             return Err(refusal(status, &headers, &body));
@@ -351,7 +563,6 @@ impl Spotify {
 
 fn refusal(status: StatusCode, headers: &HeaderMap, body: &Value) -> SpotifyError {
     match status {
-        StatusCode::UNAUTHORIZED => SpotifyError::Reconnect,
         StatusCode::FORBIDDEN => SpotifyError::Forbidden,
         StatusCode::NOT_FOUND => SpotifyError::NotFound,
         StatusCode::TOO_MANY_REQUESTS => {

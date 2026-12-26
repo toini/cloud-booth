@@ -30,8 +30,9 @@ Use these words in code, specs and the UI, with these meanings.
   with no cookie (a Chromecast receiver, Media3 on Android) can stream ([ADR 20261025-71](docs/decisions/20261025-71-cast-media-tickets.md)).
 - **Server session**: the `tgd_session` cookie, the sealed Google refresh token for the web page ([ADR 20261101-38](docs/decisions/20261101-38-server-refresh-token.md)).
 - **Device session**: the same sealed refresh token, given to a native app as an opaque Bearer value ([ADR 20261220-52](docs/decisions/20261220-52-device-sessions.md)).
-- **Spotify session**: Spotify's refresh token, sealed for one Google account: the `tgd_spotify` cookie in a browser, an opaque value in the
-  Android app. It lasts 180 days from the sign-in ([ADR 20261222-46](docs/decisions/20261222-46-spotify-playlists.md)).
+- **Spotify connection**: Spotify's refresh token, sealed and stored by the server for one Google account, so every browser and device
+  signed in with it is connected. It lasts 180 days from the sign-in ([ADR 20261222-46](docs/decisions/20261222-46-spotify-playlists.md),
+  amendment 2026-12-26). Before that date each browser and device held a **Spotify session** of its own; one that is still there is carried over.
 - **Spotify track**: a row of a Spotify playlist or of the liked tracks. Never a **Track**: it opens in Spotify and never reaches the player.
 - **Pairing**: how a device signs in: it shows a **pairing code** (`XXXX-XXXX`, ten minutes), a browser signed in on the website approves it at `/pair`, and the device gets a device session around that browser's grant.
 - **Discover**: finding new tracks from **seeds** (tracks in the collection) on Bandcamp, Discogs and SoundCloud. Found tracks sit in the

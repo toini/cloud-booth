@@ -68,6 +68,34 @@ test('connects through a browser, lists, survives a restart, stores nothing, dis
   await expect(page.getByRole('heading', { name: 'Connect Spotify' })).toBeVisible();
 });
 
+test('connected in a browser, the app has it without a Spotify sign-in; disconnected there, the app loses it', async ({ app, device }) => {
+  test.skip(await device.isTv(), 'Spotify is not offered on a TV');
+  await expect(nav(app).getByRole('link')).toHaveText(['Connect Spotify']);
+  const origin = `http://localhost:${process.env.ANDROID_E2E_SERVER_PORT}`;
+  const browser = await request.newContext({
+    baseURL: origin, extraHTTPHeaders: { Origin: origin, Authorization: `Bearer ${SIGN_IN.token}` },
+  });
+  const { authorize_url: spotify } = await (await browser.post('/api/spotify/connect')).json();
+  // The cookie that says "the same browser" is Secure, which this client sends over https only: so it confirms.
+  const consent = await (await browser.get(spotify)).text();
+  const callback = /href="([^"]+code=[^"]+)">Agree/.exec(consent)![1].replaceAll('&amp;', '&');
+  await browser.get(callback);
+  const state = new URL(callback).searchParams.get('state')!;
+  await browser.post('/api/spotify/approve', { form: { state } });
+  expect((await (await browser.get('/api/spotify/status')).json()).connected).toBe(true);
+
+  await device.shell(`am force-stop ${APP}`);
+  const page = await device.launch(SIGN_IN);
+  await open(page, 'Fake warm-up');
+  await expect(rows(page)).toHaveCount(6);
+
+  expect((await browser.post('/api/spotify/disconnect')).status()).toBe(204);
+  await browser.dispose();
+  await open(page, 'Liked tracks');
+  await expect(page.getByRole('heading', { name: 'Connect Spotify' })).toBeVisible();
+  await expect(nav(page).getByRole('link')).toHaveText(['Connect Spotify']);
+});
+
 test('a TV shows nothing of Spotify', async ({ app, device }) => {
   test.skip(!(await device.isTv()), 'Only a TV leaves it out');
   await expect(app.locator('.folder-tree .tree-label').first()).toBeAttached();

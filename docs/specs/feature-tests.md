@@ -110,8 +110,9 @@ How the tests run:
 | Feature | Web | Phone | Tablet | TV | Car |
 |---|---|---|---|---|---|
 | Connect, disconnect, and nothing Spotify sent is stored | `spotify` | `android/spotify` | `android/spotify` | – | – |
+| Connected in one browser: shown in another and in the app, not to another account. Disconnected: gone in both | `spotify` | `android/spotify` | `android/spotify` | – | – |
 | Playlists and liked tracks listed, each track opens in Spotify | `spotify` | `android/spotify` | `android/spotify` | – | – |
-| Refusals, quota and an ended connection say so | `spotify` | none | none | – | – |
+| Refusals, quota, an ended connection and an unreachable store say so | `spotify` | none | none | – | – |
 | Nothing of Spotify shows without a client on the server, or on a TV or in a car | `spotify-off` | none | none | `android/spotify` | none |
 
 ## Other devices
