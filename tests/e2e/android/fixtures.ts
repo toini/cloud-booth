@@ -17,6 +17,8 @@ export async function withDevice<D extends Device>(device: D, use: (d: D) => Pro
   await device.reset();
   await drive.reset();
   await google.reset();
+  // The server keeps the Spotify connection per person: a cleared app would still be connected.
+  await fetch(`http://127.0.0.1:${process.env.ANDROID_E2E_FIRESTORE_PORT}/__control/reset`);
   await use(device);
   if (info.status !== info.expectedStatus) {
     const files = { 'screen.png': await device.screenshot(), 'logcat.txt': await device.adb('logcat', '-d') };

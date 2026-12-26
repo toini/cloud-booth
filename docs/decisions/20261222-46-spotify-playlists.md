@@ -6,7 +6,7 @@ Date: 2026-12-22
 
 **Accepted** (2026-12-23). Toni asked for "my Spotify playlists and tracks" in Cloud Booth (2026-12-22), has Spotify Premium, and
 accepted Spotify's developer terms with the risks below. Tests run against a fake Spotify. A server without the three `Spotify__*`
-values shows nothing of Spotify.
+values shows nothing of Spotify. **Amended 2026-12-26**: one connection per person, kept by the server (at the end).
 
 ## Context
 
@@ -92,3 +92,57 @@ payload (one cookie would carry two grants with different lives), or **a sealed 
   has its own section and pages and is never mixed with theirs, but a strict reading could still object to one app holding both. The
   consequence would be Spotify disabling the client id; the rest of the app does not depend on it.
 - The terms change often (twice in 2026). Read them again before widening this: playback, matching, more people, or a public listing.
+
+## Amendment 2026-12-26: one connection per person, kept by the server
+
+Toni connected on the laptop and was asked again on the tablet: "Do i need to login to Spotify on all devices?? … Not good!" This
+replaces decision 4 (each browser and device holds its own sealed session) and decision 7 (disconnecting, or signing out, ends it on
+that device), and the consequence "Each browser and device connects by itself". The rest of the ADR stands.
+
+### Options considered
+
+A device that never saw the sign-in can only learn of it from something shared. Checked on 2026-12-26:
+
+| Option | Cost | What it gives up |
+|---|---|---|
+| **Firestore**, one document per person (chosen) | One API enabled and one database in europe-north1. Free: 50,000 reads and 20,000 writes a day for one database per project. TTL deletes cost $0.01 per 100,000 | "The server has no database" |
+| Cloud Storage, one object per person | The API is on already. Conditional writes and deletion by age exist | The free tier: it covers three US regions only |
+| Secret Manager, one secret per person | The API is on already | Six free versions in all, no conditional write on a value, and the server would need the right to create secrets |
+| Google Drive's app folder | None in GCP | A new Google permission for everyone, and Drive stays read-only today |
+| Passing the session on when a device is paired | None | Devices paired before Spotify was connected, and other browsers, which are not paired |
+
+### Decision
+
+1. **One document per Google account**, `spotify_connections/{user key}`. The user key is the HMAC the server computes from the Google
+   identity it verified (`auth/identity.rs`): nothing a client sends names a document, and the name holds no email or Google id. The server
+   reads it on every Spotify request, so a change made on one device holds for the others at their next request.
+2. **Sealed at rest** with the server's key under a name of its own (`p2`, `spotify_connection`): neither the old sessions nor the Google
+   ones open as it. The document has the sealed refresh token and an expiry time, nothing else. Access tokens and lists stay in memory.
+3. **Only the server reaches it**, as the service's own account through Firestore's REST API. Firestore refuses anyone
+   without that account's or the owner's rights.
+4. **Disconnecting ends it everywhere** and removes the token at once. What stays is the time it ended, for at most 180 days: without
+   it, a device that still holds a session from before this amendment would bring the connection back. Signing out of Cloud Booth on a
+   device only forgets the lists there.
+5. **It ends with the grant**, 180 days after the sign-in. The server ignores it from that moment, and Firestore's TTL deletes the
+   document, typically within a day.
+6. **What devices held is carried over.** A browser's `tgd_spotify` cookie or the app's `X-Spotify-Session` becomes the person's
+   connection on its next request, if it is that Google account's and there is no connection and none ended since. The server then deletes
+   the cookie, and the app its value. None are made any more.
+7. **Two devices at once.** Every write but a new sign-in and a disconnect names the version it replaces. A write that lost reads again. So a refresh
+   that ends after a disconnect does not undo it, and when Spotify replaces the refresh token, one of two servers (a deploy runs two
+   revisions) stores it and the other uses that one. A refused refresh token counts as the end only if the document is still the one it
+   came from.
+8. **When the store does not answer**, the Spotify routes answer `503 store_unavailable` and the page says so. It never reads as "not
+   connected". A sign-in that cannot be stored fails. A replaced refresh token is kept in memory and stored at the next request. The rest of
+   the app does not depend on the store.
+
+### Consequences
+
+- The server now stores personal data: a sealed credential. `/privacy` says so. Whoever has both the database and the cookie secret could read
+  the person's playlists and liked tracks, and nothing more, until the grant ends.
+- Rotating `RemoteAuth:TicketSecret` changes the user keys, so everyone connects again; the old documents still expire. Rotating
+  `AuthSession:CookieSecret` with the old one in `PreviousCookieSecrets` reseals a connection when it is next used. Spotify stays off without
+  either secret.
+- The Android app installed before this works with it unchanged, except that signing out of it disconnects Spotify everywhere,
+  because it calls the same route for both.
+- Firestore's location cannot be changed later. Point-in-time recovery stays off, and there are no backups: a lost database costs a sign-in.

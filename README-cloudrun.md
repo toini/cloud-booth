@@ -78,14 +78,30 @@ The server reads configuration the way ASP.NET did: an env var `Section__Key` is
 | `GoogleOAuth__ClientSecret` | secret `traktor-google-oauth-client-secret` | The web client's secret: the code flow and server auth codes from Android |
 | `AuthSession__CookieSecret` | secret `traktor-auth-cookie-secret` | Seals the `tgd_session` cookie and device sessions (32+ chars). Same key as .NET, so sessions carried over |
 | `RemoteAuth__TicketSecret` | secret `remote-ticket-secret` | Signs remote and cast tickets |
-| `Spotify__ClientId`, `Spotify__RedirectUri` | env | The Spotify developer app's client id, and `https://traktor-google-drive-194132977379.europe-north1.run.app/api/spotify/callback`, which must be on its list of redirect URIs ([ADR 20261222-46](docs/decisions/20261222-46-spotify-playlists.md)). Without all three `Spotify__*` values nothing of Spotify shows |
+| `Spotify__ClientId`, `Spotify__RedirectUri` | env | The Spotify developer app's client id, and `https://traktor-google-drive-194132977379.europe-north1.run.app/api/spotify/callback`, which must be on its list of redirect URIs ([ADR 20261222-46](docs/decisions/20261222-46-spotify-playlists.md)). Without all four `Spotify__*` values nothing of Spotify shows |
 | `Spotify__ClientSecret` | secret `spotify-client-secret` | That app's client secret |
+| `Spotify__StoreDatabase` | env | `projects/traktor-toni-2025/databases/(default)`: the Firestore database with each person's sealed Spotify connection (below) |
 | `RemoteAuth__AllowedUsers` | env | Who may sign in (emails or Drive permission ids) |
 | `RemoteAuth__GoogleClientIds` | unset | Accepted token audiences, `;`-separated. Unset means the web client only; when set it replaces that, so list the web client too |
 
 The web client id is built in (`DEFAULT_GOOGLE_CLIENT_ID` in `crates/server/src/auth/identity.rs`); `GoogleOAuth__ClientId`
 overrides it. `RUST_LOG` sets the log filter (default `info`). Other keys (the Discover fetchers' budgets, the auth rate
 limit) have defaults in code: `grep -rn '"[A-Z][a-zA-Z]*:' crates/server/src` lists them.
+
+### The Firestore database
+
+It holds only `spotify_connections` ([ADR 20261222-46](docs/decisions/20261222-46-spotify-playlists.md), amendment 2026-12-26). The service's
+own account reads and writes it with the Editor role it already has. Made once:
+
+```bash
+gcloud services enable firestore.googleapis.com --project traktor-toni-2025
+gcloud firestore databases create --location=europe-north1 --type=firestore-native --project traktor-toni-2025
+# deletes a document when its `expires` has passed
+gcloud firestore fields ttls update expires --collection-group=spotify_connections --enable-ttl --project traktor-toni-2025
+```
+
+A new revision logs `The connection store answers` when it starts. Look for that line before moving traffic. Changing
+`RemoteAuth__TicketSecret` renames everyone's document, so everyone connects Spotify again.
 
 ## 5. Troubleshooting
 
@@ -95,6 +111,7 @@ limit) have defaults in code: `grep -rn '"[A-Z][a-zA-Z]*:' crates/server/src` li
 | `503` "not available yet" | Same root cause — Cloud Run cannot start the revision. |
 | Container starts then exits | Check the port (`$PORT`, 8080) and the startup log line `starting`. |
 | Sign-in and playback fail, page loads | The image was built without `build-web.sh`'s JS glue (a bare `dx build`). |
+| Spotify pages say the connection could not be looked up | Firestore refused or did not answer: look for `The connection store` in the logs. |
 | `gcloud builds submit` PERMISSION_DENIED right after enabling the API | Wait a minute and retry. |
 
 Logs:
