@@ -1,6 +1,6 @@
 // A stand-in for Firestore and for Cloud Run's metadata server, where the server keeps each person's Spotify
 // connection (ADR 20261222-46, amendment 2026-12-26). Spotify__StoreEndpoint points here, a seam the server
-// refuses outside Development. Only what the server uses: read a document, and write one whole on a condition.
+// refuses outside Development. Only what the server uses: read a document, and write one's fields on a condition.
 //
 // The specs steer it through /__control/*: reset, state, and down?on=1|0.
 import { createServer } from 'node:http';
@@ -51,7 +51,12 @@ createServer({ keepAliveTimeout: 240_000 }, async (req, res) => {
     if (at && !held) return refuse(res, 404, 'NOT_FOUND', 'No document to update');
     if (at && held.updateTime !== at) return refuse(res, 400, 'FAILED_PRECONDITION', 'the stored version differs');
     const updateTime = `2026-12-26T12:00:00.${String(++writes).padStart(6, '0')}Z`;
-    documents.set(name, { fields: JSON.parse(body).fields, updateTime });
+    // What the mask names is set or deleted, the rest stays.
+    const [fields, sent] = [{ ...held?.fields }, JSON.parse(body).fields];
+    for (const f of url.searchParams.getAll('updateMask.fieldPaths')) {
+      if (f in sent) fields[f] = sent[f]; else delete fields[f];
+    }
+    documents.set(name, { fields, updateTime });
   }
   const now = documents.get(name);
   if (!now) return refuse(res, 404, 'NOT_FOUND', 'Document not found.');

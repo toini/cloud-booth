@@ -70,7 +70,7 @@ test('connects through a browser, lists, survives a restart, stores nothing, dis
 
 test('connected in a browser, the app has it without a Spotify sign-in; disconnected there, the app loses it', async ({ app, device }) => {
   test.skip(await device.isTv(), 'Spotify is not offered on a TV');
-  await expect(nav(app).getByRole('link')).toHaveText(['Connect Spotify']);
+  await expect(nav(app).locator('a')).toHaveText(['Connect Spotify']);
   const origin = `http://localhost:${process.env.ANDROID_E2E_SERVER_PORT}`;
   const browser = await request.newContext({
     baseURL: origin, extraHTTPHeaders: { Origin: origin, Authorization: `Bearer ${SIGN_IN.token}` },
@@ -93,7 +93,7 @@ test('connected in a browser, the app has it without a Spotify sign-in; disconne
   await browser.dispose();
   await open(page, 'Liked tracks');
   await expect(page.getByRole('heading', { name: 'Connect Spotify' })).toBeVisible();
-  await expect(nav(page).getByRole('link')).toHaveText(['Connect Spotify']);
+  await expect(nav(page).locator('a')).toHaveText(['Connect Spotify']);
 });
 
 test('a TV shows nothing of Spotify', async ({ app, device }) => {

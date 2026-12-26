@@ -79,8 +79,10 @@ impl FakeStore {
             if self.refuse_writes.load(Ordering::SeqCst) {
                 return error(503, "UNAVAILABLE", "try later");
             }
+            let mut mask = Vec::new();
             for (k, v) in url.query_pairs() {
                 match (&*k, &held) {
+                    ("updateMask.fieldPaths", _) => mask.push(v.into_owned()),
                     ("currentDocument.exists", None) => assert_eq!(v, "false"),
                     ("currentDocument.exists", Some(_)) => {
                         return error(409, "ALREADY_EXISTS", "Document already exists");
@@ -98,7 +100,15 @@ impl FakeStore {
             let body: Value = serde_json::from_slice(request.body.as_ref().unwrap()).unwrap();
             let n = self.writes.fetch_add(1, Ordering::SeqCst) + 1;
             let at = format!("2026-12-22T12:00:00.{n:06}Z");
-            documents.insert(name.clone(), (body["fields"].clone(), at));
+            // As Firestore does: what the mask names is set or deleted, the rest stays.
+            let mut fields = held.map_or_else(|| json!({}), |(f, _)| f);
+            for field in mask {
+                match body["fields"].get(&field) {
+                    Some(v) => fields[&field] = v.clone(),
+                    None => drop(fields.as_object_mut().unwrap().remove(&field)),
+                }
+            }
+            documents.insert(name.clone(), (fields, at));
         }
         match documents.get(&name) {
             Some((fields, at)) => Ok(OutResponse::new(

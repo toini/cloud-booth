@@ -111,18 +111,17 @@ impl Store {
         expires: i64,
         replacing: Replacing<'_>,
     ) -> Result<String, StoreError> {
-        let mut url = format!("{}/{user}", self.documents);
         let condition = match replacing {
             Replacing::Anything => None,
             Replacing::Nothing => Some(("currentDocument.exists", "false")),
             Replacing::Version(v) => Some(("currentDocument.updateTime", v)),
         };
-        if let Some((name, value)) = condition {
-            let query = form_urlencoded::Serializer::new(String::new())
-                .append_pair(name, value)
-                .finish();
-            url = format!("{url}?{query}");
-        }
+        // Every field is named, so one that is not in `fields` is deleted: an ended connection keeps no token.
+        let query = form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(["sealed", "ended", "expires"].map(|f| ("updateMask.fieldPaths", f)))
+            .extend_pairs(condition)
+            .finish();
+        let url = format!("{}/{user}?{query}", self.documents);
         let (name, value) = match content {
             Content::Sealed(s) => ("sealed", json!({ "stringValue": s })),
             Content::Ended(at) => ("ended", json!({ "timestampValue": timestamp(*at) })),
