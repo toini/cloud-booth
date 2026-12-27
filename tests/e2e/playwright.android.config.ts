@@ -6,18 +6,20 @@ import { defineConfig } from '@playwright/test';
 //   ANDROID_SERIAL=emulator-5580 npx playwright test --config playwright.android.config.ts
 //
 // ANDROID_APK is the build under test: a debuggable one (the WebView's socket and the development sign-in need it).
-// One run drives one emulator. To test two at once, start two runs with ANDROID_E2E_PORTs at least 6 apart.
+// One run drives one emulator. To test two at once, start two runs with ANDROID_E2E_PORTs at least 7 apart.
 const PORT = Number(process.env.ANDROID_E2E_PORT ?? 5401);
 const DRIVE_PORT = PORT + 1;
 const GOOGLE_PORT = PORT + 2;
 const SPOTIFY_PORT = PORT + 3;
 /** The server itself. The app talks to PORT, where google-front.mjs passes on what Google's front end would. */
 const SERVER_PORT = PORT + 5;
+const FIRESTORE_PORT = PORT + 6;
 const SPOTIFY = `http://127.0.0.1:${SPOTIFY_PORT}`;
 // The specs run in a worker process, which inherits these.
 process.env.ANDROID_E2E_SERVER_PORT = String(PORT);
 process.env.ANDROID_E2E_DRIVE_PORT = String(DRIVE_PORT);
 process.env.ANDROID_E2E_GOOGLE_PORT = String(GOOGLE_PORT);
+process.env.ANDROID_E2E_FIRESTORE_PORT = String(FIRESTORE_PORT);
 process.env.ANDROID_E2E_STORE_PORT = String(PORT + 4);
 /** The two tokens fake-google.mjs hands out in turn, so that a renewal changes the token. */
 const TOKENS = ['fixture-access-token', 'renewed-access-token'];
@@ -54,6 +56,12 @@ export default defineConfig({
       env: { FAKE_SPOTIFY_PORT: String(SPOTIFY_PORT) },
     },
     {
+      command: 'node fake-firestore.mjs',
+      port: FIRESTORE_PORT,
+      reuseExistingServer: false,
+      env: { FAKE_FIRESTORE_PORT: String(FIRESTORE_PORT) },
+    },
+    {
       command: 'node google-front.mjs',
       port: PORT,
       reuseExistingServer: false,
@@ -84,6 +92,8 @@ export default defineConfig({
         Spotify__AuthorizeEndpoint: `${SPOTIFY}/authorize`,
         Spotify__TokenEndpoint: `${SPOTIFY}/token`,
         Spotify__ApiBase: `${SPOTIFY}/v1`,
+        Spotify__StoreDatabase: 'projects/fake/databases/(default)',
+        Spotify__StoreEndpoint: `http://127.0.0.1:${FIRESTORE_PORT}`,
         Drive__FilesEndpoint: `http://127.0.0.1:${DRIVE_PORT}/drive/v3/files`,
       },
     },

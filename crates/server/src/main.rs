@@ -26,6 +26,8 @@ async fn main() -> anyhow::Result<()> {
         Arc::new(SystemClock),
     )?;
     tracing::info!(environment = config.environment(), static_dir = %state.static_dir.display(), "starting");
+    let spotify = state.spotify.clone();
+    tokio::spawn(async move { spotify.check_store().await });
     let app = router(Arc::new(state));
 
     let listener = tokio::net::TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], port)))

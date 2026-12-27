@@ -91,5 +91,5 @@ and built from the same `master` commit. The workflow's test gate doesn't cover 
   internal testing only until a review account exists.
 - **Data safety:** no data is shared with third parties. The app keeps a device session (an opaque sign-in value) on the device and
   sends it, over HTTPS, only to the app's own server. The server reads the person's Drive files to play them and stores nothing from
-  them. No analytics, no crash reporting, no location.
+  them. If the person connects Spotify, the server stores that connection's token, sealed, until they disconnect or 180 days pass. No analytics, no crash reporting, no location.
 - **Target audience:** 18 and over. **Content rating:** answer the questionnaire as a music player with no user-generated content.

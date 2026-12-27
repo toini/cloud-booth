@@ -20,6 +20,7 @@ const PRIVACY: &str = "/privacy#spotify";
 #[component]
 pub fn Connection() -> Element {
     use_hook(|| browser::set_title("Spotify · Cloud Booth"));
+    use_hook(|| crate::platform::spawn(spotify::recheck()));
     notify::watch_spotify();
     if !spotify::available() {
         return rsx! {
@@ -58,6 +59,7 @@ pub fn Connection() -> Element {
             if connected {
                 h1 { "Spotify is connected" }
                 p { "Your playlists and liked tracks are in the sidebar. Tracks open and play in Spotify." }
+                p { "The connection is for your Google account: every browser, phone and tablet signed in to Cloud Booth with it shows them." }
                 if let Some(until) = until {
                     p { class: "spotify-note", "Spotify ends every connection after six months. This one lasts until {until}." }
                 }
@@ -67,10 +69,10 @@ pub fn Connection() -> Element {
                     onclick: crate::platform::on_ui(|_| crate::platform::spawn(async {
                         spotify::disconnect().await;
                     })),
-                    "Disconnect Spotify"
+                    "Disconnect Spotify everywhere"
                 }
                 p { class: "spotify-note",
-                    "This forgets the connection here. To remove the app's access at Spotify too, use "
+                    "This ends the connection on all your browsers and devices. Signing out of Cloud Booth on one of them does not. To remove the app's access at Spotify too, use "
                     OutLink { class: "spotify-link", href: SPOTIFY_APPS, "your Spotify account's list of apps" }
                     "."
                 }
@@ -97,6 +99,7 @@ pub fn Connection() -> Element {
                     p { "Spotify ended the connection: it does so after six months, or when the app's access is removed." }
                 }
                 p { "See your Spotify playlists and liked tracks here, and open them in Spotify. The app only reads them." }
+                p { "You connect once: all your browsers, phones and tablets signed in to Cloud Booth with this Google account then show them." }
                 ul { class: "spotify-limits",
                     li { "Tracks play in Spotify, not in Cloud Booth." }
                     li { "Crossfade, beat matching, EQ, tempo, waveforms, Cast and remote control work with your own files only." }

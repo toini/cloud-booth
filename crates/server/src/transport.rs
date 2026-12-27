@@ -169,7 +169,8 @@ pub struct Transports {
     pub bandcamp: SharedTransport,
     pub discogs: SharedTransport,
     pub soundcloud: SharedTransport,
-    /// Spotify's accounts service and Web API (15 s), no redirects followed.
+    /// Spotify's accounts service and Web API, and the store its connections are kept in (15 s), no redirects
+    /// followed.
     pub spotify: SharedTransport,
 }
 

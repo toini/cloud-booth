@@ -115,7 +115,7 @@ pub fn MainLayout(children: Element) -> Element {
 
     let sign_out = move |_| {
         crate::platform::spawn(async {
-            spotify::sign_out().await;
+            spotify::sign_out();
             auth::log_out().await;
             router::force_load("/login");
         });

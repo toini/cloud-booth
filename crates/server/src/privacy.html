@@ -14,7 +14,7 @@ h1, h2 { line-height: 1.2; }
 <h1>Privacy policy</h1>
 <p>This policy covers Cloud Booth: the web app at this address and the Android apps for phones, tablets,
 Google TV and cars (<code>io.github.toini.cloudbooth</code> and <code>io.github.toini.cloudbooth.car</code>).
-Last updated 2026-12-22.</p>
+Last updated 2026-12-26.</p>
 
 <h2>What the app reads</h2>
 <ul>
@@ -29,7 +29,8 @@ does not store your files, your collection or your audio.</li>
 <ul>
 <li>To keep you signed in, the server seals Google's refresh token with its own key and hands it back to you: in the
 browser as a cookie, on an Android device as a device session stored encrypted on that device. The server keeps no
-database of users or tokens. Access tokens are held in memory only while they are valid.</li>
+copy of it, and no database of users. Its only stored record is the Spotify connection, if you make one (see
+<a href="#spotify">Spotify</a>). Access tokens are held in memory only while they are valid.</li>
 <li>Your browser or device may cache your collection, waveforms and settings locally. They stay on that device.</li>
 <li>The server's logs record request paths and status codes, never tokens, cookies or file contents.</li>
 </ul>
@@ -51,11 +52,13 @@ including the Limited Use requirements.</p>
 <li>The app reads your playlists, including private ones, and your liked tracks, to show them to you. It never changes
 them, and it does not read your email address, your listening history or anything else.</li>
 <li>The lists are held in memory while you look at them. They are not stored, logged, analysed or shared.</li>
-<li>To keep you connected, Spotify's refresh token is sealed with the server's key and kept in a cookie in your browser,
-or on your Android device. It ends after 180 days. The server stores no copy: it holds tokens in memory only, while
-they are in use.</li>
-<li>"Disconnect Spotify", or signing out, deletes it from that browser or device at once. You can also remove the app's
-access at <a href="https://www.spotify.com/account/apps/">spotify.com/account/apps</a>.</li>
+<li>You connect once, for all browsers and devices signed in with the same Google account. For that, the server stores
+Spotify's refresh token in a database (Google Firestore, in Finland), sealed with the server's key. The record is named by
+a code made from your Google account; it contains no email address, no name and nothing from your lists. It ends after 180
+days and is then deleted, typically within a day. Access tokens are held in memory only, while they are in use.</li>
+<li>"Disconnect Spotify" deletes the stored token at once, for all your browsers and devices. The time you disconnected stays
+for up to 180 days, so that an older copy on one of your devices cannot connect again by itself. Signing out of the app on one
+device does not disconnect Spotify. You can also remove the app's access at <a href="https://www.spotify.com/account/apps/">spotify.com/account/apps</a>.</li>
 </ul>
 <p>By connecting Spotify you agree that:</p>
 <ul>
@@ -72,6 +75,7 @@ platform, service and content, including merchantability, fitness for a particul
 <h2>Your choices</h2>
 <ul>
 <li>Sign out in the app to delete the session on that device.</li>
+<li>Disconnect Spotify in the app to delete its stored connection.</li>
 <li>Remove the app's access at any time under Google Account → Security → Third-party apps with account access.</li>
 </ul>
 

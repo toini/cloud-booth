@@ -39,7 +39,7 @@ pub struct Payload {
     pub issued_at: i64,
     /// The OAuth client the refresh token belongs to; device sessions only.
     pub client_id: Option<String>,
-    /// The Google account a Spotify session was connected by (ADR 20261222-46); `None` in the others.
+    /// The Google account a Spotify connection belongs to (ADR 20261222-46); `None` in the others.
     pub user: Option<String>,
 }
 
@@ -113,9 +113,14 @@ impl Sealer {
         Self::new("d1", "device_session", current, previous)
     }
 
-    /// A Spotify session (ADR 20261222-46): the same seal, under a name of its own.
-    pub fn spotify(current: &str, previous: &[String]) -> Result<Self, SecretTooShort> {
+    /// The Spotify session a browser or device held until 2026-12-26 (ADR 20261222-46). Only opened, never made.
+    pub fn spotify_device(current: &str, previous: &[String]) -> Result<Self, SecretTooShort> {
         Self::new("p1", "spotify_session", current, previous)
+    }
+
+    /// A person's Spotify connection as the server stores it (ADR 20261222-46, amendment 2026-12-26).
+    pub fn spotify(current: &str, previous: &[String]) -> Result<Self, SecretTooShort> {
+        Self::new("p2", "spotify_connection", current, previous)
     }
 
     fn new(

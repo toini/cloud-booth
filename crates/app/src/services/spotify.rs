@@ -1,8 +1,8 @@
 //! The person's Spotify playlists and liked tracks (ADR 20261222-46), through the server's `/api/spotify/*`.
 //!
 //! What Spotify sends lives in memory only and goes when the page or the app does: its terms allow no lasting
-//! copy, so nothing here is written to `localStorage`, IndexedDB or the file cache. The one thing the Android
-//! app keeps is its sealed session, which only the server can open. None of it reaches the player.
+//! copy, so nothing here is written to `localStorage`, IndexedDB or the file cache. None of it reaches the player.
+//! The connection belongs to the person's Google account and is kept by the server: this device holds nothing of it.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -17,9 +17,9 @@ use crate::notify;
 use crate::platform;
 use crate::services::auth;
 
-/// The Android app's sealed session. A browser's is an HttpOnly cookie.
+/// The sealed session the Android app kept until 2026-12-26. Sent once more, so the server can carry it over.
 #[cfg(not(target_arch = "wasm32"))]
-const SESSION_KEY: &str = "spotify-session:v1";
+const OLD_SESSION_KEY: &str = "spotify-session:v1";
 /// The sidebar stops here; Spotify gives 50 playlists per request.
 const MAX_PLAYLIST_PAGES: usize = 10;
 
@@ -155,6 +155,9 @@ fn failure(status: u16, body: &[u8]) -> Failure {
         (_, "quota") => {
             "Spotify's request quota for this app is used up. Try again later.".to_owned()
         }
+        (_, "store_unavailable") => {
+            "Cloud Booth could not look up your Spotify connection. Try again in a minute.".to_owned()
+        }
         (_, "rate_limited") => match refusal.retry_after {
             Some(s) => format!("Spotify asks to wait {s} seconds. Then try again."),
             None => "Spotify asks to slow down. Try again in a minute.".to_owned(),
@@ -168,24 +171,21 @@ fn failure(status: u16, body: &[u8]) -> Failure {
     Failure::Other(text)
 }
 
-fn session_header() -> Option<String> {
+fn old_session() -> Option<String> {
     #[cfg(target_arch = "wasm32")]
     {
         None
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        platform::local_get(SESSION_KEY)
+        platform::local_get(OLD_SESSION_KEY)
     }
 }
 
-fn store_session(session: Option<&str>) {
-    #[cfg(target_arch = "wasm32")]
-    let _ = session;
+fn drop_old_session() {
     #[cfg(not(target_arch = "wasm32"))]
-    match session {
-        Some(s) => platform::local_set(SESSION_KEY, s),
-        None => platform::local_remove(SESSION_KEY),
+    if old_session().is_some() {
+        platform::local_remove(OLD_SESSION_KEY);
     }
 }
 
@@ -194,7 +194,7 @@ async fn call(method: &str, path: &str, body: Option<&str>) -> Result<http::Resp
         .await
         .filter(|t| !t.is_empty())
         .ok_or_else(|| failure(401, b""))?;
-    let session = session_header();
+    let session = old_session();
     let response = http::send_with(
         method,
         path,
@@ -219,7 +219,6 @@ fn parse<T: DeserializeOwned>(body: &[u8]) -> Result<T, Failure> {
 #[derive(Deserialize)]
 struct PageAnswer<T> {
     page: Page<T>,
-    session: Option<String>,
 }
 
 /// One page of a list. A `playlist` goes in the body: its id stays out of every URL, and so out of the logs.
@@ -227,26 +226,19 @@ async fn page<T: DeserializeOwned>(
     path: &str,
     playlist: Option<&str>,
     offset: u32,
-    generation: u64,
 ) -> Result<Page<T>, Failure> {
     let url = format!("{path}?offset={offset}");
     let body = playlist.map(|id| serde_json::json!({ "id": id }).to_string());
     let method = if body.is_some() { "POST" } else { "GET" };
     let response = call(method, &url, body.as_deref()).await?;
     let answer: PageAnswer<T> = parse(&response.body)?;
-    if let Some(s) = answer.session
-        && with(|s| s.generation) == generation
-    {
-        store_session(Some(&s));
-    }
     Ok(answer.page)
 }
 
 /* ---------- the connection ---------- */
 
-/// Forgets every Spotify list and the connection itself.
+/// Forgets every Spotify list and that there was a connection.
 fn clear(ended: bool) {
-    store_session(None);
     change(|s| {
         s.generation += 1;
         s.status = Some(Status::default());
@@ -295,7 +287,14 @@ pub async fn start() {
     refresh_status().await;
 }
 
-/// Asks the server whether an account is connected, then loads its playlists.
+/// Asks again when the connection page opens: another device may have connected or disconnected meanwhile.
+pub async fn recheck() {
+    if with(|s| s.status.is_some() && s.linking.is_none()) {
+        refresh_status().await;
+    }
+}
+
+/// Asks the server whether an account is connected, then loads its playlists unless they are here.
 pub async fn refresh_status() {
     let generation = with(|s| s.generation);
     let answer = match call("GET", "api/spotify/status", None).await {
@@ -307,12 +306,26 @@ pub async fn refresh_status() {
     }
     match answer {
         Ok(status) => {
-            let connected = status.connected;
+            // The server has what this device held.
+            drop_old_session();
+            let was = connected();
+            if !status.connected {
+                if was {
+                    clear(false);
+                } else {
+                    change(|s| {
+                        s.status = Some(status);
+                        s.link_problem = None;
+                    });
+                }
+                return;
+            }
             change(|s| {
                 s.status = Some(status);
+                s.ended = false;
                 s.link_problem = None;
             });
-            if connected {
+            if !was {
                 load_playlists().await;
             }
         }
@@ -334,7 +347,6 @@ struct ConnectAnswer {
 struct CollectAnswer {
     status: String,
     reason: Option<String>,
-    session: Option<String>,
 }
 
 /// Starts a sign-in and waits for it: the page shows the link to Spotify meanwhile.
@@ -391,11 +403,7 @@ pub async fn connect() {
         match answer.status.as_str() {
             "pending" => {}
             "connected" => {
-                store_session(answer.session.as_deref());
-                change(|s| {
-                    s.linking = None;
-                    s.ended = false;
-                });
+                change(|s| s.linking = None);
                 refresh_status().await;
                 return;
             }
@@ -403,6 +411,10 @@ pub async fn connect() {
                 return stop(match answer.reason.as_deref() {
                     Some("denied") => {
                         "Spotify was not connected: the request was declined.".to_owned()
+                    }
+                    Some("store_unavailable") => {
+                        "Cloud Booth could not save the connection. Try again in a minute."
+                            .to_owned()
                     }
                     Some("expired") => "The sign-in took too long. Start it again.".to_owned(),
                     _ => "Spotify did not accept the sign-in. Try again.".to_owned(),
@@ -421,7 +433,7 @@ pub fn cancel_connect() {
     });
 }
 
-/// Ends the connection on this browser or device. True when the server confirmed it.
+/// Ends the connection on every browser and device. True when the server confirmed it.
 pub async fn disconnect() -> bool {
     match call("POST", "api/spotify/disconnect", None).await {
         Ok(_) => {
@@ -439,18 +451,17 @@ pub async fn disconnect() -> bool {
     }
 }
 
-/// Signing out of Cloud Booth ends the Spotify connection here too. Best effort: the session only opens for
-/// the Google account that made it.
-pub async fn sign_out() {
-    if connected() {
-        disconnect().await;
-    }
+/// Signing out of Cloud Booth forgets the lists here. The connection stays: it is the person's, on every device.
+pub fn sign_out() {
     // Also a sign-in still waiting: it belongs to the account that is leaving.
     if available() {
         clear(false);
     }
     // The next account to sign in asks for itself.
-    with(|s| s.started = false);
+    with(|s| {
+        s.started = false;
+        s.status = None;
+    });
 }
 
 /* ---------- the lists ---------- */
@@ -469,7 +480,7 @@ pub async fn load_playlists() {
     });
     let mut offset = 0;
     for _ in 0..MAX_PLAYLIST_PAGES {
-        let answer = page::<Playlist>("api/spotify/playlists", None, offset, generation).await;
+        let answer = page::<Playlist>("api/spotify/playlists", None, offset).await;
         if with(|s| s.generation) != generation {
             return;
         }
@@ -524,7 +535,7 @@ pub async fn load_more(key: String) {
     } else {
         ("api/spotify/playlist", Some(key.as_str()))
     };
-    let answer = page::<Track>(path, playlist, offset, generation).await;
+    let answer = page::<Track>(path, playlist, offset).await;
     if with(|s| s.generation) != generation {
         return;
     }
@@ -569,6 +580,11 @@ mod tests {
                 429,
                 r#"{"error":"rate_limited","retry_after":7}"#,
                 "wait 7 seconds",
+            ),
+            (
+                503,
+                r#"{"error":"store_unavailable"}"#,
+                "look up your Spotify connection",
             ),
             (401, "", "Signed out of Google"),
             (502, "<html>", "HTTP 502"),
