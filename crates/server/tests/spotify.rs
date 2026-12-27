@@ -88,11 +88,8 @@ impl FakeStore {
                         return error(409, "ALREADY_EXISTS", "Document already exists");
                     }
                     ("currentDocument.updateTime", Some((_, t))) if *t == v => {}
-                    ("currentDocument.updateTime", Some(_)) => {
+                    ("currentDocument.updateTime", _) => {
                         return error(400, "FAILED_PRECONDITION", "the stored version differs");
-                    }
-                    ("currentDocument.updateTime", None) => {
-                        return error(404, "NOT_FOUND", "No document to update");
                     }
                     other => panic!("{other:?}"),
                 }

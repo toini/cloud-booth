@@ -48,8 +48,7 @@ createServer({ keepAliveTimeout: 240_000 }, async (req, res) => {
     if (url.searchParams.get('currentDocument.exists') === 'false' && held) {
       return refuse(res, 409, 'ALREADY_EXISTS', 'Document already exists');
     }
-    if (at && !held) return refuse(res, 404, 'NOT_FOUND', 'No document to update');
-    if (at && held.updateTime !== at) return refuse(res, 400, 'FAILED_PRECONDITION', 'the stored version differs');
+    if (at && held?.updateTime !== at) return refuse(res, 400, 'FAILED_PRECONDITION', 'the stored version differs');
     const updateTime = `2026-12-26T12:00:00.${String(++writes).padStart(6, '0')}Z`;
     // What the mask names is set or deleted, the rest stays.
     const [fields, sent] = [{ ...held?.fields }, JSON.parse(body).fields];

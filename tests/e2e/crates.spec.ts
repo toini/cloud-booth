@@ -385,7 +385,8 @@ test.describe('Crates', () => {
     await bioport.locator('[data-listen-button], [data-current] [data-play-preview]').first().click();
     await expect(page.locator('[data-player-source="bandcamp"]')).toContainText('Blue Hour Sounds');
     expect(crates.bandcamp).toEqual([`release ${BIOPORT_TRACK}`]);
-    expect(calls.audio.some((a) => a.includes('/bandcamp/3020?'))).toBe(true);
+    // The title shows before the player asks for the sound.
+    await expect.poll(() => calls.audio.some((a) => a.includes('/bandcamp/3020?'))).toBe(true);
     noStoreCalls(calls, crates);
   });
 
